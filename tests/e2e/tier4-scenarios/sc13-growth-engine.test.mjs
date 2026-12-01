@@ -7,7 +7,16 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { setupHeadlessEnv } from '../harness/headlessEnv.mjs';
-import { buildFullDeck78 } from '../../../src/data/tarot78.js';
+import {
+  CARD_W,
+  CARD_H,
+  VW,
+  VH,
+  buildFullDeck78,
+  createCardFrontTexture,
+  createCardBackTexture,
+  getCardFrontDataURL
+} from '../../../src/data/tarot78.js';
 import { generateQrMatrix } from '../../../src/engine/qrMatrix.js';
 import {
   CANONICAL_SATI_ORIGIN,
@@ -852,6 +861,8 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       'public/robots.txt',
       'public/sitemap.xml',
       '.github/workflows/keep-warm.yml',
+      'src/data/tarot78.js',
+      'src/data/lowPolyCardArt.js',
       'src/engine/qrMatrix.js',
       'src/engine/shareCardCanvas.js',
       'index.html',
@@ -867,5 +878,371 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       const content = fs.readFileSync(fullPath, 'utf8');
       assert.deepEqual(findEmojiLines(content, relPath), [], `Unicode emoji detected in ${relPath}`);
     }
+  });
+
+  it('SC-13-06: High-craft 512x768 obsidian-gold faceted low-poly card front & back textures render all Majors & Minors without flat beige margins', () => {
+    assert.equal(CARD_W, 512, 'CARD_W must be 512');
+    assert.equal(CARD_H, 768, 'CARD_H must be 768');
+    assert.equal(VW, 256, 'Logical VW must be 256');
+    assert.equal(VH, 384, 'Logical VH must be 384');
+    assert.equal(deck.length, 78, 'Full Tarot deck must contain 78 cards');
+
+    const cardByUid = new Map(deck.map((c) => [c.uid, c]));
+    const wheelCard = cardByUid.get('M_10');
+    const sunCard = cardByUid.get('M_19');
+    const cupsAce = cardByUid.get('Cups_Ace');
+    const swordsThree = cardByUid.get('Swords_Three');
+    assert.ok(wheelCard && sunCard && cupsAce && swordsThree, 'Sampled Major & Minor cards must exist in deck');
+
+    // Spy on 2D canvas drawing calls for uncached card fronts + card back
+    const origCreateElement = globalThis.document.createElement.bind(globalThis.document);
+    const drawRecords = [];
+    const wrappedCtx = new WeakSet();
+
+    globalThis.document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (tag === 'canvas') {
+        const rec = {
+          canvas: el,
+          scales: [],
+          clips: 0,
+          rects: [],
+          fills: [],
+          strokes: [],
+          gradientStops: [],
+          texts: []
+        };
+        const origGetCtx = el.getContext.bind(el);
+        el.getContext = (type, ...rest) => {
+          const ctx = origGetCtx(type, ...rest);
+          if (type === '2d' && ctx && !wrappedCtx.has(ctx)) {
+            const origScale = ctx.scale.bind(ctx);
+            const origClip = ctx.clip.bind(ctx);
+            const origFillRect = ctx.fillRect.bind(ctx);
+            const origFill = ctx.fill.bind(ctx);
+            const origStroke = ctx.stroke.bind(ctx);
+            const origFillText = ctx.fillText.bind(ctx);
+            const origLinearGrad = ctx.createLinearGradient.bind(ctx);
+            const origRadialGrad = ctx.createRadialGradient.bind(ctx);
+
+            ctx.scale = (sx, sy) => {
+              rec.scales.push([sx, sy]);
+              return origScale(sx, sy);
+            };
+            ctx.clip = (...args) => {
+              rec.clips += 1;
+              return origClip(...args);
+            };
+            ctx.fillRect = (x, y, w, h) => {
+              rec.rects.push({ fillStyle: String(ctx.fillStyle), x, y, w, h });
+              return origFillRect(x, y, w, h);
+            };
+            ctx.fill = (...args) => {
+              rec.fills.push(String(ctx.fillStyle));
+              return origFill(...args);
+            };
+            ctx.stroke = (...args) => {
+              rec.strokes.push(String(ctx.strokeStyle));
+              return origStroke(...args);
+            };
+            ctx.fillText = (text, x, y, maxW) => {
+              rec.texts.push({ text: String(text), fillStyle: String(ctx.fillStyle), x, y, maxW });
+              return origFillText(text, x, y, maxW);
+            };
+            const makeGradSpy = () => ({
+              addColorStop(offset, color) {
+                rec.gradientStops.push({ offset, color: String(color).toLowerCase() });
+              }
+            });
+            ctx.createLinearGradient = (...args) => {
+              origLinearGrad(...args);
+              return makeGradSpy();
+            };
+            ctx.createRadialGradient = (...args) => {
+              origRadialGrad(...args);
+              return makeGradSpy();
+            };
+            wrappedCtx.add(ctx);
+          }
+          return ctx;
+        };
+        drawRecords.push(rec);
+      }
+      return el;
+    };
+
+    const assertObsidianMarginRecord = (rec, label) => {
+      assert.equal(rec.canvas.width, 512, `${label} canvas width must be 512`);
+      assert.equal(rec.canvas.height, 768, `${label} canvas height must be 768`);
+      assert.deepEqual(rec.scales[0], [2, 2], `${label} must scale 256x384 logical coords by 2x`);
+      assert.ok(rec.clips >= 1, `${label} must clip scene/prism geometry cleanly`);
+      assert.ok(
+        rec.rects.some((r) => r.x === 0 && r.y === 0 && r.w === 256 && r.h === 384),
+        `${label} must fill outer 256x384 base margin`
+      );
+      const stops = rec.gradientStops.map((s) => s.color);
+      for (const obsidianStop of ['#0b0d1b', '#141730', '#0d0f20']) {
+        assert.ok(stops.includes(obsidianStop), `${label} outer margin gradient missing obsidian stop ${obsidianStop}`);
+      }
+      for (const bevelTone of ['#171b36', '#111429', '#080a16', '#060711']) {
+        assert.ok(rec.fills.map((c) => c.toLowerCase()).includes(bevelTone), `${label} missing obsidian bevel facet ${bevelTone}`);
+      }
+      for (const legacyBeige of ['#f3ebd8', '#efe5d2']) {
+        assert.equal(stops.includes(legacyBeige), false, `${label} must not contain flat beige gradient stop ${legacyBeige}`);
+        assert.equal(rec.fills.map((c) => c.toLowerCase()).includes(legacyBeige), false, `${label} must not fill flat beige ${legacyBeige}`);
+      }
+    };
+
+    try {
+      // 1. Wheel of Fortune (M_10) — sculpted 8-facet mandala + cartouche
+      drawRecords.length = 0;
+      const wheelTex = createCardFrontTexture(wheelCard);
+      assert.equal(wheelTex.image.width, 512);
+      assert.equal(wheelTex.image.height, 768);
+      assert.equal(wheelTex.colorSpace, 'srgb');
+      assert.equal(drawRecords.length, 1);
+      assertObsidianMarginRecord(drawRecords[0], 'M_10 Wheel of Fortune');
+      assert.ok(drawRecords[0].fills.length >= 120, 'Wheel of Fortune must render rich faceted low-poly mesh');
+      assert.ok(drawRecords[0].texts.some((t) => t.text === 'ARCANA · X'));
+      assert.ok(drawRecords[0].texts.some((t) => t.text === 'WHEEL OF FORTUNE' && t.fillStyle.toLowerCase() === '#f7e5b4'));
+      assert.ok(drawRecords[0].texts.some((t) => t.text === wheelCard.th && t.fillStyle.toLowerCase() === '#f3d266'));
+
+      // 2. The Sun (M_19) — cached or fresh 512x768 SRGB texture
+      const sunTex = createCardFrontTexture(sunCard);
+      assert.equal(sunTex.image.width, 512);
+      assert.equal(sunTex.image.height, 768);
+      assert.equal(sunTex.colorSpace, 'srgb');
+
+      // 3. Minor Arcana: Cups_Ace & Swords_Three
+      drawRecords.length = 0;
+      const cupsAceTex = createCardFrontTexture(cupsAce);
+      const swordsThreeTex = createCardFrontTexture(swordsThree);
+      assert.equal(cupsAceTex.image.width, 512);
+      assert.equal(cupsAceTex.image.height, 768);
+      assert.equal(swordsThreeTex.image.width, 512);
+      assert.equal(swordsThreeTex.image.height, 768);
+      assert.equal(drawRecords.length, 2);
+      assertObsidianMarginRecord(drawRecords[0], 'Cups_Ace');
+      assertObsidianMarginRecord(drawRecords[1], 'Swords_Three');
+      assert.ok(drawRecords[0].texts.some((t) => t.text === 'ACE · CUPS'));
+      assert.ok(drawRecords[1].texts.some((t) => t.text === 'THREE · SWORDS'));
+
+      // 4. Sanctuary Card Back Texture (512x768 obsidian-indigo prism + 8-point compass star)
+      drawRecords.length = 0;
+      const backTex = createCardBackTexture();
+      assert.equal(backTex.image.width, 512);
+      assert.equal(backTex.image.height, 768);
+      assert.equal(backTex.colorSpace, 'srgb');
+      assert.equal(createCardBackTexture(), backTex, 'createCardBackTexture must return cached singleton texture');
+      assert.equal(drawRecords.length, 1);
+      assertObsidianMarginRecord(drawRecords[0], 'Card Back');
+      assert.ok(drawRecords[0].fills.length >= 90, 'Card back must render faceted crystal prism + compass star geometry');
+
+      // 5. Full 78-card deck smoke render & LRU/cache parity at 512x768
+      for (const card of deck) {
+        const tex = createCardFrontTexture(card);
+        assert.equal(tex.image.width, 512, `Card ${card.uid} width must be 512`);
+        assert.equal(tex.image.height, 768, `Card ${card.uid} height must be 768`);
+        assert.equal(tex.colorSpace, 'srgb');
+        const url = getCardFrontDataURL(card);
+        assert.ok(url.startsWith('data:image/png;base64,'), `getCardFrontDataURL(${card.uid}) must return PNG data URL`);
+      }
+      for (const rec of drawRecords) {
+        for (const legacyBeige of ['#f3ebd8', '#efe5d2']) {
+          assert.equal(
+            rec.fills.map((c) => c.toLowerCase()).includes(legacyBeige),
+            false,
+            `Rendered deck card leaked flat beige fill ${legacyBeige}`
+          );
+        }
+      }
+    } finally {
+      globalThis.document.createElement = origCreateElement;
+    }
+  });
+
+  it('SC-13-07: Share preview preserves 9:16 aspect ratio, wires IG/TikTok/Facebook Story share flow with noopener,noreferrer, removes AI from STORY_FOOTER_COPY, and passes zero-emoji audit', async () => {
+    const html = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+    const mainJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
+    const shareCanvasJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'engine', 'shareCardCanvas.js'), 'utf8');
+    const lowPolyArtJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'data', 'lowPolyCardArt.js'), 'utf8');
+
+    // 1. #modal-share-preview aspect-ratio preservation & social share DOM buttons
+    const shareModalStart = html.indexOf('id="modal-share-preview"');
+    assert.ok(shareModalStart !== -1, '#modal-share-preview must exist in index.html');
+    const shareModalHtml = html.slice(shareModalStart, shareModalStart + 5200);
+
+    const previewImgTag = shareModalHtml.match(/<img\s+[^>]*id="share-preview-img"[^>]*>/)?.[0] || '';
+    assert.ok(previewImgTag, '#share-preview-img must exist inside #modal-share-preview');
+    for (const cls of ['w-auto', 'h-auto', 'max-w-full', 'max-h-[52vh]', 'object-contain', 'mx-auto']) {
+      assert.ok(previewImgTag.includes(cls), `#share-preview-img missing aspect-preservation class: ${cls}`);
+    }
+    const previewWrapperMatch = shareModalHtml.match(/<div\s+class="[^"]*items-start[^"]*">\s*<img\s+[^>]*id="share-preview-img"/);
+    assert.ok(previewWrapperMatch, '#share-preview-img parent flex container must include items-start');
+
+    for (const [btnId, i18nKey] of [
+      ['btn-share-instagram', 'btnShareInstagram'],
+      ['btn-share-tiktok', 'btnShareTiktok'],
+      ['btn-share-facebook', 'btnShareFacebook']
+    ]) {
+      const btnRe = new RegExp(`<button[^>]*id="${btnId}"[^>]*type="button"[^>]*>[\\s\\S]*?<svg[^>]*aria-hidden="true"[\\s\\S]*?<\\/svg>[\\s\\S]*?data-i18n="${i18nKey}"[\\s\\S]*?<\\/button>`);
+      assert.ok(btnRe.test(shareModalHtml), `#${btnId} must render inline brand SVG (aria-hidden="true") and data-i18n="${i18nKey}"`);
+    }
+    assert.ok(
+      /id="share-platform-hint"[^>]*data-i18n="sharePlatformHint"/.test(shareModalHtml),
+      '#share-platform-hint with data-i18n="sharePlatformHint" must exist in #modal-share-preview'
+    );
+    for (const preservedBtn of [
+      'btn-share-fmt-standard',
+      'btn-share-fmt-story',
+      'btn-download-share-png',
+      'btn-native-share-png',
+      'btn-copy-invite-link'
+    ]) {
+      assert.ok(shareModalHtml.includes(`id="${preservedBtn}"`), `Preserved share button #${preservedBtn} must remain intact`);
+    }
+
+    // 2. STORY_FOOTER_COPY zero-"AI" persona immersion & obsidian card slot glow/smoothing
+    const storyFooterBlock = shareCanvasJs.match(/const STORY_FOOTER_COPY\s*=\s*\{[\s\S]*?\n\};/)?.[0] || '';
+    assert.ok(storyFooterBlock.length > 50, 'STORY_FOOTER_COPY constant must exist in shareCardCanvas.js');
+    assert.equal(/\bAI\b/i.test(storyFooterBlock), false, 'STORY_FOOTER_COPY must contain zero "AI" tokens');
+    assert.equal(shareCanvasJs.includes('#efe5d2'), false, 'shareCardCanvas.js must replace legacy #efe5d2 beige card backing plate');
+    assert.ok(shareCanvasJs.includes("ctx.imageSmoothingQuality = 'high'"), 'shareCardCanvas.js must enable high-quality smoothing');
+
+    // Compact social Story URLs stay <= 96 bytes and decode cleanly via ISO QR
+    for (const [ref, utmSource] of [
+      ['ig_story', 'instagram'],
+      ['tiktok_story', 'tiktok'],
+      ['fb_story', 'facebook'],
+      ['ig_story', 'instagram_story_campaign_very_long_utm_source_tag']
+    ]) {
+      const socialUrl = buildInviteShareUrl({ cardUid: 'Pentacles_Queen', ref, utmSource });
+      assert.ok(
+        Buffer.byteLength(socialUrl, 'utf8') <= 96,
+        `Social share URL exceeded 96 bytes (${Buffer.byteLength(socialUrl, 'utf8')}): ${socialUrl}`
+      );
+      const qr = generateQrMatrix(socialUrl);
+      assert.ok(qr.version <= 5, `Compact social URL should fit within QR V5, got V${qr.version}`);
+      assert.equal(verifyAndDecodeIsoQr(qr), socialUrl);
+    }
+
+    // Spy on rendered story9x16 texts across th/en/zh to verify updated subBadges & zero "AI"
+    const origCreateElement = globalThis.document.createElement.bind(globalThis.document);
+    const renderedStoryTexts = [];
+    let sawHighSmoothing = false;
+    globalThis.document.createElement = (tag) => {
+      const el = origCreateElement(tag);
+      if (tag === 'canvas') {
+        const origGetCtx = el.getContext.bind(el);
+        el.getContext = (type, ...rest) => {
+          const ctx = origGetCtx(type, ...rest);
+          if (type === '2d' && ctx) {
+            const origFillText = ctx.fillText.bind(ctx);
+            ctx.fillText = (text, x, y, maxW) => {
+              if (ctx.imageSmoothingQuality === 'high' && ctx.imageSmoothingEnabled === true) {
+                sawHighSmoothing = true;
+              }
+              renderedStoryTexts.push(String(text));
+              return origFillText(text, x, y, maxW);
+            };
+          }
+          return ctx;
+        };
+      }
+      return el;
+    };
+
+    try {
+      const expectedSubBadges = [
+        ['th', 'ไพ่ทาโรต์ 3 มิติ · ทักษาไทย · หมอดูสติ'],
+        ['en', '3D Tarot · Thai Thaksa · Master Sati'],
+        ['zh', '3D 立体塔罗 · 泰式命理 · 思谛']
+      ];
+      for (const [lang, expectedSubBadge] of expectedSubBadges) {
+        renderedStoryTexts.length = 0;
+        await generateReadingShareCardDataURL({
+          entry: {
+            speaker: 'สติ',
+            role: 'sati',
+            text: 'จังหวะชีวิตกำลังหมุนเปิดรับโอกาสใหม่ที่มั่นคง',
+            meta: { cards: [deck[10]] }
+          },
+          question: 'แนวโน้มการงานเดือนนี้',
+          breakdown: {
+            isNatal10: false,
+            primaryCards: [{ card: deck[10], posLabel: '#1', isCited: true }]
+          },
+          user: { nickname: 'Bom', dayName: 'Tuesday', birthCard: 'The Hermit' },
+          lang,
+          format: 'story9x16',
+          utmSource: 'instagram'
+        });
+        assert.ok(
+          renderedStoryTexts.includes(expectedSubBadge),
+          `Rendered story9x16 (${lang}) missing expected subBadge: ${expectedSubBadge}`
+        );
+        for (const txt of renderedStoryTexts) {
+          assert.equal(/\bAI\b/.test(txt), false, `Rendered story9x16 (${lang}) leaked "AI" in copy: ${txt}`);
+          assert.equal(EMOJI_RE.test(txt), false, `Rendered story9x16 (${lang}) leaked emoji in copy: ${txt}`);
+        }
+      }
+      assert.equal(sawHighSmoothing, true, 'story9x16 canvas must render with imageSmoothingQuality="high"');
+    } finally {
+      globalThis.document.createElement = origCreateElement;
+    }
+
+    // 3. Localized social share i18n keys across th/en/zh (zero emojis, zero "AI")
+    for (const lang of ['th', 'en', 'zh']) {
+      for (const key of ['btnShareInstagram', 'btnShareTiktok', 'btnShareFacebook', 'sharePlatformHint']) {
+        const val = translations.t(lang, key);
+        assert.ok(typeof val === 'string' && val.trim().length > 0 && val !== key, `Missing social i18n ${lang}.${key}`);
+        assert.equal(EMOJI_RE.test(val), false, `Emoji detected in ${lang}.${key}`);
+        assert.equal(/\bAI\b/i.test(val), false, `"AI" token detected in ${lang}.${key}`);
+      }
+      const sampleUrl = 'https://sati-tarot-3d.onrender.com/?ref=ig_story&card=M_10&utm_source=instagram';
+      const captionWithCard = translations.t(lang, 'shareSocialCaptionFmt', 'Wheel of Fortune', sampleUrl);
+      const captionFallback = translations.t(lang, 'shareSocialCaptionFmt', '', sampleUrl);
+      const readyToast = translations.t(lang, 'toastSharePlatformReady', translations.t(lang, 'btnShareInstagram'));
+      assert.ok(captionWithCard.includes('Wheel of Fortune') && captionWithCard.includes(sampleUrl));
+      assert.ok(captionFallback.includes(sampleUrl) && captionFallback !== captionWithCard);
+      assert.ok(readyToast.length > 10);
+      for (const dynamicStr of [captionWithCard, captionFallback, readyToast]) {
+        assert.equal(EMOJI_RE.test(dynamicStr), false, `Emoji detected in dynamic social string (${lang}): ${dynamicStr}`);
+        assert.equal(/\bAI\b/i.test(dynamicStr), false, `"AI" detected in dynamic social string (${lang}): ${dynamicStr}`);
+      }
+    }
+
+    // 4. Controller wiring & Facebook sharer security invariants in src/main.js
+    for (const snippet of [
+      'async function buildSocialShareDataUrlForPlatform(platform)',
+      'async function shareCardToPlatform(platform)',
+      'function triggerSharePngDownload(dataUrl)',
+      'function resolveTopCardTitleForShare(',
+      "'ig_story'",
+      "'tiktok_story'",
+      "'fb_story'",
+      "trackGrowthEvent('share_download', { shareType: platform })",
+      "if (err?.name === 'AbortError') return;",
+      'https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteUrl)}&quote=${encodeURIComponent(caption)}',
+      "window.open?.(fbUrl, '_blank', 'noopener,noreferrer');",
+      "document.getElementById('btn-share-instagram')?.addEventListener('click'",
+      "document.getElementById('btn-share-tiktok')?.addEventListener('click'",
+      "document.getElementById('btn-share-facebook')?.addEventListener('click'"
+    ]) {
+      assert.ok(mainJs.includes(snippet), `Missing expected social share wiring in src/main.js: ${snippet}`);
+    }
+
+    // Ensure no unsafe window.open calls without noopener,noreferrer exist in src/main.js
+    const windowOpenCalls = mainJs.match(/window\.open(?:\?\.)?\([^)]*\)/g) || [];
+    assert.ok(windowOpenCalls.length >= 1, 'Expected Facebook sharer window.open?.() call in src/main.js');
+    for (const callExpr of windowOpenCalls) {
+      assert.ok(callExpr.includes('noopener') && callExpr.includes('noreferrer'), `Unsafe window.open call missing noopener,noreferrer: ${callExpr}`);
+    }
+
+    // 5. Zero-Emoji verification across lowPolyCardArt.js and all touched modules
+    assert.deepEqual(findEmojiLines(lowPolyArtJs, 'src/data/lowPolyCardArt.js'), []);
+    assert.deepEqual(findEmojiLines(shareCanvasJs, 'src/engine/shareCardCanvas.js'), []);
+    assert.deepEqual(findEmojiLines(html, 'index.html'), []);
+    assert.deepEqual(findEmojiLines(mainJs, 'src/main.js'), []);
   });
 });
