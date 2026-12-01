@@ -1061,13 +1061,13 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     }
   });
 
-  it('SC-13-07: Share preview preserves 9:16 aspect ratio, wires IG/TikTok/Facebook Story share flow with noopener,noreferrer, removes AI from STORY_FOOTER_COPY, and passes zero-emoji audit', async () => {
+  it('SC-13-07: Share preview preserves 9:16 aspect ratio, separates desktop FB link vs mobile file-share cleanly, removes misleading IG/TikTok buttons, removes AI from STORY_FOOTER_COPY, and passes zero-emoji audit', async () => {
     const html = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
     const mainJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
     const shareCanvasJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'engine', 'shareCardCanvas.js'), 'utf8');
     const lowPolyArtJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'data', 'lowPolyCardArt.js'), 'utf8');
 
-    // 1. #modal-share-preview aspect-ratio preservation & social share DOM buttons
+    // 1. #modal-share-preview aspect-ratio preservation & honest Approach-A controls
     const shareModalStart = html.indexOf('id="modal-share-preview"');
     assert.ok(shareModalStart !== -1, '#modal-share-preview must exist in index.html');
     const shareModalEnd = html.indexOf('</dialog>', shareModalStart);
@@ -1082,26 +1082,27 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     const previewWrapperMatch = shareModalHtml.match(/<div\s+class="[^"]*items-start[^"]*">\s*<img\s+[^>]*id="share-preview-img"/);
     assert.ok(previewWrapperMatch, '#share-preview-img parent flex container must include items-start');
 
-    for (const [btnId, i18nKey] of [
-      ['btn-share-instagram', 'btnShareInstagram'],
-      ['btn-share-tiktok', 'btnShareTiktok'],
-      ['btn-share-facebook', 'btnShareFacebook']
-    ]) {
-      const btnRe = new RegExp(`<button[^>]*id="${btnId}"[^>]*type="button"[^>]*>[\\s\\S]*?<svg[^>]*aria-hidden="true"[\\s\\S]*?<\\/svg>[\\s\\S]*?data-i18n="${i18nKey}"[\\s\\S]*?<\\/button>`);
-      assert.ok(btnRe.test(shareModalHtml), `#${btnId} must render inline brand SVG (aria-hidden="true") and data-i18n="${i18nKey}"`);
+    // Approach A: misleading IG/TikTok buttons that fell back to download must be removed
+    for (const removedId of ['btn-share-instagram', 'btn-share-tiktok']) {
+      assert.equal(shareModalHtml.includes(`id="${removedId}"`), false, `Misleading button #${removedId} must be removed from #modal-share-preview`);
+      assert.equal(mainJs.includes(removedId), false, `Removed listener/reference #${removedId} must not remain in src/main.js`);
     }
+
+    const fbBtnRe = /<button[^>]*id="btn-share-facebook"[^>]*type="button"[^>]*>[\s\S]*?<svg[^>]*aria-hidden="true"[\s\S]*?<\/svg>[\s\S]*?data-i18n="btnShareFacebook"[\s\S]*?<\/button>/;
+    assert.ok(fbBtnRe.test(shareModalHtml), '#btn-share-facebook must render inline brand SVG (aria-hidden="true") and data-i18n="btnShareFacebook"');
     assert.ok(
-      /id="share-platform-hint"[^>]*data-i18n="sharePlatformHint"/.test(shareModalHtml),
-      '#share-platform-hint with data-i18n="sharePlatformHint" must exist in #modal-share-preview'
+      /id="share-platform-hint"[^>]*data-i18n="sharePlatformHintDesktop"/.test(shareModalHtml),
+      '#share-platform-hint with data-i18n="sharePlatformHintDesktop" must exist in #modal-share-preview'
     );
     for (const preservedBtn of [
       'btn-share-fmt-standard',
       'btn-share-fmt-story',
       'btn-download-share-png',
       'btn-native-share-png',
-      'btn-copy-invite-link'
+      'btn-copy-invite-link',
+      'btn-share-facebook'
     ]) {
-      assert.ok(shareModalHtml.includes(`id="${preservedBtn}"`), `Preserved share button #${preservedBtn} must remain intact`);
+      assert.ok(shareModalHtml.includes(`id="${preservedBtn}"`), `Required share button #${preservedBtn} must remain intact`);
     }
 
     // 2. STORY_FOOTER_COPY zero-"AI" persona immersion & obsidian card slot glow/smoothing
@@ -1195,44 +1196,45 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
 
     // 3. Localized social share i18n keys across th/en/zh (zero emojis, zero "AI")
     for (const lang of ['th', 'en', 'zh']) {
-      for (const key of ['btnShareInstagram', 'btnShareTiktok', 'btnShareFacebook', 'sharePlatformHint']) {
+      for (const key of ['btnNativeSharePng', 'btnShareFacebook', 'sharePlatformHintMobile', 'sharePlatformHintDesktop', 'toastFacebookShareOpened']) {
         const val = translations.t(lang, key);
         assert.ok(typeof val === 'string' && val.trim().length > 0 && val !== key, `Missing social i18n ${lang}.${key}`);
         assert.equal(EMOJI_RE.test(val), false, `Emoji detected in ${lang}.${key}`);
         assert.equal(/\bAI\b/i.test(val), false, `"AI" token detected in ${lang}.${key}`);
       }
-      const sampleUrl = 'https://sati-tarot-3d.onrender.com/?ref=ig_story&card=M_10&utm_source=instagram';
+      const sampleUrl = 'https://sati-tarot-3d.onrender.com/?ref=fb_share&card=M_10&utm_source=facebook';
       const captionWithCard = translations.t(lang, 'shareSocialCaptionFmt', 'Wheel of Fortune', sampleUrl);
       const captionFallback = translations.t(lang, 'shareSocialCaptionFmt', '', sampleUrl);
-      const readyToast = translations.t(lang, 'toastSharePlatformReady', translations.t(lang, 'btnShareInstagram'));
       assert.ok(captionWithCard.includes('Wheel of Fortune') && captionWithCard.includes(sampleUrl));
       assert.ok(captionFallback.includes(sampleUrl) && captionFallback !== captionWithCard);
-      assert.ok(readyToast.length > 10);
-      for (const dynamicStr of [captionWithCard, captionFallback, readyToast]) {
+      for (const dynamicStr of [captionWithCard, captionFallback]) {
         assert.equal(EMOJI_RE.test(dynamicStr), false, `Emoji detected in dynamic social string (${lang}): ${dynamicStr}`);
         assert.equal(/\bAI\b/i.test(dynamicStr), false, `"AI" detected in dynamic social string (${lang}): ${dynamicStr}`);
       }
     }
 
-    // 4. Controller wiring & Facebook sharer security invariants in src/main.js
+    // 4. Device-aware Approach-A controller wiring & honest Facebook sharer in src/main.js
     for (const snippet of [
-      'async function buildSocialShareDataUrlForPlatform(platform)',
-      'async function shareCardToPlatform(platform)',
+      'function canUseNativeFileShare()',
+      'function syncShareActionButtonsForDevice()',
+      'async function shareLinkToFacebook()',
       'function triggerSharePngDownload(dataUrl)',
       'function resolveTopCardTitleForShare(',
-      "'ig_story'",
-      "'tiktok_story'",
-      "'fb_story'",
-      "trackGrowthEvent('share_download', { shareType: platform })",
+      "'fb_share'",
+      "trackGrowthEvent('share_download', { shareType: 'facebook' })",
       "if (err?.name === 'AbortError') return;",
       'https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteUrl)}&quote=${encodeURIComponent(caption)}',
       "window.open?.(fbUrl, '_blank', 'noopener,noreferrer');",
-      "document.getElementById('btn-share-instagram')?.addEventListener('click'",
-      "document.getElementById('btn-share-tiktok')?.addEventListener('click'",
       "document.getElementById('btn-share-facebook')?.addEventListener('click'"
     ]) {
-      assert.ok(mainJs.includes(snippet), `Missing expected social share wiring in src/main.js: ${snippet}`);
+      assert.ok(mainJs.includes(snippet), `Missing expected Approach-A share wiring in src/main.js: ${snippet}`);
     }
+
+    const fbFnStart = mainJs.indexOf('async function shareLinkToFacebook()');
+    const fbFnEnd = mainJs.indexOf('document.getElementById(\'btn-share-facebook\')', fbFnStart);
+    assert.ok(fbFnStart !== -1 && fbFnEnd !== -1, 'shareLinkToFacebook block boundaries missing');
+    const fbFnBody = mainJs.slice(fbFnStart, fbFnEnd);
+    assert.equal(fbFnBody.includes('triggerSharePngDownload'), false, 'shareLinkToFacebook must never trigger surprise PNG download');
 
     // Ensure no unsafe window.open calls without noopener,noreferrer exist in src/main.js
     const windowOpenCalls = mainJs.match(/window\.open(?:\?\.)?\([^)]*\)/g) || [];

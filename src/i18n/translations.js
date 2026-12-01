@@ -135,7 +135,7 @@ export const UI_TEXT = {
     btnShareReading: 'บันทึกรูป / แชร์',
     modalShareTitle: 'บันทึกและแชร์การ์ดคำทำนาย',
     btnDownloadSharePng: 'บันทึกรูป (.png)',
-    btnNativeSharePng: 'อื่นๆ',
+    btnNativeSharePng: 'แชร์รูปไปสตอรี่ / แอปอื่น',
     toastShareSaved: 'บันทึกรูปการ์ดคำทำนายลงเครื่องเรียบร้อยแล้ว',
     historyTabCurrent: 'รอบสนทนาปัจจุบัน',
     historyTabArchives: 'ประวัติย้อนหลังตามวัน-เวลา',
@@ -411,16 +411,14 @@ export const UI_TEXT = {
     dailyStreakFmt: (days) => `เช็กอินต่อเนื่อง ${days} วัน`,
     btnCopyInviteLink: 'คัดลอกลิงก์ชวนเพื่อน',
     toastInviteCopied: 'คัดลอกลิงก์ชวนเพื่อนแล้ว ส่งต่อให้เพื่อนลองสุ่มไพ่ได้เลย',
-    shareToLabel: 'แชร์ต่อไปยัง',
-    btnShareInstagram: 'IG Story',
-    btnShareTiktok: 'TikTok',
-    btnShareFacebook: 'Facebook',
-    sharePlatformHint: 'มือถือแตะแชร์เข้าสตอรี่ได้ทันที · คอมจะเซฟรูปพร้อมคัดลอกแคปชันให้',
+    btnShareFacebook: 'แชร์ลิงก์คำทำนายไป Facebook',
+    sharePlatformHintMobile: 'แตะแชร์รูปเพื่อเลือก IG Story / TikTok / LINE ในหน้าต่างมือถือได้ทันที',
+    sharePlatformHintDesktop: 'บนคอม: บันทึกรูป .png เพื่อลง IG / TikTok หรือแชร์ลิงก์ไป Facebook ได้ทันที',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `วันนี้หยิบได้ไพ่ "${cardTitle}" จากสำรับ SATI` : 'คำทำนายไพ่ทาโรต์ 3 มิติจากสำรับ SATI';
       return `${cardLine} — ลองตั้งจิตเปิดไพ่ของคุณฟรีได้ที่ ${url || 'https://sati-tarot-3d.onrender.com/'}`;
     },
-    toastSharePlatformReady: (platformLabel) => `บันทึกรูปและคัดลอกแคปชันสำหรับ ${platformLabel || 'โซเชียล'} แล้ว เปิดแอปเพื่ออัปโหลดลงสตอรี่ได้เลย`
+    toastFacebookShareOpened: 'เปิดหน้าแชร์ Facebook และคัดลอกแคปชันไว้ให้แล้ว'
   },
 
   en: {
@@ -554,7 +552,7 @@ export const UI_TEXT = {
     btnShareReading: 'Save / Share Card',
     modalShareTitle: 'Save & Share Reading Card',
     btnDownloadSharePng: 'Save PNG',
-    btnNativeSharePng: 'More',
+    btnNativeSharePng: 'Share Image to Story / Apps',
     toastShareSaved: 'Saved reading card image to your device.',
     historyTabCurrent: 'Current Session',
     historyTabArchives: 'Saved History by Date',
@@ -829,16 +827,14 @@ export const UI_TEXT = {
     dailyStreakFmt: (days) => `${days}-Day Streak`,
     btnCopyInviteLink: 'Copy Invite Link',
     toastInviteCopied: 'Invite link copied — share it with a friend!',
-    shareToLabel: 'Share directly to',
-    btnShareInstagram: 'IG Story',
-    btnShareTiktok: 'TikTok',
-    btnShareFacebook: 'Facebook',
-    sharePlatformHint: 'Mobile opens Story share directly · Desktop saves PNG + copies caption',
+    btnShareFacebook: 'Share Reading Link on Facebook',
+    sharePlatformHintMobile: 'Tap Share Image to pick IG Story, TikTok, Facebook, or LINE on your phone',
+    sharePlatformHintDesktop: 'Desktop: save PNG to post on IG / TikTok, or share your link to Facebook',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `Today's SATI pull: "${cardTitle}"` : 'My 3D Tarot reading from SATI';
       return `${cardLine} — draw your own free card at ${url || 'https://sati-tarot-3d.onrender.com/'}`;
     },
-    toastSharePlatformReady: (platformLabel) => `Saved PNG & copied caption for ${platformLabel || 'social'} — upload the image directly to your Story.`
+    toastFacebookShareOpened: 'Opened Facebook share dialog and copied caption to clipboard'
   },
 
   zh: {
@@ -972,7 +968,7 @@ export const UI_TEXT = {
     btnShareReading: '保存图片 / 分享',
     modalShareTitle: '保存与分享思谛解读卡',
     btnDownloadSharePng: '保存到本地 (.png)',
-    btnNativeSharePng: '更多',
+    btnNativeSharePng: '分享图片至快拍 / 其他应用',
     toastShareSaved: '解读卡图片已保存到本机。',
     historyTabCurrent: '本轮对话',
     historyTabArchives: '按时间保存的往期记录',
@@ -1247,16 +1243,14 @@ export const UI_TEXT = {
     dailyStreakFmt: (days) => `连续占卜 ${days} 天`,
     btnCopyInviteLink: '复制邀请链接',
     toastInviteCopied: '邀请链接已复制，快发给朋友试试手气吧',
-    shareToLabel: '一键分享至',
-    btnShareInstagram: 'IG 快拍',
-    btnShareTiktok: 'TikTok',
-    btnShareFacebook: 'Facebook',
-    sharePlatformHint: '手机端直达快拍分享 · 电脑端自动保存图片并复制配文',
+    btnShareFacebook: '分享解读链接到 Facebook',
+    sharePlatformHintMobile: '点击分享图片即可直接选择 IG 快拍、TikTok 或其他手机应用',
+    sharePlatformHintDesktop: '电脑端可保存 PNG 上传至 IG / TikTok，或直接分享链接到 Facebook',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `今日在 SATI 抽到了「${cardTitle}」` : '来自 SATI 3D 塔罗牌的今日指引';
       return `${cardLine} — 免费抽取你的专属指引牌：${url || 'https://sati-tarot-3d.onrender.com/'}`;
     },
-    toastSharePlatformReady: (platformLabel) => `已保存图片并复制 ${platformLabel || '社交平台'} 配文，可直接在应用内上传至快拍。`
+    toastFacebookShareOpened: '已打开 Facebook 分享窗口并复制配文'
   }
 };
 

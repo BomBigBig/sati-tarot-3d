@@ -3136,12 +3136,51 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  function canUseNativeFileShare() {
+    try {
+      if (typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function' || typeof File === 'undefined') {
+        return false;
+      }
+      const probeFile = new File([new Uint8Array([137, 80, 78, 71])], 'sati-probe.png', { type: 'image/png' });
+      return Boolean(navigator.canShare({ files: [probeFile] }));
+    } catch {
+      return false;
+    }
+  }
+
+  function syncShareActionButtonsForDevice() {
+    const supportsFileShare = canUseNativeFileShare();
+    const nativeBtn = document.getElementById('btn-native-share-png');
+    const downloadBtn = document.getElementById('btn-download-share-png');
+    const fbBtn = document.getElementById('btn-share-facebook');
+    const hintEl = document.getElementById('share-platform-hint');
+
+    if (nativeBtn) {
+      nativeBtn.classList.toggle('hidden', !supportsFileShare);
+      nativeBtn.classList.toggle('flex', supportsFileShare);
+    }
+    if (downloadBtn) {
+      downloadBtn.classList.toggle('btn-gold', !supportsFileShare);
+      downloadBtn.classList.toggle('btn-slate', supportsFileShare);
+    }
+    if (fbBtn) {
+      fbBtn.classList.toggle('hidden', supportsFileShare);
+      fbBtn.classList.toggle('flex', !supportsFileShare);
+    }
+    if (hintEl) {
+      const hintKey = supportsFileShare ? 'sharePlatformHintMobile' : 'sharePlatformHintDesktop';
+      hintEl.setAttribute('data-i18n', hintKey);
+      hintEl.textContent = t(state.lang, hintKey);
+    }
+  }
+
   // Share Reading PNG Card Preview & Save/Share Actions (Req 2)
   async function openSharePreview({ entry, question, breakdown, user, timestamp }) {
     if (!entry) return;
     lastShareContext = { entry, question, breakdown, user, timestamp };
     SoundFX.playPick();
     syncShareFormatUI();
+    syncShareActionButtonsForDevice();
     const topCardUid = resolveTopCardUidForShare({ entry, breakdown });
     const shareUrl = buildLocalInviteUrl(
       topCardUid,
@@ -3186,92 +3225,22 @@ window.addEventListener('DOMContentLoaded', () => {
     a.click();
   }
 
-  async function buildSocialShareDataUrlForPlatform(platform) {
-    if (!lastShareContext) return null;
-    const isVerticalPlatform = platform === 'instagram' || platform === 'tiktok';
-    if (isVerticalPlatform) {
-      state.shareCardFormat = 'story9x16';
-      syncShareFormatUI();
-    }
-    const format = isVerticalPlatform ? 'story9x16' : (state.shareCardFormat || 'standard');
-    const ref = platform === 'instagram'
-      ? 'ig_story'
-      : platform === 'tiktok'
-        ? 'tiktok_story'
-        : 'fb_story';
-    const topCardUid = resolveTopCardUidForShare(lastShareContext);
-    const inviteUrl = buildLocalInviteUrl(topCardUid, ref, platform);
-    const { entry, question, breakdown, user, timestamp } = lastShareContext;
-    const dataUrl = await generateReadingShareCardDataURL({
-      entry,
-      question,
-      breakdown,
-      user: user || state.user,
-      lang: state.lang,
-      timestamp: timestamp || entry?.createdAt || new Date().toISOString(),
-      format,
-      shareUrl: inviteUrl
-    });
-    if (!dataUrl) return null;
-    state.lastShareDataUrl = dataUrl;
-    const imgEl = document.getElementById('share-preview-img');
-    if (imgEl) imgEl.src = dataUrl;
-    return { dataUrl, inviteUrl };
-  }
-
-  async function shareCardToPlatform(platform) {
+  async function shareLinkToFacebook() {
     if (!lastShareContext) return;
     SoundFX.playPick();
-    const built = await buildSocialShareDataUrlForPlatform(platform);
-    if (!built?.dataUrl) return;
-    const { dataUrl, inviteUrl } = built;
-
+    const topCardUid = resolveTopCardUidForShare(lastShareContext);
+    const inviteUrl = buildLocalInviteUrl(topCardUid, 'fb_share', 'facebook');
     const cardTitle = resolveTopCardTitleForShare(lastShareContext, state.lang);
     const caption = t(state.lang, 'shareSocialCaptionFmt', cardTitle, inviteUrl);
     await copyTextToClipboard(caption);
-    trackGrowthEvent('share_download', { shareType: platform });
-
-    const prefix = state.shareCardFormat === 'story9x16' ? 'sati-story' : 'sati-reading';
-    const filename = `${prefix}-${new Date().toISOString().slice(0, 10)}.png`;
-    try {
-      const blobRes = await fetch(dataUrl);
-      const blob = await blobRes.blob();
-      const file = new File([blob], filename, { type: 'image/png' });
-      if (navigator.share && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({
-          title: t(state.lang, 'pageTitle'),
-          text: caption,
-          files: [file]
-        });
-        return;
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') return;
-    }
-
-    triggerSharePngDownload(dataUrl);
-    if (platform === 'facebook') {
-      const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteUrl)}&quote=${encodeURIComponent(caption)}`;
-      window.open?.(fbUrl, '_blank', 'noopener,noreferrer');
-    }
-    const platformLabelKey = platform === 'instagram'
-      ? 'btnShareInstagram'
-      : platform === 'tiktok'
-        ? 'btnShareTiktok'
-        : 'btnShareFacebook';
-    showToast(t(state.lang, 'toastSharePlatformReady', t(state.lang, platformLabelKey)));
+    trackGrowthEvent('share_download', { shareType: 'facebook' });
+    const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteUrl)}&quote=${encodeURIComponent(caption)}`;
+    window.open?.(fbUrl, '_blank', 'noopener,noreferrer');
+    showToast(t(state.lang, 'toastFacebookShareOpened'));
   }
 
-  document.getElementById('btn-share-instagram')?.addEventListener('click', () => {
-    shareCardToPlatform('instagram');
-  });
-
-  document.getElementById('btn-share-tiktok')?.addEventListener('click', () => {
-    shareCardToPlatform('tiktok');
-  });
-
   document.getElementById('btn-share-facebook')?.addEventListener('click', () => {
-    shareCardToPlatform('facebook');
+    shareLinkToFacebook();
   });
 
   document.getElementById('btn-download-share-png')?.addEventListener('click', () => {
@@ -3283,6 +3252,14 @@ window.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('btn-native-share-png')?.addEventListener('click', async () => {
     if (!state.lastShareDataUrl) return;
+    const topCardUid = resolveTopCardUidForShare(lastShareContext);
+    const inviteUrl = buildLocalInviteUrl(
+      topCardUid,
+      state.shareCardFormat === 'story9x16' ? 'story' : 'share'
+    );
+    const cardTitle = resolveTopCardTitleForShare(lastShareContext, state.lang);
+    const caption = t(state.lang, 'shareSocialCaptionFmt', cardTitle, inviteUrl);
+    await copyTextToClipboard(caption);
     try {
       const blobRes = await fetch(state.lastShareDataUrl);
       const blob = await blobRes.blob();
@@ -3291,13 +3268,14 @@ window.addEventListener('DOMContentLoaded', () => {
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
           title: t(state.lang, 'pageTitle'),
+          text: caption,
           files: [file]
         });
         trackGrowthEvent('share_download', { shareType: 'native_share' });
         return;
       }
-    } catch {
-      // fallback to download below
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
     }
     document.getElementById('btn-download-share-png')?.click();
   });
