@@ -23,6 +23,57 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="canonical" href="https://sati-tarot-3d.onrender.com/" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "SATI — สำรับแห่งสติ",
+        "url": "https://sati-tarot-3d.onrender.com/",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "Web",
+        "inLanguage": ["th", "en", "zh"],
+        "description": "ดูดวงไพ่ทาโรต์ 3 มิติ 78 ใบด้วยตัวเอง ผสานโหราศาสตร์ทักษาไทยและหมอดูสติ คุยตรงไปตรงมา ฟรีทุกวัน",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "THB"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "ดูดวงไพ่ทาโรต์ 3 มิติกับ SATI ฟรีจริงไหม และมีไพ่กี่ใบ",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ฟรีเต็มระบบ 100% ไม่มีระบบเหรียญหรือค่าใช้จ่ายแอบแฝง ใช้สำรับไพ่ไรเดอร์-เวตครบ 78 ใบแบบ 3 มิติให้คุณหยิบและสับไพ่ด้วยตัวเองบนโต๊ะได้ไม่จำกัด"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "SATI ผสานโหราศาสตร์ทักษาไทยเข้ากับไพ่ทาโรต์อย่างไร",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "เมื่อกรอกชื่อเล่นและวันเดือนปีเกิด ระบบจะคำนวณวันเกิดตามหลักทักษาไทย (รวมถึงพุธกลางวันและพุธกลางคืนราหู) ทักษาจรรายปี และเลขชีวิต มาวิเคราะห์ร่วมกับหน้าไพ่ 3 มิติที่คุณเลือกจริง"
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "ลองหยิบไพ่ 1 ใบรายวันทันทีโดยไม่ต้องกรอกข้อมูลได้ไหม",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "ได้ทันที แตะปุ่มลองหยิบไพ่ 1 ใบฟรีบนหน้าแรกเพื่อเข้าสู่โต๊ะไพ่ 3 มิติและรับคำทำนายได้ทันทีโดยไม่ต้องกรอกวันเกิดหรือสมัครสมาชิก และสามารถกดผูกทักษาเพิ่มเติมภายหลังได้ฟรี"
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <title data-i18n="pageTitle">SATI — สำรับแห่งสติ</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -257,6 +308,8 @@
             </svg>
             <span data-i18n="btnNatalDrawer">พื้นดวง 10 ใบ</span>
           </button>
+
+          <div id="daily-streak-badge" class="hidden arcane-plaque chamfer-sm h-7 sm:h-8 px-2 sm:px-2.5 flex items-center gap-1.5 text-[11px] sm:text-xs text-[#f3d266] shrink-0 whitespace-nowrap"></div>
         </div>
 
         <!-- Right Cluster: Voluntary Support + Camera 1P/2P + Hide UI + Guide (?) + Settings Gear -->
@@ -363,6 +416,7 @@
                 ยกเลิก
               </button>
             </div>
+            <button id="btn-instant-unlock-natal" type="button" data-i18n="btnInstantUnlockNatal" class="hidden w-full btn-gold chamfer-sm py-1.5 px-3 text-xs font-semibold cursor-pointer">อยากแม่นเจาะจงขึ้น? ผูกวันเกิดทักษาฟรี</button>
           </div>
         </div>
       </div>
@@ -381,12 +435,14 @@
       </div>
 
       <div class="w-full max-w-sm flex flex-col items-center gap-3 mb-4">
+        <div id="invite-ref-banner" class="hidden w-full arcane-plaque chamfer-sm px-3 py-2 text-xs text-[#f3d266] text-center leading-snug border border-[#d4af37]/60"></div>
         <button id="btn-gmail-login" type="button" class="w-full btn-gold chamfer px-5 py-3.5 flex items-center justify-center gap-2.5 text-base font-semibold cursor-pointer">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="12 2 15.2 8.8 22 12 15.2 15.2 12 22 8.8 15.2 2 12 8.8 8.8 12 2"/>
           </svg>
           <span data-i18n="gmailLoginBtn">เริ่มดูดวงกับสติ</span>
         </button>
+        <button id="btn-instant-try-1" type="button" data-i18n="btnInstantTry1" class="w-full btn-slate chamfer px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#f3d266] border border-[#d4af37]/60 hover:border-[#f3d266] cursor-pointer">ลองหยิบไพ่ 1 ใบฟรีทันที (ไม่ต้องกรอกข้อมูล)</button>
         <div id="server-warmup-status" data-i18n="serverWarmupPending" class="hidden w-full arcane-plaque chamfer-sm px-3 py-1.5 text-[11px] text-[#f3d266] text-center leading-snug">
           กำลังปลุกห้องดูดวงบนเซิร์ฟเวอร์ (ครั้งแรกอาจรอ 15–40 วินาที)...
         </div>
@@ -965,6 +1021,7 @@
         <button id="btn-native-share-png" type="button" data-i18n="btnNativeSharePng" class="btn-slate chamfer-sm py-2.5 px-4 text-sm cursor-pointer">
           แชร์รูปคำทำนาย
         </button>
+        <button id="btn-copy-invite-link" type="button" data-i18n="btnCopyInviteLink" class="btn-slate chamfer-sm px-3 py-2 text-xs font-semibold text-[#f3d266] cursor-pointer">คัดลอกลิงก์ชวนเพื่อนลองสุ่ม</button>
       </div>
     </div>
   </dialog>

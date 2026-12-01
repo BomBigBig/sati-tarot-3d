@@ -399,7 +399,18 @@ export const UI_TEXT = {
     serverWarmupPending: 'กำลังปลุกห้องดูดวงบนเซิร์ฟเวอร์ (ครั้งแรกอาจรอ 15–40 วินาที)...',
     btnQuickDaily3Now: 'เปิดไพ่รายวัน 3 ใบวันนี้ทันที',
     btnShareFmtStandard: 'การ์ดเต็มฉบับ',
-    btnShareFmtStory9x16: 'สตอรี่ 9:16 (IG / TikTok)'
+    btnShareFmtStory9x16: 'สตอรี่ 9:16 (IG / TikTok)',
+    btnInstantTry1: 'ลองหยิบไพ่ 1 ใบฟรีทันที (ไม่ต้องกรอกข้อมูล)',
+    instantTryGreeting: (nick) => `ยินดีต้อนรับ${nick ? `นะ${nick}` : ''} — ตอนนี้ตั้งจิตถึงเรื่องที่ค้างใจอยู่ตรงหน้า 1 เรื่อง แล้วแตะหยิบไพ่ 1 ใบจากวงพัดบนโต๊ะได้เลย`,
+    instantTryPickPrompt: 'ตั้งจิตแล้วแตะหยิบไพ่ 1 ใบจากบนโต๊ะ',
+    instantTryDefaultQ: 'สัญญาณสำคัญและคำแนะนำสำหรับฉันในวันนี้คืออะไร',
+    btnInstantUnlockNatal: 'อยากแม่นเจาะจงขึ้น? ผูกวันเกิดทักษาฟรี',
+    inviteRefBannerFmt: (cardTitle) => (cardTitle
+      ? `เพื่อนของคุณเพิ่งเปิดได้ไพ่ "${cardTitle}" — ลองตั้งจิตหยิบไพ่ของคุณวันนี้ฟรี`
+      : 'เพื่อนของคุณชวนมาลองเปิดไพ่ทาโรต์ 3 มิติกับสติ — หยิบฟรีได้เลย'),
+    dailyStreakFmt: (days) => `เช็กอินต่อเนื่อง ${days} วัน`,
+    btnCopyInviteLink: 'คัดลอกลิงก์ชวนเพื่อนลองสุ่ม',
+    toastInviteCopied: 'คัดลอกลิงก์ชวนเพื่อนแล้ว ส่งต่อให้เพื่อนลองสุ่มไพ่ได้เลย'
   },
 
   en: {
@@ -796,7 +807,18 @@ export const UI_TEXT = {
     serverWarmupPending: 'Waking up the reading server (first visit may take 15-40s)...',
     btnQuickDaily3Now: 'Draw Daily 3-Card Check-In Now',
     btnShareFmtStandard: 'Full Reading Card',
-    btnShareFmtStory9x16: '9:16 Story (IG / TikTok)'
+    btnShareFmtStory9x16: '9:16 Story (IG / TikTok)',
+    btnInstantTry1: 'Try 1 Free Card Instantly (No Sign-Up)',
+    instantTryGreeting: (nick) => `Welcome${nick ? `, ${nick}` : ''} — focus on one thing weighing on your mind right now and tap 1 card from the 3D fan on the table.`,
+    instantTryPickPrompt: 'Focus on your question and pick 1 card',
+    instantTryDefaultQ: 'What key signal and grounded advice should I focus on today?',
+    btnInstantUnlockNatal: 'Want deeper accuracy? Add Birthdate (Free Thaksa)',
+    inviteRefBannerFmt: (cardTitle) => (cardTitle
+      ? `Your friend just drew "${cardTitle}" — focus and pull your free card today`
+      : 'Your friend invited you to draw a free 3D tarot card with Sati'),
+    dailyStreakFmt: (days) => `${days}-Day Streak`,
+    btnCopyInviteLink: 'Copy Invite Link for Friends',
+    toastInviteCopied: 'Invite link copied — share it with a friend!'
   },
 
   zh: {
@@ -1193,7 +1215,18 @@ export const UI_TEXT = {
     serverWarmupPending: '正在唤醒占卜服务器（首次连接可能需要 15–40 秒）...',
     btnQuickDaily3Now: '立即抽今日 3 张运势牌',
     btnShareFmtStandard: '完整解读长图',
-    btnShareFmtStory9x16: '9:16 竖屏分享图'
+    btnShareFmtStory9x16: '9:16 竖屏分享图',
+    btnInstantTry1: '立即免费抽 1 张牌（免填资料）',
+    instantTryGreeting: (nick) => `欢迎${nick ? `你，${nick}` : ''}——现在静下心聚焦眼下最在意的一件事，直接从桌上的 3D 牌扇挑 1 张牌吧。`,
+    instantTryPickPrompt: '集中念头从牌桌挑 1 张牌',
+    instantTryDefaultQ: '今天最值得我留意的关键提示与行动建议是什么？',
+    btnInstantUnlockNatal: '想看更准？免费绑定生辰星盘',
+    inviteRefBannerFmt: (cardTitle) => (cardTitle
+      ? `你的朋友刚抽中“${cardTitle}”——现在也来免费抽取你的今日指引牌吧`
+      : '朋友邀请你体验思谛 3D 塔罗牌——现在即可免费抽牌'),
+    dailyStreakFmt: (days) => `连续占卜 ${days} 天`,
+    btnCopyInviteLink: '复制好友占卜邀请链接',
+    toastInviteCopied: '邀请链接已复制，快发给朋友试试手气吧'
   }
 };
 
