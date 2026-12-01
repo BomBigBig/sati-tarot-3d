@@ -19,7 +19,9 @@ import {
 import { buildStoragePayload } from '../../../src/engine/storage.js';
 import {
   PRIMARY_GEMINI_MODEL,
+  FAST_GEMINI_MODEL,
   GEMINI_MODEL_ORDER,
+  FAST_GEMINI_MODEL_ORDER,
   SATI_SYSTEM_PROMPT,
   buildModelGenerateConfig,
   checkReadRateLimit,
@@ -384,14 +386,22 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
   it('SC-06-08: Gemini 3.5 Flash-Lite primary config, thinkingBudget, temperature omission & 30s/60s/15m cooldown logic behave accurately', () => {
     resetModelCooldownForTest();
     try {
-      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-4-hydrogen');
+      assert.equal(FAST_GEMINI_MODEL, 'gemini-3.5-flash');
       assert.deepEqual(GEMINI_MODEL_ORDER, [
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash',
+        'gemini-3.5-flash-lite'
+      ]);
+      assert.deepEqual(FAST_GEMINI_MODEL_ORDER, [
+        'gemini-3.5-flash',
         'gemini-3.5-flash-lite',
         'gemini-3.8-flash',
-        'gemini-4-hydrogen',
-        'gemini-3.6-flash'
+        'gemini-4-hydrogen'
       ]);
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
+      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3.6-flash'), false);
 
       const h4 = buildModelGenerateConfig('gemini-4-hydrogen');
       assert.equal(h4.maxOutputTokens, 2600);
@@ -426,9 +436,9 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
       assert.equal(isModelOnCooldown('gemini-3.5-flash-lite', t0 + 25_000), true);
       assert.equal(isModelOnCooldown('gemini-3.5-flash-lite', t0 + 31_000), false, '503 transient outage gives 30s cooldown');
 
-      markModelQuotaCooldown('gemini-3.8-flash', 'DEADLINE_EXCEEDED upstream timeout', t0);
+      markModelQuotaCooldown('gemini-3.8-flash', '504 DEADLINE_EXCEEDED upstream timeout', t0);
       assert.equal(isModelOnCooldown('gemini-3.8-flash', t0 + 25_000), true);
-      assert.equal(isModelOnCooldown('gemini-3.8-flash', t0 + 31_000), false, 'DEADLINE_EXCEEDED gives 30s cooldown');
+      assert.equal(isModelOnCooldown('gemini-3.8-flash', t0 + 31_000), false, '504 / DEADLINE_EXCEEDED gives 30s cooldown');
 
       assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0), false);
       markModelQuotaCooldown('gemini-4-hydrogen', '429 RESOURCE_EXHAUSTED PerMinute', t0);

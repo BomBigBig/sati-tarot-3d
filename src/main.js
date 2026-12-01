@@ -182,7 +182,7 @@ const state = {
   lang: readSavedLang(),
   allowReversedCards: readSavedAllowReversed(),
   graphicsQuality: readSavedGraphicsQuality(),
-  entryStartMode: '10',
+  entryStartMode: '3',
   activeSpreadPreset: 'past_present_future',
   screen: 'login',
   modelsLoaded: false,
@@ -193,6 +193,7 @@ const state = {
     day: null,
     month: null,
     year: null,
+    birthTime: '',
     dayName: '',
     element: '',
     thaksaStrength: '',
@@ -200,6 +201,7 @@ const state = {
     birthCard: '',
     birthCardCore: ''
   },
+  dialogueTall: false,
   cameraMode: '1P',
   cameraUnlocked: false,
   deckNumber: 1,
@@ -403,6 +405,26 @@ function setDialogueCollapsed(collapsed) {
     state.lang,
     collapsed ? 'btnExpandBox' : 'btnCollapseBox'
   );
+}
+
+function setDialogueTall(tall) {
+  state.dialogueTall = Boolean(tall);
+  const box = document.getElementById('dialogue-content');
+  const btn = document.getElementById('btn-expand-dialogue');
+  if (box) {
+    box.classList.toggle('max-h-[58vh]', state.dialogueTall);
+    box.classList.toggle('max-h-40', !state.dialogueTall);
+    box.classList.toggle('sm:max-h-60', !state.dialogueTall);
+  }
+  if (btn) {
+    btn.setAttribute('aria-pressed', state.dialogueTall ? 'true' : 'false');
+    btn.classList.toggle('btn-gold', state.dialogueTall);
+    btn.classList.toggle('btn-slate', !state.dialogueTall);
+    btn.textContent = t(state.lang, state.dialogueTall ? 'btnDialogueCompact' : 'btnDialogueTall');
+  }
+  if (state.dialogueTall && state.dialogueCollapsed) {
+    setDialogueCollapsed(false);
+  }
 }
 
 function setSatiDialogue(text, moodKey = 'moodChat', recordHistory = true, isLoading = false, historyMeta = null) {
@@ -664,23 +686,27 @@ function updateHUD() {
     drawRow.classList.toggle('grid-cols-2', !show10Opt);
   }
 
-  // Req 12: Deck Reset button enabled ONLY when 0-9 unused cards remain (remainingDeck.length <= 9)
+  // Req 12: Deck Reset button shown and enabled ONLY when 0-9 unused cards remain
   const canResetDeck = remCount <= 9 && !state.isPlayerShuffling && !state.isAnimatingShuffle;
   const reshuffleBtn = document.getElementById('btn-reshuffle');
   if (reshuffleBtn) {
-    reshuffleBtn.classList.remove('hidden');
+    reshuffleBtn.classList.toggle('hidden', remCount > 9);
     reshuffleBtn.disabled = !canResetDeck;
     reshuffleBtn.textContent = t(lang, 'btnResetDeck9', remCount);
     reshuffleBtn.classList.toggle('btn-gold', canResetDeck);
     reshuffleBtn.classList.toggle('btn-slate', !canResetDeck);
   }
 
-  // Req 11: Self-shuffle remaining unopened cards (always available while >= 2 cards left)
+  // Req 11: Self-shuffle remaining unopened cards (dock rim button shown during chat phase)
   const canSelfShuffle = remCount > 1 && !state.isPlayerShuffling && !state.isAnimatingShuffle;
-  ['btn-self-shuffle', 'btn-self-shuffle-chat'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (el) el.disabled = !canSelfShuffle;
-  });
+  const pickSelfBtn = document.getElementById('btn-self-shuffle');
+  if (pickSelfBtn) pickSelfBtn.disabled = !canSelfShuffle;
+  const chatSelfBtn = document.getElementById('btn-self-shuffle-chat');
+  if (chatSelfBtn) {
+    const hideChatSelf = state.isPicking || (state.sessionMode === 'natal10' && !state.natalCompleted) || remCount <= 1;
+    chatSelfBtn.classList.toggle('hidden', hideChatSelf);
+    chatSelfBtn.disabled = !canSelfShuffle;
+  }
 
   const soundStatus = document.getElementById('settings-sound-status');
   if (soundStatus) {
@@ -702,10 +728,35 @@ function updateActiveStrip() {
   }
 }
 
-function createSatiStreamHandler(_moodKey) {
+function startLoadingStageCycle(moodKey = 'moodLoadingThink') {
+  const stages = t(state.lang, 'loadingStages');
+  if (!Array.isArray(stages) || stages.length === 0 || typeof setInterval !== 'function') {
+    return () => {};
+  }
+  let stageIdx = 0;
+  let cleared = false;
+  const timerId = setInterval(() => {
+    if (cleared || !state.isThinking) {
+      clearInterval(timerId);
+      return;
+    }
+    const line = stages[stageIdx % stages.length];
+    stageIdx += 1;
+    if (line) {
+      setSatiDialogue(line, moodKey, false, true);
+    }
+  }, 4500);
+  return () => {
+    cleared = true;
+    clearInterval(timerId);
+  };
+}
+
+function createSatiStreamHandler(moodKey) {
   let pendingText = '';
   let rafId = null;
   let stopped = false;
+  const stopStageCycle = startLoadingStageCycle(moodKey);
   const flush = () => {
     rafId = null;
     if (stopped || !pendingText) return;
@@ -731,6 +782,7 @@ function createSatiStreamHandler(_moodKey) {
   return {
     onChunk(accumulatedText) {
       if (stopped || !accumulatedText) return;
+      stopStageCycle();
       pendingText = accumulatedText;
       if (rafId === null) {
         if (scheduleRaf) {
@@ -742,6 +794,7 @@ function createSatiStreamHandler(_moodKey) {
     },
     stop() {
       stopped = true;
+      stopStageCycle();
       if (rafId !== null && cancelRaf) {
         cancelRaf(rafId);
         rafId = null;
@@ -1071,7 +1124,7 @@ async function finishPickingPhase() {
     state.activeSpreadTopic = '';
     state.sameSpreadFollowUpCount = 0;
     state.savedNatalCards = state.natalCards.map((c) => serializeSpreadCardMeta(c));
-    setSatiDialogue(t(state.lang, 'loadingNatalDialogue', state.user.fullname), 'moodLoadingNatal', false, true);
+    setSatiDialogue(t(state.lang, 'loadingNatalDialogue', state.user.fullname || state.user.nickname), 'moodLoadingNatal', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingNatal');
     const reply = await requestSatiReading(state, '', state.natalCards, true, { onChunk: streamCtrl.onChunk });
     streamCtrl.stop();
@@ -1241,6 +1294,45 @@ function populateBirthdateSelectors() {
   }
 }
 
+function isSelectedWednesdayFromInputs() {
+  const d = parseInt(document.getElementById('input-day')?.value || '', 10);
+  const m = parseInt(document.getElementById('input-month')?.value || '', 10);
+  const yRaw = parseInt(document.getElementById('input-year')?.value || '', 10);
+  if (!Number.isFinite(d) || !Number.isFinite(m) || !Number.isFinite(yRaw)) return false;
+  const gYear = yRaw > 2400 ? yRaw - 543 : yRaw;
+  const dt = new Date(gYear, m - 1, d);
+  return !Number.isNaN(dt.getTime()) && dt.getDay() === 3;
+}
+
+function syncWednesdayPeriodUI() {
+  const wrap = document.getElementById('wednesday-period-wrap');
+  if (!wrap) return;
+  const isWed = isSelectedWednesdayFromInputs();
+  wrap.classList.toggle('hidden', !isWed);
+  if (!isWed) {
+    state.user.birthTime = '';
+    return;
+  }
+  const isNight = state.user.birthTime === '20:00' || state.user.birthTime === 'night';
+  if (!isNight && state.user.birthTime !== '12:00') {
+    state.user.birthTime = '12:00';
+  }
+  const btnDay = document.getElementById('btn-wed-day');
+  const btnNight = document.getElementById('btn-wed-night');
+  if (btnDay) {
+    btnDay.setAttribute('aria-pressed', !isNight ? 'true' : 'false');
+    btnDay.classList.toggle('btn-gold', !isNight);
+    btnDay.classList.toggle('btn-slate', isNight);
+    btnDay.classList.toggle('font-semibold', !isNight);
+  }
+  if (btnNight) {
+    btnNight.setAttribute('aria-pressed', isNight ? 'true' : 'false');
+    btnNight.classList.toggle('btn-gold', isNight);
+    btnNight.classList.toggle('btn-slate', !isNight);
+    btnNight.classList.toggle('font-semibold', isNight);
+  }
+}
+
 function applyLanguage(newLang) {
   const lang = normalizeLang(newLang);
   state.lang = lang;
@@ -1299,6 +1391,10 @@ function applyLanguage(newLang) {
   if (toggleDialogueBtn) {
     toggleDialogueBtn.textContent = t(lang, state.dialogueCollapsed ? 'btnExpandBox' : 'btnCollapseBox');
   }
+  const expandDialogueBtn = document.getElementById('btn-expand-dialogue');
+  if (expandDialogueBtn) {
+    expandDialogueBtn.textContent = t(lang, state.dialogueTall ? 'btnDialogueCompact' : 'btnDialogueTall');
+  }
   const toggleDockBtn = document.getElementById('btn-toggle-dock');
   if (toggleDockBtn) {
     toggleDockBtn.textContent = t(lang, state.dockCollapsed ? 'btnShowDock' : 'btnHideDock');
@@ -1306,6 +1402,7 @@ function applyLanguage(newLang) {
   syncReversedToggleUI();
   syncQualityModeUI();
   syncEntryModeUI();
+  syncWednesdayPeriodUI();
   const moodEl = document.getElementById('sati-mood-tag');
   if (moodEl) {
     moodEl.textContent = t(lang, state.currentMoodKey || 'moodIdle');
@@ -1388,6 +1485,7 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
     if (saved.user.day) document.getElementById('input-day').value = saved.user.day;
     if (saved.user.month) document.getElementById('input-month').value = saved.user.month;
     if (saved.user.year) document.getElementById('input-year').value = saved.user.year;
+    state.user.birthTime = saved.user.birthTime || '';
 
     const savedNatal = hydrateDeckCards(saved.savedNatalCards || saved.natalCards || []);
     const archives = Array.isArray(saved.sessionArchives) ? saved.sessionArchives : [];
@@ -1433,11 +1531,14 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
     document.getElementById('input-day').value = '';
     document.getElementById('input-month').value = '';
     document.getElementById('input-year').value = '';
+    state.user.birthTime = '';
     resumeBanner.classList.add('hidden');
     returningBox?.classList.add('hidden');
     if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
   }
 
+  syncWednesdayPeriodUI();
+  syncEntryModeUI();
   document.getElementById('screen-login').classList.add('hidden');
   document.getElementById('screen-ledger').classList.remove('hidden');
   state.screen = 'ledger';
@@ -1512,11 +1613,11 @@ window.addEventListener('DOMContentLoaded', () => {
     onModelsLoaded: () => {}
   });
 
-  // Req 3: Show Welcome Intro Popup before entering Ledger
+  // Enter Ledger directly in 1 tap (avoid blocking new visitors behind intro popup)
   document.getElementById('btn-gmail-login').addEventListener('click', () => {
     SoundFX.init();
     SoundFX.playPick();
-    openModal('modal-welcome-intro');
+    handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
   });
 
   document.getElementById('btn-welcome-confirm')?.addEventListener('click', () => {
@@ -1712,6 +1813,9 @@ window.addEventListener('DOMContentLoaded', () => {
 
     SoundFX.playSeal();
     triggerHaptic(16);
+    const wedBirthTime = isSelectedWednesdayFromInputs()
+      ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
+      : '';
     if (saved?.user) Object.assign(state.user, saved.user);
     state.user.email = state.user.email || getOrCreateDeviceAccountId();
     state.user.nickname = nick;
@@ -1719,6 +1823,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.user.day = day;
     state.user.month = month;
     state.user.year = year;
+    state.user.birthTime = wedBirthTime;
     computeNatalProfile(state.user);
 
     state.entryStartMode = '3';
@@ -1798,6 +1903,9 @@ window.addEventListener('DOMContentLoaded', () => {
     state.user.day = parseInt(document.getElementById('input-day').value, 10);
     state.user.month = parseInt(document.getElementById('input-month').value, 10);
     state.user.year = parseInt(document.getElementById('input-year').value, 10);
+    state.user.birthTime = isSelectedWednesdayFromInputs()
+      ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
+      : '';
     computeNatalProfile(state.user);
 
     const prevSaved = pendingSavedRecord;
@@ -1978,6 +2086,19 @@ window.addEventListener('DOMContentLoaded', () => {
     SoundFX.playPick();
     state.entryStartMode = '10';
     syncEntryModeUI();
+  });
+  ['input-day', 'input-month', 'input-year'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', syncWednesdayPeriodUI);
+  });
+  document.getElementById('btn-wed-day')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    state.user.birthTime = '12:00';
+    syncWednesdayPeriodUI();
+  });
+  document.getElementById('btn-wed-night')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    state.user.birthTime = '20:00';
+    syncWednesdayPeriodUI();
   });
   document.getElementById('btn-ledger-daily-now')?.addEventListener('click', () => {
     SoundFX.playPick();
@@ -2340,9 +2461,13 @@ window.addEventListener('DOMContentLoaded', () => {
     e.target.textContent = t(state.lang, state.dockCollapsed ? 'btnShowDock' : 'btnHideDock');
   });
 
-  // Collapse / Expand Dialogue Box
+  // Collapse / Expand Dialogue Box & Tall Height Toggle
   document.getElementById('btn-toggle-dialogue').addEventListener('click', () => {
     setDialogueCollapsed(!state.dialogueCollapsed);
+  });
+  document.getElementById('btn-expand-dialogue')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    setDialogueTall(!state.dialogueTall);
   });
 
   // 78-Card Gallery Modal (Chunked non-blocking rAF batching)
@@ -2417,6 +2542,9 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('modal-gallery')?.addEventListener('close', cancelGalleryRender);
 
   document.getElementById('btn-deck-gallery').addEventListener('click', () => {
+    if (document.getElementById('modal-settings')?.open) {
+      closeModal('modal-settings');
+    }
     document.querySelectorAll('.gallery-filter').forEach((b) => {
       const isAll = b.dataset.filter === 'ALL';
       b.classList.toggle('btn-gold', isAll);
@@ -2647,6 +2775,9 @@ window.addEventListener('DOMContentLoaded', () => {
           grid.appendChild(item);
         });
       }
+    }
+    if (document.getElementById('modal-settings')?.open) {
+      closeModal('modal-settings');
     }
     openModal('modal-discard');
   }

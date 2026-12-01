@@ -242,31 +242,13 @@
     <!-- TOP GROUP (Ordered Single-Row Arcane HUD + Sati Speech Scroll) -->
     <div id="top-ui-group" class="w-full flex flex-col">
       <header id="top-hud" class="hidden w-full px-2 pt-2 sm:px-4 sm:pt-3 flex flex-wrap lg:flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
-        <!-- Left Cluster: Deck Counter + Discard Pile + Card Gallery + Natal 10 Cards -->
+        <!-- Left Cluster: Deck Counter + Natal 10 Cards (Discard & Gallery live in Settings) -->
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-1.5 pointer-auto max-w-full">
           <div class="arcane-plaque chamfer-sm h-7 sm:h-8 px-2 sm:px-2.5 flex items-center gap-1.5 text-[11px] sm:text-xs shrink-0 whitespace-nowrap">
             <span class="w-2 h-2 bg-[#d4af37] rotate-45 inline-block shrink-0"></span>
             <span data-i18n="hudDeckLabel" class="text-[#b0a999] hidden sm:inline">สำรับ</span>
             <span id="hud-deck-count" class="font-semibold text-[#f3d266]">78 / 78</span>
           </div>
-
-          <button id="btn-discard-pile" type="button" data-i18n-title="titleDiscardPile" class="btn-slate chamfer-sm h-7 sm:h-8 px-2 sm:px-2.5 text-[11px] sm:text-xs flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer" title="ดูกองไพ่ทิ้งที่ใช้ไปแล้ว">
-            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <rect x="6" y="4" width="12" height="16" rx="1"/>
-              <path d="M4 8h2M18 8h2"/>
-            </svg>
-            <span id="hud-discard-count" class="font-semibold text-[#f4efe6]">กองทิ้ง: 0 ใบ</span>
-          </button>
-
-          <button id="btn-deck-gallery" type="button" data-i18n-title="titleGallery" class="btn-slate chamfer-sm h-7 sm:h-8 px-2 sm:px-2.5 text-[11px] sm:text-xs flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer" title="สมุดภาพไพ่ 78 ใบ">
-            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-              <rect x="3" y="3" width="7" height="9" rx="1"/>
-              <rect x="14" y="3" width="7" height="9" rx="1"/>
-              <rect x="3" y="14" width="7" height="7" rx="1"/>
-              <rect x="14" y="14" width="7" height="7" rx="1"/>
-            </svg>
-            <span data-i18n="btnDeckGallery">สมุดภาพไพ่ 78 ใบ</span>
-          </button>
 
           <button id="btn-natal-drawer" type="button" data-i18n-title="titleNatal" class="hidden btn-slate chamfer-sm h-7 sm:h-8 px-2 sm:px-2.5 text-[11px] sm:text-xs flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer" title="ดูไพ่พื้นดวง 10 ใบแรก">
             <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -333,9 +315,12 @@
               <span id="sati-offline-badge" data-i18n="offlineBadgeLabel" class="hidden text-[10px] px-1.5 py-0.5 border border-[#d4af37]/40 bg-[#191f38]/90 text-[#f3d266]/90 chamfer-sm shrink-0">โหมดออฟไลน์ · ทักษาสำรอง</span>
               <span id="dialogue-preview" data-i18n="dialoguePreview" class="hidden text-xs text-[#b0a999] truncate">แตะเลือกไพ่บนโต๊ะได้เลย...</span>
             </div>
-            <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button id="btn-chat-history" type="button" class="text-[11px] text-[#f3d266] hover:underline flex items-center gap-1 cursor-pointer">
                 <span data-i18n="btnChatHistory">ดูประวัติการคุย</span>
+              </button>
+              <button id="btn-expand-dialogue" type="button" data-i18n="btnDialogueTall" aria-pressed="false" class="text-[11px] px-2 py-0.5 btn-slate chamfer-sm cursor-pointer">
+                ขยายสูง
               </button>
               <button id="btn-toggle-dialogue" type="button" class="text-[11px] px-2 py-0.5 btn-slate chamfer-sm cursor-pointer">
                 ย่อกล่อง
@@ -454,8 +439,8 @@
           </div>
 
           <div>
-            <label for="input-fullname" data-i18n="labelFullname" class="block text-xs text-[#c5c7d4] mb-1">ชื่อจริง - นามสกุล (สำหรับวิเคราะห์พลังทักษา)</label>
-            <input id="input-fullname" type="text" required data-i18n-placeholder="placeholderFullname" placeholder="เช่น นรินทร์ สุขสวัสดิ์"
+            <label for="input-fullname" data-i18n="labelFullname" class="block text-xs text-[#c5c7d4] mb-1">ชื่อจริง - นามสกุล (ไม่บังคับ — ช่วยเสริมทักษาชื่อ)</label>
+            <input id="input-fullname" type="text" data-i18n-placeholder="placeholderFullname" placeholder="ไม่บังคับ เช่น นรินทร์ สุขสวัสดิ์"
               class="w-full px-3.5 py-2.5 bg-[#0b0d19]/85 border border-[#d4af37]/35 focus:border-[#d4af37] outline-none text-sm text-[#f1ede4]" />
           </div>
 
@@ -466,18 +451,25 @@
               <select id="input-month" required aria-label="Birth month" class="px-2.5 py-2.5 bg-[#0b0d19]/85 border border-[#d4af37]/35 text-sm text-[#f1ede4] outline-none"></select>
               <select id="input-year" required aria-label="Birth year" class="px-2.5 py-2.5 bg-[#0b0d19]/85 border border-[#d4af37]/35 text-sm text-[#f1ede4] outline-none"></select>
             </div>
+            <div id="wednesday-period-wrap" class="hidden mt-2 p-2 bg-[#10152b]/90 border border-[#d4af37]/35 chamfer-sm">
+              <div id="wednesday-period-label" data-i18n="wedPeriodLabel" class="text-[11px] text-[#f3d266] mb-1.5">เกิดวันพุธช่วงเวลาไหน (สำหรับผูกทักษาไทย)</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button id="btn-wed-day" type="button" data-i18n="btnWedDay" aria-pressed="true" class="btn-gold chamfer-sm py-1.5 px-2 text-[11px] font-semibold cursor-pointer">พุธกลางวัน (06:00–17:59)</button>
+                <button id="btn-wed-night" type="button" data-i18n="btnWedNight" aria-pressed="false" class="btn-slate chamfer-sm py-1.5 px-2 text-[11px] cursor-pointer">พุธกลางคืน (18:00–05:59 · ราหู)</button>
+              </div>
+            </div>
           </div>
 
           <div>
             <label data-i18n="ledgerModeLabel" class="block text-xs text-[#c5c7d4] mb-1.5">เลือกรูปแบบการเปิดไพ่รอบแรก</label>
             <div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Opening spread mode">
-              <button id="btn-entry-mode-3" type="button" aria-pressed="false" class="btn-slate chamfer-sm p-2.5 text-left cursor-pointer border border-[#d4af37]/35">
-                <div data-i18n="ledgerMode3Title" class="text-xs font-bold text-[#f3d266]">เปิดเร็ว 3 ใบ</div>
-                <div data-i18n="ledgerMode3Sub" class="text-[10.5px] text-[#c5c7d4] leading-snug mt-0.5">ชีวิตประจำวัน / เรื่องเฉพาะเจาะจง</div>
+              <button id="btn-entry-mode-3" type="button" aria-pressed="true" class="btn-gold chamfer-sm p-2.5 text-left cursor-pointer border border-[#f3d266]">
+                <div data-i18n="ledgerMode3Title" class="text-xs font-bold text-[#0b0d19]">เปิดเร็ว 3 ใบ</div>
+                <div data-i18n="ledgerMode3Sub" class="text-[10.5px] text-[#0b0d19]/85 leading-snug mt-0.5">ชีวิตประจำวัน / ถามเจาะตรงประเด็น (แนะนำ)</div>
               </button>
-              <button id="btn-entry-mode-10" type="button" aria-pressed="true" class="btn-gold chamfer-sm p-2.5 text-left cursor-pointer border border-[#f3d266]">
-                <div data-i18n="ledgerMode10Title" class="text-xs font-bold text-[#0b0d19]">ผังใหญ่ 10 ใบ</div>
-                <div data-i18n="ledgerMode10Sub" class="text-[10.5px] leading-snug mt-0.5 opacity-90">เจาะลึกพื้นดวงทั้งชีวิต (แนะนำ)</div>
+              <button id="btn-entry-mode-10" type="button" aria-pressed="false" class="btn-slate chamfer-sm p-2.5 text-left cursor-pointer border border-[#d4af37]/35">
+                <div data-i18n="ledgerMode10Title" class="text-xs font-bold text-[#f3d266]">ผังใหญ่ 10 ใบ</div>
+                <div data-i18n="ledgerMode10Sub" class="text-[10.5px] text-[#c5c7d4] leading-snug mt-0.5">เจาะลึกพื้นดวงทั้งชีวิต</div>
               </button>
             </div>
           </div>
@@ -504,12 +496,17 @@
     <!-- BOTTOM GAME INTERFACE (Collapsible Arcane Command Dock) -->
     <footer id="game-footer" class="hidden pointer-events-none w-full max-w-lg mx-auto px-2.5 pb-2 sm:px-4 sm:pb-3 flex flex-col gap-1">
 
-      <!-- Top Rim of Dock: Active Cards Strip + Collapse Dock Toggle -->
+      <!-- Top Rim of Dock: Active Cards Strip + Self-Shuffle & Collapse Dock Toggles -->
       <div class="flex items-center justify-between gap-2 pointer-events-none">
         <div id="active-cards-strip" class="hidden pointer-auto flex items-center gap-1 overflow-x-auto scrollbar-thin py-0.5 flex-1"></div>
-        <button id="btn-toggle-dock" type="button" class="pointer-auto ml-auto arcane-plaque chamfer-sm px-2.5 py-0.5 text-[11px] text-[#f3d266] hover:border-[#f3d266] shrink-0">
-          ซ่อนแผงปุ่ม
-        </button>
+        <div class="ml-auto flex items-center gap-1.5 shrink-0 pointer-events-none">
+          <button id="btn-self-shuffle-chat" data-i18n="btnSelfShuffle" type="button" class="hidden pointer-auto arcane-plaque chamfer-sm px-2.5 py-0.5 text-[11px] text-[#f4efe6] hover:border-[#f3d266] shrink-0 cursor-pointer whitespace-nowrap">
+            สับไพ่ด้วยมือเรา
+          </button>
+          <button id="btn-toggle-dock" type="button" class="pointer-auto arcane-plaque chamfer-sm px-2.5 py-0.5 text-[11px] text-[#f3d266] hover:border-[#f3d266] shrink-0">
+            ซ่อนแผงปุ่ม
+          </button>
+        </div>
       </div>
 
       <!-- Contextual Action Dock -->
@@ -564,14 +561,9 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-1.5">
-            <button id="btn-self-shuffle-chat" data-i18n="btnSelfShuffle" type="button" class="btn-slate chamfer-sm h-8 px-2 text-[11px] sm:text-xs flex items-center justify-center whitespace-nowrap cursor-pointer">
-              สับไพ่ด้วยมือเรา
-            </button>
-            <button id="btn-reshuffle" type="button" disabled class="btn-gold chamfer-sm h-8 px-2 text-[11px] sm:text-xs flex items-center justify-center whitespace-nowrap cursor-pointer truncate">
-              รีเซ็ต 78 ใบ (รอเหลือ 0-9 ใบ)
-            </button>
-          </div>
+          <button id="btn-reshuffle" type="button" disabled class="hidden w-full btn-gold chamfer-sm h-8 px-2 text-[11px] sm:text-xs flex items-center justify-center whitespace-nowrap cursor-pointer truncate">
+            รีเซ็ต 78 ใบ (รอเหลือ 0-9 ใบ)
+          </button>
 
           <!-- Unified Random Question Picker (Collapsible 4 Categories + Re-Roll) -->
           <div id="random-prompt-wrap" class="flex flex-col gap-1.5">
@@ -842,6 +834,29 @@
           <button type="button" data-lang="th" class="lang-btn btn-gold chamfer-sm px-2 py-1 text-xs cursor-pointer">ไทย</button>
           <button type="button" data-lang="en" class="lang-btn btn-slate chamfer-sm px-2 py-1 text-xs cursor-pointer">EN</button>
           <button type="button" data-lang="zh" class="lang-btn btn-slate chamfer-sm px-2 py-1 text-xs cursor-pointer">中文</button>
+        </div>
+      </div>
+
+      <!-- Deck Inspection Tools (Moved from Top HUD to keep table clean) -->
+      <div class="p-3 bg-[#0e1328]/80 border border-[#d4af37]/25 space-y-2">
+        <span id="settings-tools-label" data-i18n="settingsToolsLabel" class="block text-xs font-semibold text-[#f1ede4]">ไพ่ในสำรับและสมุดภาพ</span>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-discard-pile" type="button" data-i18n-title="titleDiscardPile" class="btn-slate chamfer-sm h-9 px-2.5 text-xs flex items-center justify-center gap-1.5 cursor-pointer" title="ดูกองไพ่ทิ้งที่ใช้ไปแล้ว">
+            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="6" y="4" width="12" height="16" rx="1"/>
+              <path d="M4 8h2M18 8h2"/>
+            </svg>
+            <span id="hud-discard-count" class="font-semibold text-[#f4efe6] truncate">กองทิ้ง: 0 ใบ</span>
+          </button>
+          <button id="btn-deck-gallery" type="button" data-i18n-title="titleGallery" class="btn-slate chamfer-sm h-9 px-2.5 text-xs flex items-center justify-center gap-1.5 cursor-pointer" title="สมุดภาพไพ่ 78 ใบ">
+            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="3" width="7" height="9" rx="1"/>
+              <rect x="14" y="3" width="7" height="9" rx="1"/>
+              <rect x="3" y="14" width="7" height="7" rx="1"/>
+              <rect x="14" y="14" width="7" height="7" rx="1"/>
+            </svg>
+            <span data-i18n="btnDeckGallery" class="truncate">สมุดภาพไพ่ 78 ใบ</span>
+          </button>
         </div>
       </div>
 

@@ -1423,3 +1423,279 @@ export function selectDomainThaksaFocus(userProfile = {}, annualThaksa = null, q
     shortOfflineClause
   };
 }
+
+const THAKSA_RING_PLANETS = Object.freeze([
+  'sun',
+  'moon',
+  'mars',
+  'mercury',
+  'saturn',
+  'jupiter',
+  'rahu',
+  'venus'
+]);
+
+const THAKSA_ROLES_CLOCKWISE = Object.freeze([
+  'บริวาร',
+  'อายุ',
+  'เดช',
+  'ศรี',
+  'มูละ',
+  'อุตสาหะ',
+  'มนตรี',
+  'กาลกิณี'
+]);
+
+const DOMAIN_WINDOW_SIGNALS = Object.freeze({
+  love: Object.freeze({
+    anchor: 'venus',
+    goodPlanets: ['venus', 'moon', 'jupiter'],
+    goodRoles: ['ศรี', 'บริวาร', 'มนตรี'],
+    cautionPlanets: ['saturn', 'rahu']
+  }),
+  work: Object.freeze({
+    anchor: 'sun',
+    goodPlanets: ['sun', 'mars', 'jupiter', 'mercury'],
+    goodRoles: ['เดช', 'อุตสาหะ', 'มนตรี', 'ศรี'],
+    cautionPlanets: ['rahu']
+  }),
+  money: Object.freeze({
+    anchor: 'jupiter',
+    goodPlanets: ['jupiter', 'venus', 'mercury', 'moon'],
+    goodRoles: ['มูละ', 'ศรี', 'มนตรี'],
+    cautionPlanets: ['rahu', 'saturn']
+  }),
+  property: Object.freeze({
+    anchor: 'jupiter',
+    goodPlanets: ['jupiter', 'saturn', 'venus', 'moon'],
+    goodRoles: ['มูละ', 'ศรี', 'มนตรี'],
+    cautionPlanets: ['rahu', 'mars']
+  }),
+  study: Object.freeze({
+    anchor: 'mercury',
+    goodPlanets: ['mercury', 'jupiter'],
+    goodRoles: ['เดช', 'มนตรี', 'ศรี', 'อุตสาหะ'],
+    cautionPlanets: ['rahu']
+  }),
+  health: Object.freeze({
+    anchor: 'moon',
+    goodPlanets: ['jupiter', 'moon', 'sun'],
+    goodRoles: ['อายุ', 'ศรี', 'มนตรี'],
+    cautionPlanets: ['mars', 'saturn', 'rahu']
+  }),
+  family: Object.freeze({
+    anchor: 'moon',
+    goodPlanets: ['moon', 'jupiter', 'venus'],
+    goodRoles: ['บริวาร', 'มนตรี', 'ศรี'],
+    cautionPlanets: ['mars', 'saturn']
+  }),
+  self: Object.freeze({
+    anchor: 'sun',
+    goodPlanets: ['jupiter', 'venus', 'sun'],
+    goodRoles: ['อายุ', 'ศรี', 'เดช'],
+    cautionPlanets: ['saturn', 'rahu']
+  }),
+  general: Object.freeze({
+    anchor: 'jupiter',
+    goodPlanets: ['jupiter', 'venus', 'sun'],
+    goodRoles: ['ศรี', 'เดช', 'มนตรี'],
+    cautionPlanets: ['saturn', 'rahu']
+  })
+});
+
+function resolveReferenceAgeYung(userProfile = {}, annual = null, referenceDate = new Date()) {
+  const directAge = Number(annual?.ageYung ?? userProfile?.annualThaksa?.ageYung);
+  if (Number.isFinite(directAge) && directAge >= 1) {
+    return Math.round(directAge);
+  }
+  const rawYear = Number(userProfile?.year ?? userProfile?.birthYear);
+  if (!Number.isFinite(rawYear) || rawYear <= 0) return null;
+  const adBirthYear = rawYear > 2400 ? rawYear - 543 : rawYear;
+  const ref = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime()) ? referenceDate : new Date();
+  let ageCompleted = ref.getFullYear() - adBirthYear;
+  const bm = Number(userProfile?.month ?? userProfile?.birthMonth);
+  const bd = Number(userProfile?.day ?? userProfile?.birthDay);
+  if (Number.isFinite(bm) && Number.isFinite(bd) && bm >= 1 && bd >= 1) {
+    const refMonth = ref.getMonth() + 1;
+    const refDay = ref.getDate();
+    if (refMonth < bm || (refMonth === bm && refDay < bd)) {
+      ageCompleted -= 1;
+    }
+  }
+  return Math.max(1, ageCompleted + 1);
+}
+
+function isWednesdayNightBirthTime(birthTime) {
+  if (birthTime == null || birthTime === '') return false;
+  const raw = String(birthTime).trim().toLowerCase();
+  if (raw === 'night' || /กลางคืน|rahu|ราหู/.test(raw)) return true;
+  const m = raw.match(/^(\d{1,2})(?:[:.](\d{1,2}))?(?:\s*(am|pm))?$/i);
+  if (!m) return false;
+  let hour = parseInt(m[1], 10);
+  const ampm = m[3] ? m[3].toLowerCase() : '';
+  if (ampm === 'pm' && hour < 12) hour += 12;
+  else if (ampm === 'am' && hour === 12) hour = 0;
+  return hour >= 0 && hour <= 23 && (hour >= 18 || hour < 6);
+}
+
+/**
+ * Walk 1..horizonYears clockwise along the traditional Thai Thaksa ring to identify peak and caution age windows.
+ */
+export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThaksa = null, questionProfile = {}, options = {}) {
+  const target = normalizeLang(options?.lang);
+  const rawDomain = String(questionProfile?.subDomain || questionProfile?.topic || 'general').toLowerCase();
+  const domainKey = DOMAIN_THAKSA_TARGETS[rawDomain] ? rawDomain : 'general';
+  const sig = DOMAIN_WINDOW_SIGNALS[domainKey] || DOMAIN_WINDOW_SIGNALS.general;
+  const horizonYears = Math.min(12, Math.max(1, Math.round(Number(options?.horizonYears) || 8)));
+
+  const annual = currentAnnualThaksa && Array.isArray(currentAnnualThaksa.roles)
+    ? currentAnnualThaksa
+    : (userProfile?.annualThaksa && Array.isArray(userProfile.annualThaksa.roles) ? userProfile.annualThaksa : null);
+
+  let birthPlanet = normalizeThaiPlanetKey(
+    userProfile?.planet || userProfile?.dayName || annual?.roles?.find((r) => r.role === 'บริวาร')?.planet
+  );
+  if (
+    birthPlanet === 'mercury' &&
+    (isWednesdayNightBirthTime(userProfile?.birthTime) || /กลางคืน|night|rahu|ราหู/i.test(String(userProfile?.dayName || '')))
+  ) {
+    birthPlanet = 'rahu';
+  }
+
+  const refDate = options?.referenceDate instanceof Date && !Number.isNaN(options.referenceDate.getTime())
+    ? options.referenceDate
+    : new Date();
+  const baseAgeYung = resolveReferenceAgeYung(userProfile, annual, refDate);
+  const natalRingIdx = birthPlanet ? THAKSA_RING_PLANETS.indexOf(birthPlanet) : -1;
+
+  if (natalRingIdx < 0 || !baseAgeYung) {
+    return {
+      domainKey,
+      horizonYears,
+      birthPlanet: birthPlanet || null,
+      baseAgeYung: baseAgeYung || null,
+      windows: [],
+      peakWindows: [],
+      cautionWindows: [],
+      compactPromptLine: '',
+      shortOfflineClause: ''
+    };
+  }
+
+  const refYear = refDate.getFullYear();
+  const windows = [];
+
+  for (let offset = 1; offset <= horizonYears; offset += 1) {
+    const ageYung = baseAgeYung + offset;
+    const walkOffset = (ageYung - 1) % 8;
+    const fallingRingIdx = (natalRingIdx + walkOffset) % 8;
+    const fallingPlanet = THAKSA_RING_PLANETS[fallingRingIdx];
+    const natalRoleOfYear = THAKSA_ROLES_CLOCKWISE[walkOffset];
+    const siJonPlanet = THAKSA_RING_PLANETS[(fallingRingIdx + 3) % 8];
+    const kalakiniJonPlanet = THAKSA_RING_PLANETS[(fallingRingIdx + 7) % 8];
+
+    const pairWithBirth = evaluateThaiPlanetaryPair(birthPlanet, fallingPlanet, { lang: target });
+    const pairWithAnchor = evaluateThaiPlanetaryPair(fallingPlanet, sig.anchor, { lang: target });
+    const siPairWithBirth = evaluateThaiPlanetaryPair(birthPlanet, siJonPlanet, { lang: target });
+
+    let score = 0;
+    if (pairWithBirth.isSupportive) score += 2.5;
+    else if (pairWithBirth.relations.includes('same')) score += 1.0;
+    if (pairWithBirth.isFriction) score -= 2.2;
+
+    if (natalRoleOfYear === 'ศรี') score += 2.4;
+    else if (sig.goodRoles.includes(natalRoleOfYear)) score += 1.2;
+    else if (natalRoleOfYear === 'กาลกิณี') score -= 2.4;
+
+    if (sig.goodPlanets.includes(fallingPlanet)) score += 1.8;
+    if (sig.goodPlanets.includes(siJonPlanet)) score += 1.0;
+    if (siPairWithBirth.isSupportive) score += 0.8;
+    if (pairWithAnchor.isSupportive) score += 0.8;
+    if (kalakiniJonPlanet === sig.anchor) score -= 0.9;
+    if (sig.cautionPlanets.includes(fallingPlanet) && !pairWithBirth.isSupportive) score -= 1.0;
+
+    windows.push({
+      yearsAhead: offset,
+      ageYung,
+      calendarYearAD: refYear + offset,
+      calendarYearBE: refYear + offset + 543,
+      fallingPlanet,
+      fallingLabel: getLocalizedAstroLabel('p', fallingPlanet, target),
+      natalRoleOfYear,
+      natalRoleLabel: getLocalizedThaksaRole(natalRoleOfYear, target, false),
+      siJonPlanet,
+      kalakiniJonPlanet,
+      score: Number(score.toFixed(2)),
+      pairWithBirth
+    });
+  }
+
+  const byBest = [...windows].sort((a, b) => b.score - a.score || a.ageYung - b.ageYung);
+  const positiveBest = byBest.filter((w) => w.score > 0);
+  const peakWindows = (positiveBest.length >= 2 ? positiveBest : byBest).slice(0, 2);
+
+  const byWorst = [...windows].sort((a, b) => a.score - b.score || a.ageYung - b.ageYung);
+  const cautionWindows = byWorst.filter((w) => w.score < 0).slice(0, 1);
+
+  const w1 = peakWindows[0];
+  const w2 = peakWindows[1];
+  const c1 = cautionWindows[0];
+
+  let compactPromptLine = '';
+  let shortOfflineClause = '';
+
+  if (w1) {
+    if (target === 'en') {
+      const p2 = w2 ? ` and age ${w2.ageYung} (${w2.fallingLabel})` : '';
+      const cSeg = c1 ? ` | Caution: age ${c1.ageYung} (${c1.fallingLabel}/${c1.natalRoleLabel})` : '';
+      compactPromptLine = clipText(
+        `Upcoming ${horizonYears}y Thaksa (${domainKey}): Peak at age ${w1.ageYung} (${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
+        220
+      );
+      shortOfflineClause = clipText(
+        w2
+          ? `Thaksa opens strongest around age ${w1.ageYung}, then age ${w2.ageYung}`
+          : `Thaksa opens strongest around age ${w1.ageYung}`,
+        95
+      );
+    } else if (target === 'zh') {
+      const p2 = w2 ? `与虚岁${w2.ageYung}岁(${w2.fallingLabel})` : '';
+      const cSeg = c1 ? ` | 宜守: 虚岁${c1.ageYung}岁(${c1.fallingLabel})` : '';
+      compactPromptLine = clipText(
+        `未来${horizonYears}年行年(${domainKey}): 契机旺点在虚岁${w1.ageYung}岁(${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
+        220
+      );
+      shortOfflineClause = clipText(
+        w2
+          ? `行年推算契机最明在虚岁${w1.ageYung}岁前后，其次${w2.ageYung}岁`
+          : `行年推算契机最明在虚岁${w1.ageYung}岁前后`,
+        95
+      );
+    } else {
+      const p2 = w2 ? ` และอายุ ${w2.ageYung} ปี (${w2.fallingLabel}/${w2.natalRoleOfYear})` : '';
+      const cSeg = c1 ? ` | ช่วงชะลอ: อายุ ${c1.ageYung} ปี (${c1.fallingLabel}/${c1.natalRoleOfYear})` : '';
+      compactPromptLine = clipText(
+        `เกณฑ์ทักษา ${horizonYears} ปีข้างหน้า (${domainKey}): เด่นช่วงอายุ ${w1.ageYung} ปี (${w1.fallingLabel}/${w1.natalRoleOfYear})${p2}${cSeg}`,
+        220
+      );
+      shortOfflineClause = clipText(
+        w2
+          ? `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageYung} ปี และอีกครั้งช่วงอายุ ${w2.ageYung} ปี`
+          : `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageYung} ปี`,
+        95
+      );
+    }
+  }
+
+  return {
+    domainKey,
+    horizonYears,
+    birthPlanet,
+    baseAgeYung,
+    windows,
+    peakWindows,
+    cautionWindows,
+    compactPromptLine,
+    shortOfflineClause
+  };
+}

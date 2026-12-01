@@ -25,7 +25,8 @@ import {
   diagnoseReversedCard,
   analyzeSpreadCausalDynamics,
   evaluateThaiPlanetaryPair,
-  selectDomainThaksaFocus
+  selectDomainThaksaFocus,
+  computeUpcomingThaksaWindows
 } from './divinationScience.js';
 
 export const THAKSA_GROUPS = [
@@ -1188,9 +1189,10 @@ export function detectTopicAndIntent(q, prevTopic) {
   }
 
   let intent = 'explain';
+  const isAgeTiming = /อายุเท่าไร|อายุเท่าไหร่|ตอนอายุ|กี่ขวบ|ปีไหน|พ\.ศ\.ไหน|ค\.ศ\.ไหน|กี่ปีข้างหน้า|what age|at what age|how old|which year|几岁|多大年龄|哪一年/i.test(rawQ);
   if (/คิดยังไง|รู้สึกยังไง|จริงใจ|จริงจัง|มองเรา|เขารู้สึก|กลับมาไหม|มีคนอื่นไหม|รักเรา|ชอบเรา|คิดถึง|มีใจ|นอกใจ|ซื่อสัตย์|ยังรัก.*?(?:ไหม|มั้ย|เปล่า|ป่าว)|ต้องการอะไร|หวังอะไร|คาดหวังอะไร|อยากได้อะไร|มองหาอะไร|(?:รัก|แคร์|คิด|หวัง|ต้องการ).{0,16}(?:จริง(?:ไหม|ป่าว|เปล่า|มั้ย)|อะไร)|ในใจเขา|ในสายตาเขา|how does he feel|how does she feel|feel about me|still love|come back|someone else|sincere|what does (?:he|she|they) want|怎么看我|他怎么想|她怎么想|喜欢我吗|还爱我吗|真心吗|想要什么|会不会回来|有别人吗/i.test(rawQ)) intent = 'other_person';
   else if (extractGenuineBinaryChoices(rawQ, /[\u4E00-\u9FFF]/.test(rawQ) ? 'zh' : /[a-zA-Z]{4}/.test(rawQ) ? 'en' : 'th')) intent = 'decision';
-  else if (/เมื่อไหร่|นานไหม|อีกนาน|นานแค่ไหน|นานมั้ย|กี่เดือน|กี่วัน|กี่สัปดาห์|กี่ปี|ช่วงไหน|เร็วๆ|ตอนไหน|เดือนไหน|วันไหน|จะมาตอนไหน|จังหวะไหน|when\b|how long|how soon|which month|which week|什么时候|多久|几个月|几天|几周|哪个月/i.test(rawQ)) intent = 'timing';
+  else if (isAgeTiming || /เมื่อไหร่|นานไหม|อีกนาน|นานแค่ไหน|นานมั้ย|กี่เดือน|กี่วัน|กี่สัปดาห์|กี่ปี|ช่วงไหน|เร็วๆ|ตอนไหน|เดือนไหน|วันไหน|จะมาตอนไหน|จังหวะไหน|when\b|how long|how soon|which month|which week|什么时候|多久|几个月|几天|几周|哪个月/i.test(rawQ)) intent = 'timing';
   else if (/ดีไหม|ดีมั้ย|ดีป่าว|ดีหรือเปล่า|ควรไหม|เอาไง|เลือก|ระหว่าง|ลาออก|คุ้มไหม|คุ้มมั้ย|น่าทำไหม|น่าลองไหม|(?:ควร|จะ).*?ไปต่อ.*?(?:ดี|หรือ)|should i|worth it|choose|stay or go|quit|还是选|应该|好不好|值不值得|怎么选|要继续吗/i.test(rawQ)) intent = 'decision';
   else if (/ทำยังไง|ทำไง|แก้ยังไง|เริ่มยังไง|ควรทำ|แนะนำ|ทางออก|รับมือ|ต้องระวังอะไร|แก้ตรงไหน|ยังไงดี|วางตัว(?:ยังไง|อย่างไร)|เตรียมตัว|ปรับตรงไหน|ปรับอะไร|คุย.*?ยังไง|บอก.*?ยังไง|โฟกัส.*ก่อน|ใส่ใจ.*เป็นพิเศษ|how should i|what should i do|advice|fix|handle|start|怎么办|怎么做|怎么解决|建议|需要注意|如何应对/i.test(rawQ)) intent = 'action';
   else if (/ทำไม|เพราะอะไร|ติดอะไร|ติดตรงไหน|ติดขัดอะไร|เกิดจาก|สาเหตุ|อะไร(?:ฉุด|ขวาง|ทำให้)|ปมอยู่ที่|why\b|what is blocking|reason|cause|为什么|原因|卡在哪里|怎么会这样/i.test(rawQ)) intent = 'why';
@@ -1201,7 +1203,7 @@ export function detectTopicAndIntent(q, prevTopic) {
     && ((subDomain === 'general' && intent === 'explain')
       || /^(?:ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?|ช่วงนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ชีวิต.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ทายให้หน่อย|today|how.?s my life|general reading|看运势|最近怎么样|看看总体)[?!.\s]*$/i.test(rawQ));
 
-  return { topic, subDomain, intent, isBroadOpen, isElliptical: isEllipticalFollowUp };
+  return { topic, subDomain, intent, isBroadOpen, isElliptical: isEllipticalFollowUp, isAgeTiming };
 }
 
 export function scoreCardPolarity(card) {
@@ -1790,8 +1792,8 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   const q = (question || '').trim();
   const recentTexts = getRecentSatiTexts(state, 2);
   const turnSeed = (Array.isArray(state?.chatHistory) ? state.chatHistory.length : 0) + (Number(state?.deckNumber) || 1);
-  const { topic, subDomain, intent, isBroadOpen } = detectTopicAndIntent(q, state.lastTopic);
-  const qProfile = { topic, subDomain, intent, rawQuestion: q };
+  const { topic, subDomain, intent, isBroadOpen, isAgeTiming } = detectTopicAndIntent(q, state.lastTopic);
+  const qProfile = { topic, subDomain, intent, isAgeTiming, rawQuestion: q };
   const isRepeat = isRepeatedTopicIntent(state, q, topic, intent);
   state.lastTopic = topic;
 
@@ -1843,6 +1845,9 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     qProfile,
     { lang, cards: refCards, isNatal10: cards?.length === 10 }
   );
+  const upcomingThaksa = (isAgeTiming || intent === 'timing')
+    ? computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, { lang })
+    : null;
   const rawThaiCue = thaksaFocus?.shortOfflineClause || '';
   const thaiAstroCue = rawThaiCue && !recentTexts.join(' ').includes(rawThaiCue.slice(0, 22)) ? rawThaiCue : '';
   const isContactReturnQ = topic === 'love' && /ทัก|ติดต่อ|ตอบ|กลับมา|ง้อ|คืนดี|reconcil|text|reach out|contact|come back|联系|复合|回来/i.test(q);
@@ -1914,9 +1919,15 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
           ? (isEn ? `Keeping the exact same approach is likely to hit friction, ${nick} — something needs adjusting first.` : `如果还按老路硬推很容易卡住，${nick}——必须先把卡点理顺。`)
           : (isEn ? `It’s fifty-fifty right now, ${nick}, and consistent follow-through decides how it lands.` : `眼下五五开，${nick}，最后能不能成主要看你能不能稳稳跟进到底。`);
     } else if (intent === 'timing') {
-      verdict = isEn
-        ? `On timing, ${nick}: ${estimateTimingFromCard(outcomeCard, 'en')}`
-        : `时间上看，${nick}：${estimateTimingFromCard(outcomeCard, 'zh')}`;
+      if (isAgeTiming && upcomingThaksa?.shortOfflineClause) {
+        verdict = isEn
+          ? `${upcomingThaksa.shortOfflineClause}, ${nick} — and the card rhythm adds ${estimateTimingFromCard(outcomeCard, 'en')}`
+          : `${upcomingThaksa.shortOfflineClause}，${nick}——同时牌面提示${estimateTimingFromCard(outcomeCard, 'zh')}`;
+      } else {
+        verdict = isEn
+          ? `On timing, ${nick}: ${estimateTimingFromCard(outcomeCard, 'en')}`
+          : `时间上看，${nick}：${estimateTimingFromCard(outcomeCard, 'zh')}`;
+      }
     } else if (intent === 'why') {
       verdict = isEn
         ? `If you’re wondering why this keeps snagging, ${nick}, the spread puts its finger right on it.`
@@ -2039,7 +2050,17 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
       return assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, refCards, q, topic, subDomain, intent, options, lang, nick);
     }
 
-    return assembleBalancedReply(verdict, cardStory, actionAdvice, subtext, psychMirror, fallbackPrefix, isRepeat, lang, thaiAstroCue);
+    return assembleBalancedReply(
+      verdict,
+      cardStory,
+      actionAdvice,
+      isAgeTiming ? { deepSubtext: '' } : subtext,
+      isAgeTiming ? { deep: '' } : psychMirror,
+      fallbackPrefix,
+      isAgeTiming ? false : isRepeat,
+      lang,
+      isAgeTiming ? '' : thaiAstroCue
+    );
   }
 
   // Warm, direct, natural Thai tarot conversation (zero bullet dumps or duplicated meanings)
@@ -2117,7 +2138,11 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
           : `โอกาสยังออก 50/50 นะ${nick} อยู่ที่ความสม่ำเสมอและการคุมจังหวะของ${nick}เอง`;
     }
   } else if (intent === 'timing') {
-    verdict = `เรื่องจังหวะเวลาที่${nick}ถาม: ${estimateTimingFromCard(outcomeCard, 'th')}`;
+    if (isAgeTiming && upcomingThaksa?.shortOfflineClause) {
+      verdict = `จังหวะหลักของ${nick}คือ${upcomingThaksa.shortOfflineClause} โดยหน้าไพ่ตอนนี้เสริมสัญญาณ ${estimateTimingFromCard(outcomeCard, 'th')}`;
+    } else {
+      verdict = `เรื่องจังหวะเวลาที่${nick}ถาม: ${estimateTimingFromCard(outcomeCard, 'th')}`;
+    }
   } else if (intent === 'why') {
     verdict = pickFreshVariant([
       `ถ้าถามว่าเรื่องนี้ติดอยู่ตรงไหน ปมสำคัญสะท้อนชัดผ่านไพ่ชุดนี้เลยนะ${nick}`,
@@ -2214,7 +2239,17 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     return assembleFollowUpReply(verdict, cardStory, adviceText, keyWarnCard, refCards, q, topic, subDomain, intent, options, 'th', nick);
   }
 
-  return assembleBalancedReply(verdict, cardStory, adviceText, subtext, psychMirror, fallbackPrefix, isRepeat, 'th', thaiAstroCue);
+  return assembleBalancedReply(
+    verdict,
+    cardStory,
+    adviceText,
+    isAgeTiming ? { deepSubtext: '' } : subtext,
+    isAgeTiming ? { deep: '' } : psychMirror,
+    fallbackPrefix,
+    isAgeTiming ? false : isRepeat,
+    'th',
+    isAgeTiming ? '' : thaiAstroCue
+  );
 }
 
 export function buildDeckCarryoverSummary(state, lang = state?.lang || 'th') {
@@ -2763,6 +2798,10 @@ function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, i
   const astroObj = astroIntersection || computeAstroCardIntersection(user, refCards, lang, { questionProfile: qProfile, isNatal10 });
   const astroNote = astroObj?.summary || '';
   const thaksaDomainNote = astroObj?.domainThaksa?.compactPromptBlock || '';
+  const isAgeTimingQ = detectTopicAndIntent(question, '').isAgeTiming;
+  const upcomingThaksaNote = (isAgeTimingQ || intent === 'timing')
+    ? computeUpcomingThaksaWindows(user, astroObj?.annualThaksa || user?.annualThaksa || null, { ...qProfile, isAgeTiming: isAgeTimingQ }, { lang }).compactPromptLine
+    : '';
   const qEcho = question
     ? (lang === 'en'
         ? `Tied back to your question "${question}": `
@@ -2770,7 +2809,7 @@ function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, i
           ? `回到你问的“${question}”：`
           : `เชื่อมเข้าคำถาม "${question}": `)
     : '';
-  return [qEcho + storyLine, subtextNote, psychNote, synergyNote, patternNote, dignityNote, causalNote, revNotes, decanTimingNote, astroNote, thaksaDomainNote].filter(Boolean).join('\n\n');
+  return [qEcho + storyLine, subtextNote, psychNote, synergyNote, patternNote, dignityNote, causalNote, revNotes, decanTimingNote, upcomingThaksaNote, astroNote, thaksaDomainNote].filter(Boolean).join('\n\n');
 }
 
 /**

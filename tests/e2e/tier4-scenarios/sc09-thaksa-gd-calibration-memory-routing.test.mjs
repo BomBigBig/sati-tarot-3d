@@ -819,7 +819,7 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
           }
         })
       }, async (baseUrl) => {
-        // 3a. 3-card quick query -> SSE meta model gemini-3.5-flash-lite, thinkingLevel: 'low', thinkingBudget: 384
+        // 3a. 3-card quick query -> Fast Tier gemini-3.5-flash, thinkingLevel: 'low', thinkingBudget: 384
         const quickRes = await fetch(`${baseUrl}/api/sati/read/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -834,14 +834,14 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.equal(quickRes.status, 200);
         const quickFrames = parseSseFrames(await quickRes.text());
         assert.equal(quickFrames[0]?.event, 'meta');
-        assert.equal(quickFrames[0]?.data?.model, 'gemini-3.5-flash-lite');
+        assert.equal(quickFrames[0]?.data?.model, 'gemini-3.5-flash');
         assert.equal(quickFrames[0]?.data?.thinkingLevel, 'low');
         assert.ok(quickFrames.some((f) => f.event === 'chunk'));
         assert.ok(quickFrames.some((f) => f.event === 'done' && f.data?.ok === true));
         assert.equal(recordedCalls[0]?.config?.thinkingConfig?.thinkingBudget, 384);
         assert.equal(recordedCalls[0]?.config?.temperature, undefined);
 
-        // 3b. 10-card natal spread -> SSE meta model gemini-3.5-flash-lite, thinkingLevel: 'medium', thinkingBudget: 1024
+        // 3b. 10-card natal spread -> Deep Tier gemini-4-hydrogen, thinkingLevel: 'medium'
         const natalRes = await fetch(`${baseUrl}/api/sati/read/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -855,14 +855,14 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.equal(natalRes.status, 200);
         const natalFrames = parseSseFrames(await natalRes.text());
         assert.equal(natalFrames[0]?.event, 'meta');
-        assert.equal(natalFrames[0]?.data?.model, 'gemini-3.5-flash-lite');
+        assert.equal(natalFrames[0]?.data?.model, 'gemini-4-hydrogen');
         assert.equal(natalFrames[0]?.data?.thinkingLevel, 'medium');
         assert.ok(natalFrames.some((f) => f.event === 'chunk'));
         assert.ok(natalFrames.some((f) => f.event === 'done' && f.data?.ok === true));
-        assert.equal(recordedCalls[1]?.config?.thinkingConfig?.thinkingBudget, 1024);
-        assert.ok(recordedCalls[1]?.config?.maxOutputTokens >= 3600);
+        assert.deepEqual(recordedCalls[1]?.config?.thinkingConfig, { thinkingLevel: 'medium' });
+        assert.ok(recordedCalls[1]?.config?.maxOutputTokens >= 4096);
 
-        // 3c. Major decision query on JSON /api/sati/read -> gemini-3.5-flash-lite, thinkingLevel: 'medium', thinkingBudget: 1024
+        // 3c. Major decision query on JSON /api/sati/read -> Deep Tier gemini-4-hydrogen, thinkingLevel: 'medium'
         const jsonRes = await fetch(`${baseUrl}/api/sati/read`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -877,10 +877,10 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.equal(jsonRes.status, 200);
         const jsonData = await jsonRes.json();
         assert.equal(jsonData.fallback, false);
-        assert.equal(jsonData.model, 'gemini-3.5-flash-lite');
+        assert.equal(jsonData.model, 'gemini-4-hydrogen');
         assert.equal(jsonData.thinkingLevel, 'medium');
-        assert.equal(recordedCalls[2]?.config?.thinkingConfig?.thinkingBudget, 1024);
-        assert.ok(recordedCalls[2]?.config?.maxOutputTokens >= 3600);
+        assert.deepEqual(recordedCalls[2]?.config?.thinkingConfig, { thinkingLevel: 'medium' });
+        assert.ok(recordedCalls[2]?.config?.maxOutputTokens >= 4096);
       });
     } finally {
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;

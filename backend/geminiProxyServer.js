@@ -1,9 +1,10 @@
 /**
- * SATI Backend Proxy Server & State Persistence (Node.js / Express + @google/genai Interactions API)
- * - ใช้โมเดลปัจจุบัน `gemini-3.8-flash` ผ่าน `ai.interactions.create()` ตามมาตรฐาน SDK ล่าสุด
+ * SATI Backend Proxy Server & State Persistence (Node.js / Express + @google/genai)
+ * - Smart Tiered Free Routing:
+ *   * Deep Tier (10-card / decision / calibration / complex): gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.5-flash -> gemini-3.5-flash-lite
+ *   * Fast Tier (quick 1-3 card / same-spread follow-up chat): gemini-3.5-flash -> gemini-3.5-flash-lite -> gemini-3.8-flash -> gemini-4-hydrogen
  * - เก็บ GEMINI_API_KEY ไว้ฝั่งเซิร์ฟเวอร์อย่างปลอดภัย (ผู้ใช้ไม่ต้องกรอก API Key เอง)
  * - หากยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ จะส่งสัญญาณ fallback ให้ฝั่ง Client ใช้สมองทักษา satiBrain.js อัตโนมัติ
- * - มีระบบบันทึกข้อมูลผูกกับ Gmail ลงฐานข้อมูลไฟล์ (backend/data/users_db.json) พร้อมซิงค์กับ LocalStorage
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,8 @@ import {
   getDecanTimingProfile,
   diagnoseReversedCard,
   analyzeSpreadCausalDynamics,
-  selectDomainThaksaFocus
+  selectDomainThaksaFocus,
+  computeUpcomingThaksaWindows
 } from '../src/engine/divinationScience.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,14 +31,21 @@ const DB_FILE = path.join(DB_DIR, 'users_db.json');
 const FEEDBACK_FILE = path.join(DB_DIR, 'feedback_db.json');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const ENV_FILE = path.join(__dirname, '..', '.env');
-export const PRIMARY_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
+export const FAST_GEMINI_MODEL = 'gemini-3.5-flash';
 export const GEMINI_MODEL_ORDER = [
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.5-flash',
+  'gemini-3.5-flash-lite'
+];
+export const FAST_GEMINI_MODEL_ORDER = [
+  'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
-  'gemini-4-hydrogen',
-  'gemini-3.6-flash'
+  'gemini-4-hydrogen'
 ];
-const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i;
+const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i;
 const modelCooldownUntil = new Map();
 
 export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMINI_MODEL) {
@@ -127,7 +136,7 @@ export function isModelOnCooldown(model, now = Date.now()) {
 export function markModelQuotaCooldown(model, errMsg = '', now = Date.now()) {
   const msg = String(errMsg || '');
   const isDaily = /perday|daily|rpd/i.test(msg);
-  const isTransient = /503|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i.test(msg);
+  const isTransient = /503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i.test(msg);
   const ttlMs = isDaily ? 15 * 60_000 : (isTransient ? 30_000 : 60_000);
   modelCooldownUntil.set(model, now + ttlMs);
   return now + ttlMs;
@@ -236,9 +245,14 @@ function createGeminiClient(apiKey, options = {}) {
   return new GoogleGenAI({ apiKey, httpOptions: { timeout: 16000 } });
 }
 
-function getCandidateGeminiModels() {
-  const activeOrder = GEMINI_MODEL_ORDER.filter((m) => !isModelOnCooldown(m));
-  return activeOrder.length > 0 ? activeOrder : GEMINI_MODEL_ORDER;
+export function getCandidateGeminiModels(body = null) {
+  let baseOrder = GEMINI_MODEL_ORDER;
+  if (body && typeof body === 'object') {
+    const route = resolveThinkingConfigForRequest(body, PRIMARY_GEMINI_MODEL);
+    baseOrder = route.thinkingLevel === 'medium' ? GEMINI_MODEL_ORDER : FAST_GEMINI_MODEL_ORDER;
+  }
+  const activeOrder = baseOrder.filter((m) => !isModelOnCooldown(m));
+  return activeOrder.length > 0 ? activeOrder : baseOrder;
 }
 
 function resolveClientIp(req) {
@@ -408,7 +422,7 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ�
   * outcome (ได้ไหม/รอดไหม/ทักมาไหม): ฟันธงแนวโน้มความน่าจะเป็นตั้งแต่ย่อหน้าแรก พร้อมระบุเงื่อนไขจริงที่จะทำให้สำเร็จหรือสะดุด
   * decision (A หรือ B / ควรไหม): เทียบ Trade-off ของทั้งสองทางตรงๆ แล้วชี้ฝั่งที่ได้เปรียบกว่าอย่างชัดเจน
   * other_person (เขาคิดยังไง): แยกให้ออกว่าอีกฝ่ายคือคนรัก/คนคุย เจ้านาย/ลูกค้า หรือคนในบ้าน แล้วอ่านท่าทีอีกฝ่ายควบคู่จุดที่ผู้ถามควรวางตัว
-  * timing (เมื่อไหร่/อีกนานไหม): ระบุกรอบเวลาโดยประมาณจาก Decan/ธาตุไพ่และแรงหน่วงกลับหัว พร้อมจุดสังเกตที่เกิดขึ้นจริง
+  * timing (เมื่อไหร่/อีกนานไหม/อายุเท่าไร/ปีไหน): ให้ตอบกรอบเวลา ช่วงอายุ หรือปีที่ชัดที่สุดเป็นคำแรกในประโยคแรกทันที (ยึดเกณฑ์ทักษาใน <divination_synthesis> ควบคู่ Decan/ธาตุไพ่ และแรงหน่วงกลับหัวถ้ามี) พร้อมจุดสังเกตจริง
   * why / action: ชี้ต้นตอคอขวดที่ขวางอยู่จริงหรือลำดับก้าวที่ลงมือแล้วเห็นผลทันที
   * คำถามกว้างเกินไป (isBroadOpen=true): ตอบแกนหลักที่เห็นจากไพ่บนโต๊ะให้เกิดประโยชน์ทันที แล้วปิดท้ายย่อหน้า 3 ด้วยคำถามสั้นๆ 1 ข้อเพื่อให้ผู้ถามเจาะประเด็นต่อ
 
@@ -424,14 +438,14 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ�
 - กรณีเปิดไพ่ 3 ใบสำหรับคำถามเฉพาะของผู้ถาม (Direct 3-Card Spread): ให้ปรับมุมมองไพ่ 3 ใบให้สอดคล้องกับคำถามนั้นโดยตรง ถ่ายทอดด้วยภาษาที่อบอุ่น เข้าใจความรู้สึกอย่างเป็นธรรมชาติ (เช่น ภาษาไทยที่สุภาพอบอุ่นเมื่อ Target Language เป็นภาษาไทย) พร้อมแนวทางและก้าวถัดไปที่ลงมือทำได้จริง
 
 การปรับความยาวและจังหวะตามโหมดคำถาม (Response Mode Pacing):
-- โหมด main_spread (เปิดไพ่ชุดใหม่ + คำถามหลัก หรือพื้นดวง 10 ใบ): คงโครงสร้าง 3 ย่อหน้าสั้นกระชับครบถ้วนตามมาตรฐานด้านล่าง
+- โหมด main_spread (เปิดไพ่ชุดใหม่ + คำถามหลัก หรือพื้นดวง 10 ใบ): ตอบกระชับ 2-3 ย่อหน้าสั้นๆ (ความยาวรวมประมาณ 450-700 ตัวอักษร ย่อหน้าละ 2-3 ประโยคเท่านั้น) ฟันธงคำตอบหลักตั้งแต่ประโยคแรก
 - โหมด expand_draw (กดจั่วไพ่ขยาย 1 ใบ หรือ 3 ใบจากคำถามเดิม): ตอบสั้นกระชับเพียง 1-2 ย่อหน้าสั้นๆ เจาะเฉพาะมุมใหม่หรือความคืบหน้าที่ไพ่ชุดขยายเปิดเพิ่มทันที ไม่ต้องทวนเกริ่นเรื่องเดิมยาวเหมือนตอนเปิดคำถามหลักรอบแรก
 - โหมด same_spread_chat (ถามเจาะต่อบนหน้าไพ่เดิมโดยไม่ได้จั่วไพ่เพิ่ม): ให้ใช้ไพ่ทุกใบบนโต๊ะ ดวงทักษา และบริบททั้งหมดเป็นฐานสังเคราะห์อยู่เบื้องหลังเพื่อความแม่นยำ แต่ตอบสั้นคมแบบคุยแชทสดกับหมอดูเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) เข้าคำตอบของคำถามเจาะจงทันที ห้ามไล่อธิบายความหมายหน้าไพ่ซ้ำ และไม่ต้องเอ่ยชื่อไพ่ (เว้นแต่ผู้ถามถามเจาะตรงๆ ว่าไพ่ใบไหนบอก) ไม่ต้องแถมคำแนะนำยาวหากไม่ได้ถามวิธีแก้ และค่อยตบท้ายเบาๆ 1 ประโยคว่ากดจั่วเพิ่มได้เฉพาะเมื่อคำถามลึกเกินขอบเขตไพ่เดิมหรือระบบแจ้งรอบเจาะลึก
 
-รูปแบบการตอบ: คงโครงสร้าง 3 ย่อหน้าสั้นๆ สำหรับโหมด main_spread (และย่อลงตามโหมด expand_draw / same_spread_chat ที่ระบุใน <question_focus> และ <answer_now>) อ่านจบไว อ่านทะลุใจ และตรงประเด็นโดยไม่เกริ่นน้ำท่วมทุ่ง:
-1. ย่อหน้าแรก (อ่านใจ Subtext + ฟันธงตรงคำถาม): จับความรู้สึกหรือปมลึกๆ หลังคำถามอย่างเข้าใจ แล้วฟันธงคำตอบตรงรูปคำถามตั้งแต่ย่อหน้านี้ ทักว่าถามซ้ำเฉพาะเมื่อถามคำถามเดิมแทบจะเหมือนกันภายในสำรับเดียวกันโดยไม่ได้กดขยายคำถามเดิมหรือไม่ได้ถามเจาะต่อเท่านั้น ห้ามทักว่าถามซ้ำเมื่อขึ้นสำรับใหม่หรือเปลี่ยนประเด็น
-2. ย่อหน้ากลาง (สำหรับ main_spread — ผูกหน้าไพ่ + กลไกพฤติกรรมจริง + ศาสตร์ทักษาและ Golden Dawn): ห้ามไล่ชื่อไพ่ทั้ง 10 ใบเรียงข้อเหมือนท่องตำรา ให้คัดเฉพาะไพ่แกนหลัก 2–5 ใบที่ส่งแรงปะทะหรือเกื้อหนุนกันมากที่สุด ร้อยเรียงเป็นภาพเหตุ-ผลเดียวเชื่อมกับจังหวะดาวทักษาและข้อเท็จจริงชีวิตที่ผู้ถามเล่า (userFacts) แปลเป็นกลไกที่เกิดขึ้นจริงและจับต้องได้ ห้ามขึ้นบุลเล็ต (• หรือ 1) 2)) และห้ามก๊อปคำซ้ำ (สำหรับ same_spread_chat ให้ข้ามการไล่อธิบายหน้าไพ่ซ้ำทั้งหมด)
-3. ย่อหน้าท้าย (ราคาที่ต้องจ่าย + ก้าวแรกที่ลงมือได้วันนี้ — ใช้ใน main_spread หรือเมื่อถามวิธีแก้): ชี้จุดระวังหรือ Trade-off ที่สอดคล้องกับหน้าไพ่จริงอย่างเพื่อนสนิทที่หวังดี ปิดด้วย 1 ก้าวแรกที่เป็นรูปธรรมชัดเจน (หรือ 1 คำถามสั้นชวนเจาะจงหากคำถามกว้างมาก)
+รูปแบบการตอบ: คงโครงสร้าง 3 ย่อหน้าสั้นๆ สำหรับโหมด main_spread (ย่อหน้าละ 2-3 ประโยค ความยาวรวมประมาณ 450-700 ตัวอักษร และย่อลงตามโหมด expand_draw / same_spread_chat ที่ระบุใน <question_focus> และ <answer_now>) อ่านจบไว ตอบตรงจุดไม่อ้อมค้อม และไม่เกริ่นน้ำท่วมทุ่ง:
+1. ย่อหน้าแรก (Answer-First ฟันธงตรงคำถามตั้งแต่ประโยคแรก): ประโยคแรกสุดต้องตอบคำถามหลักตรงหน่วยที่ผู้ถามถามทันที (เช่น ช่วงอายุ/ปี/เดือน, ได้หรือไม่ได้, ทางไหนได้เปรียบ, อีกฝ่ายคิดยังไง) ห้ามเกริ่นปูอารมณ์ ห้ามอ้อม ห้ามทวนคำถามยืดยาว ค่อยเติมความเข้าใจความรู้สึกสั้นๆ ไม่เกินครึ่งประโยคต่อท้ายได้ ทักว่าถามซ้ำเฉพาะเมื่อถามคำถามเดิมแทบจะเหมือนกันภายในสำรับเดียวกันโดยไม่ได้กดขยายคำถามเดิมหรือไม่ได้ถามเจาะต่อเท่านั้น ห้ามทักว่าถามซ้ำเมื่อขึ้นสำรับใหม่หรือเปลี่ยนประเด็น
+2. ย่อหน้ากลาง (สำหรับ main_spread — ผูกไพ่ 2-4 ใบหลัก + ทักษาแบบสั้นคม 2-3 ประโยค): ห้ามไล่ชื่อไพ่ทั้ง 10 ใบเรียงข้อเหมือนท่องตำรา ให้คัดเฉพาะไพ่แกนหลัก 2–4 ใบที่ส่งแรงปะทะหรือเกื้อหนุนกันมากที่สุด ร้อยเรียงเป็นภาพเหตุ-ผลเดียวเชื่อมกับจังหวะดาวทักษาและข้อเท็จจริงชีวิตที่ผู้ถามเล่า (userFacts) แปลเป็นกลไกที่เกิดขึ้นจริงและจับต้องได้ ห้ามขึ้นบุลเล็ต (• หรือ 1) 2)) และห้ามก๊อปคำซ้ำ (สำหรับ same_spread_chat ให้ข้ามการไล่อธิบายหน้าไพ่ซ้ำทั้งหมด)
+3. ย่อหน้าท้าย (ราคาที่ต้องจ่าย + ก้าวแรก 1-2 ประโยค — ใช้ใน main_spread หรือเมื่อถามวิธีแก้): ชี้จุดระวังหรือ Trade-off จริงอย่างเพื่อนสนิทแล้วปิดด้วย 1 ก้าวแรกที่ลงมือได้วันนี้ (หรือ 1 คำถามสั้นชวนเจาะจงหากคำถามกว้างมาก — หากคำถามถามเฉพาะตัวเลข/เวลา ให้สรุปสั้น 1 ประโยคพอไม่ต้องสอนยาว)
 4. ข้อห้ามเด็ดขาด: ตอบด้วย Target Language เท่านั้น (ไทย / English / 简体中文) ห้ามใส่อีโมจิ ห้ามใช้เครื่องหมายดอกจัน (** หรือ *) หรือ Markdown ห้ามพิมพ์แท็ก XML ของระบบ ห้ามใช้คำว่า AI เอไอ บอท chatbot จอมเวท ไม่อวย สรุปตรงๆ ห้ามใส่หัวข้อแข็งๆ ห้ามขึ้นต้นหรือลงท้ายซ้ำสำนวนเดิมจากรอบก่อนหน้าเด็ดขาด ห้ามมโนอ้างชื่อไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะตอนนี้ และห้ามปิดท้ายด้วยจำนวนไพ่ที่เหลือในสำรับ เช่น "(เหลือไพ่ในสำรับ XX ใบ)" หรือสอนวิธีใช้งานปุ่มในแอป`;
 
 export function sanitizeStreamChunk(chunkText) {
@@ -656,15 +670,17 @@ function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomP
     general: 'โฟกัสประเด็นหลักตามไพ่ตรงหน้าให้ชัดและตรงคำถาม'
   };
   const intentShapes = {
-    outcome: 'ฟันธงแนวโน้มความน่าจะเป็นตั้งแต่ย่อหน้าแรก พร้อมระบุ 1 เงื่อนไขชี้ขาดจากไพ่',
-    decision: 'เทียบข้อดี-ข้อเสียและราคาที่ต้องจ่าย (Trade-off) ของสองทางตรงๆ แล้วชี้ฝั่งที่ได้เปรียบกว่า',
-    other_person: 'ระบุให้ชัดว่าอีกฝ่ายคือใครในคำถาม อ่านท่าที/แรงจูงใจของอีกฝ่ายควบคู่จุดวางตัวของผู้ถาม',
-    timing: 'ระบุกรอบเวลาโดยประมาณจาก Decan/ธาตุไพ่ (รวมแรงหน่วงกลับหัวถ้ามี) พร้อมสัญญาณสังเกตจริง',
-    why: 'ชี้ต้นตอคอขวดหรือปมที่ซ่อนอยู่จากกลไกไพ่และนิสัยจริง หลีกเลี่ยงคำปลอบลอยๆ',
-    action: 'ชี้จุดที่ต้องหยุดหรือปรับก่อน แล้วให้ 1 ก้าวแรกที่เป็นรูปธรรมทำได้ทันทีวันนี้',
+    outcome: 'ประโยคแรกต้องฟันธงแนวโน้มความน่าจะเป็นทันที (เช่น มีเกณฑ์/ยังติด) พร้อมระบุ 1 เงื่อนไขชี้ขาดจากไพ่',
+    decision: 'ประโยคแรกชี้ฝั่งที่ได้เปรียบกว่าทันที แล้วเทียบข้อดี-ข้อเสียและ Trade-off ของสองทางตรงๆ',
+    other_person: 'ประโยคแรกระบุให้ชัดว่าอีกฝ่ายคือใครและรู้สึก/คิดยังไงกับเรื่องนี้ทันที ควบคู่จุดวางตัวของผู้ถาม',
+    timing: profile?.isAgeTiming
+      ? 'ประโยคแรกสุดต้องตอบช่วงอายุหรือปีที่เด่นที่สุดจากเกณฑ์ทักษาใน <divination_synthesis> ควบคู่สัญญาณ Decan/ไพ่ทันที (ห้ามเกริ่นอ้อมก่อนตอบอายุ)'
+      : 'ประโยคแรกต้องระบุกรอบเวลาโดยประมาณจาก Decan/ธาตุไพ่ทันที (รวมแรงหน่วงกลับหัวถ้ามี) พร้อมสัญญาณสังเกตจริง',
+    why: 'ประโยคแรกชี้ต้นตอคอขวดหรือปมที่ซ่อนอยู่ทันทีจากกลไกไพ่และนิสัยจริง หลีกเลี่ยงคำปลอบลอยๆ',
+    action: 'ประโยคแรกชี้จุดที่ต้องหยุดหรือปรับก่อนทันที แล้วให้ 1 ก้าวแรกที่เป็นรูปธรรมทำได้วันนี้',
     explain: profile?.isBroadOpen
-      ? 'ตอบแกนหลักให้เกิดประโยชน์ทันที และปิดท้ายย่อหน้า 3 ด้วยคำถามสั้นๆ 1 ข้อเพื่อเจาะเรื่องที่ผู้ถามกังวลที่สุด'
-      : 'อธิบายกลไกสถานการณ์ตรงคำถามอย่างกระชับและตรงจุด'
+      ? 'ตอบแกนหลักให้เกิดประโยชน์ทันที และปิดท้ายด้วยคำถามสั้นๆ 1 ข้อเพื่อเจาะเรื่องที่ผู้ถามกังวลที่สุด'
+      : 'อธิบายกลไกสถานการณ์ตรงคำถามอย่างกระชับและตรงจุดตั้งแต่ประโยคแรก'
   };
   const spreadScope = spreadCount === 1
     ? 'ไพ่เดี่ยว 1 ใบ (เจาะแกนตรงประเด็น)'
@@ -736,16 +752,19 @@ export function buildSatiPromptBundle(body = {}) {
     };
   });
 
+  const detectedQ = detectTopicAndIntent(qText, '');
+  const isAgeTiming = !isNatal10 && Boolean(questionProfile?.isAgeTiming ?? detectedQ.isAgeTiming);
   const resolvedProfile = isNatal10
-    ? { topic: 'self', subDomain: 'self', intent: 'explain', isBroadOpen: false }
+    ? { topic: 'self', subDomain: 'self', intent: 'explain', isBroadOpen: false, isAgeTiming: false }
     : (questionProfile && typeof questionProfile === 'object'
         ? {
-            topic: questionProfile.topic || 'general',
-            subDomain: questionProfile.subDomain || questionProfile.topic || 'general',
-            intent: questionProfile.intent || 'explain',
-            isBroadOpen: Boolean(questionProfile.isBroadOpen)
+            topic: questionProfile.topic || detectedQ.topic || 'general',
+            subDomain: questionProfile.subDomain || questionProfile.topic || detectedQ.subDomain || 'general',
+            intent: isAgeTiming ? 'timing' : (questionProfile.intent || detectedQ.intent || 'explain'),
+            isBroadOpen: Boolean(questionProfile.isBroadOpen),
+            isAgeTiming
           }
-        : detectTopicAndIntent(qText, ''));
+        : detectedQ);
   const profileWithRawQ = { ...resolvedProfile, rawQuestion: qText };
 
   const customPos3 = Array.isArray(spreadPositions) && spreadPositions.length === 3
@@ -848,6 +867,13 @@ export function buildSatiPromptBundle(body = {}) {
   const timingLine = timingProfile?.summary
     ? `กรอบจังหวะเวลาจาก Decan/ธาตุ (Timing Lens): ${timingProfile.summary}`
     : '';
+  const upcomingThaksa = (resolvedProfile.isAgeTiming || resolvedProfile.intent === 'timing')
+    ? computeUpcomingThaksaWindows(userProfile || {}, resolvedAnnualThaksa, profileWithRawQ, {
+        lang,
+        referenceDate: refNowDate
+      })
+    : null;
+  const upcomingThaksaLine = upcomingThaksa?.compactPromptLine || '';
 
   const computedInter = computeAstroCardIntersection(
     userProfile ? { ...userProfile, annualThaksa: resolvedAnnualThaksa } : { annualThaksa: resolvedAnnualThaksa },
@@ -883,16 +909,18 @@ export function buildSatiPromptBundle(body = {}) {
   const asksForCardName = /(ไพ่ใบไหน|ใบไหนบอก|ใบไหนชี้|ดูจากใบไหน|ไพ่ชื่อ|which card|what card|name the card|哪张牌)/i.test(qText);
   const asksForAction = resolvedProfile.intent === 'action' || /(?:ควร|ต้อง|จะ|แก้|รับมือ|ทำ|เริ่ม).{0,12}(?:ยังไง|อย่างไร|ไง)|แนะน[ำา]|วิธีแก้|ทางออก|what should i do|how should i|怎么办|怎么做/i.test(qText);
   const openingStyles = [
-    'เปิดประโยคแรกด้วยการฟันธงคำตอบตรงประเด็นทันที (ห้ามทักทาย "สวัสดี" และห้ามขึ้นด้วยคำว่า "ลึกๆ แล้ว")',
-    'เปิดประโยคแรกด้วยการสะท้อนความขัดแย้งหรือจุดหักมุมที่เห็นชัดจากหน้าไพ่ชุดนี้ทันที (ห้ามทักทาย "สวัสดี")',
-    'เปิดประโยคแรกด้วยการแตะอารมณ์หรือปมสำคัญหลังคำถามอย่างเป็นธรรมชาติ (ห้ามทักทาย "สวัสดี")',
-    'เปิดประโยคแรกด้วยการเปรียบเทียบจังหวะชีวิตตอนนี้กับไพ่แกนหลักบนโต๊ะทันที (ห้ามทักทาย "สวัสดี")'
+    'เปิดประโยคแรกด้วยการฟันธงคำตอบหลักตรงหน่วยที่ผู้ถามถามทันที (เช่น ช่วงอายุ/กรอบเวลา, ได้หรือไม่ได้, ทางไหนได้เปรียบ) ห้ามเกริ่นปูอารมณ์ ห้ามทักทาย "สวัสดี" และห้ามขึ้นด้วยคำว่า "ลึกๆ แล้ว"',
+    'ขึ้นต้นประโยคแรกด้วยคำตอบตรงๆ ตามจริงของคำถามทันที แล้วค่อยขยายเงื่อนไขจากไพ่หลักในประโยคถัดไป (ห้ามเกริ่นอ้อม ห้ามทักทาย)',
+    'เริ่มประโยคแรกด้วยข้อสรุปตรงประเด็นแบบเพื่อนสนิทที่พูดตรงไม่อ้อมค้อม พร้อมชี้แรงหนุน/แรงต้านหลักทันที (ห้ามทักทาย)',
+    'เปิดคำตอบตั้งแต่ประโยคแรกด้วยทิศทางหรือตัวเลขคำตอบที่ชัดเจนของเรื่องนี้ แล้วค่อยแตะความรู้สึกสั้นๆ ต่อท้าย (ห้ามทักทาย "สวัสดี")'
   ];
   const openingDirective = isNatal10
     ? 'เป็นรอบเปิดไพ่พื้นดวง 10 ใบแรก ทักทายอย่างอบอุ่นครั้งเดียวได้ แล้วเชื่อมเข้าพื้นดวงและหน้าไพ่ทันที'
     : (readingMode === 'same_spread_chat'
         ? 'เปิดประโยคแรกด้วยการตอบคำถามเจาะจงตรงประเด็นทันทีแบบคุยแชทสด (ห้ามทักทาย และห้ามเกริ่นสรุปหน้าไพ่ซ้ำ)'
-        : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length]);
+        : (resolvedProfile.isAgeTiming
+            ? 'ประโยคแรกสุดให้ตอบช่วงอายุหรือปีจากเกณฑ์ทักษาใน <divination_synthesis> เป็นคำแรกทันที ควบคู่สัญญาณ Decan/ไพ่ (ห้ามเกริ่นปูอารมณ์ก่อนตอบอายุ)'
+            : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length]));
   const deckHeader = Number(deckNumber) > 1
     ? `สถานะสำรับปัจจุบัน: สำรับที่ ${deckNumber} (เพิ่งรีเซ็ตสำรับใหม่ 78 ใบ — อ่านจากไพ่ใหม่บนโต๊ะควบคู่พื้นดวงเดิมเท่านั้น ห้ามเอาไพ่ที่ลงกองทิ้งจากสำรับก่อนมาปน)${deckCarryoverSummary ? `\nบันทึกสั้นๆ จากสำรับก่อนหน้า: ${deckCarryoverSummary}` : ''}`
     : '';
@@ -904,7 +932,7 @@ export function buildSatiPromptBundle(body = {}) {
     ? `บริบทชีวิตจริงที่ผู้ถามเคยเล่าไว้ (ใช้ประกอบคำแนะนำให้ตรงตัวตน): ${userFacts.join(' | ')}`
     : '';
   const profileLine = !isNatal10
-    ? `วิเคราะห์คำถาม: topic=${resolvedProfile.topic}, subDomain=${resolvedProfile.subDomain}, intent=${resolvedProfile.intent}, isBroadOpen=${Boolean(resolvedProfile.isBroadOpen)}`
+    ? `วิเคราะห์คำถาม: topic=${resolvedProfile.topic}, subDomain=${resolvedProfile.subDomain}, intent=${resolvedProfile.intent}, isBroadOpen=${Boolean(resolvedProfile.isBroadOpen)}${resolvedProfile.isAgeTiming ? ', isAgeTiming=true' : ''}`
     : '';
   const answerContractLine = buildQuestionAnswerContract(
     resolvedProfile,
@@ -982,6 +1010,7 @@ export function buildSatiPromptBundle(body = {}) {
     dignityLine,
     causalLine,
     timingLine,
+    upcomingThaksaLine,
     cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
     `ผู้ถาม: ชื่อเล่น "${nick}"${userProfile?.fullname ? `, ชื่อจริง "${userProfile.fullname}"` : ''}`,
     natalBaseLine,
@@ -1010,7 +1039,7 @@ export function buildSatiPromptBundle(body = {}) {
     ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นกระชับเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'} อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
     : (readingMode === 'expand_draw'
         ? `โหมดขยายไพ่ (expand_draw): ตอบคำถาม "${qText}" สำหรับ${nick} โดยเจาะตรงสิ่งที่ไพ่ที่เพิ่งจั่ว (${spreadArr.length} ใบ) เปิดเพิ่มอย่างกระชับ 1-2 ย่อหน้าสั้นๆ อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-        : `ตอบคำถาม "${qText}" ให้ตรงจุดตั้งแต่อย่อหน้าแรก สำหรับ${nick} โดยยึดไพ่บนโต๊ะ ${spreadArr.length} ใบ ข้อเท็จจริงจริง และกำลังดาวด้านบน (3 ย่อหน้า อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`);
+        : `ตอบคำถาม "${qText}" ให้ตรงหน่วยที่ถามทันทีตั้งแต่ประโยคแรก (Answer-First ห้ามเกริ่นอ้อมก่อนฟันธง) สำหรับ${nick} โดยยึดไพ่บนโต๊ะ ${spreadArr.length} ใบ ข้อเท็จจริงจริง และกำลังดาวด้านบน (กระชับ 2-3 ย่อหน้าสั้น ย่อหน้าละ 2-3 ประโยค รวม ~450-700 ตัวอักษร อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`);
 
   const answerNowBlock = [
     '<answer_now>',
@@ -1047,14 +1076,13 @@ export async function handleSatiReadRequest(body, options = {}) {
   }
 
   const { lang, systemInstruction, userContext } = buildSatiPromptBundle(body);
-  const primaryRouting = resolveThinkingConfigForRequest(body, PRIMARY_GEMINI_MODEL);
+  const candidateModels = getCandidateGeminiModels(body);
+  let usedModel = candidateModels[0] || PRIMARY_GEMINI_MODEL;
+  const primaryRouting = resolveThinkingConfigForRequest(body, usedModel);
   const ai = createGeminiClient(apiKey, options);
   let rawOutput = '';
-  let usedModel = PRIMARY_GEMINI_MODEL;
   let usedThinkingLevel = primaryRouting.thinkingLevel;
   let lastErr = null;
-
-  const candidateModels = getCandidateGeminiModels();
 
   for (const model of candidateModels) {
     const routing = resolveThinkingConfigForRequest(body, model);
@@ -1154,6 +1182,8 @@ export function createSatiExpressApp(options = {}) {
       ok: true,
       engine: 'SATI-3D-Engine',
       model: PRIMARY_GEMINI_MODEL,
+      fastModel: FAST_GEMINI_MODEL,
+      modelOrder: GEMINI_MODEL_ORDER,
       apiConfigured: hasKey,
       feedbackEmailConfigured: Boolean(emailCfg.apiKey && emailCfg.to)
     });
@@ -1273,7 +1303,7 @@ export function createSatiExpressApp(options = {}) {
 
     const { lang, systemInstruction, userContext } = promptBundle;
     const ai = createGeminiClient(apiKey, options);
-    const candidateModels = getCandidateGeminiModels();
+    const candidateModels = getCandidateGeminiModels(req.body);
 
     let streamedToClient = false;
     let completed = false;

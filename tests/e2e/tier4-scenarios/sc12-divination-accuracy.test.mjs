@@ -725,4 +725,135 @@ describe('Tier 4 - Scenario 12: Divination Science, Thai Astrology & 10-Scenario
     assert.ok(mainSrc.includes('isSameSpreadFollowUp'));
     assert.ok(mainSrc.includes('sameSpreadFollowUpDepth: state.sameSpreadFollowUpCount'));
   });
+
+  it('SC-12-16: Detects age/year timing queries, walks 1-8y Thaksa ring (incl. Wed Night Rahu), and produces concise Answer-First readings', () => {
+    const qAgeTh = satiBrain.detectTopicAndIntent('ผมจะแต่งงานตอนอายุเท่าไร');
+    assert.equal(qAgeTh.intent, 'timing');
+    assert.equal(qAgeTh.isAgeTiming, true);
+    assert.equal(qAgeTh.subDomain, 'love');
+
+    const qAgeEn = satiBrain.detectTopicAndIntent('At what age will I get married?');
+    assert.equal(qAgeEn.intent, 'timing');
+    assert.equal(qAgeEn.isAgeTiming, true);
+
+    const qAgeZh = satiBrain.detectTopicAndIntent('我几岁会遇到正缘结婚');
+    assert.equal(qAgeZh.intent, 'timing');
+    assert.equal(qAgeZh.isAgeTiming, true);
+
+    const qMonth = satiBrain.detectTopicAndIntent('อีกกี่เดือนงานนี้จะปิดได้');
+    assert.equal(qMonth.intent, 'timing');
+    assert.equal(qMonth.isAgeTiming, false);
+
+    const refNow = new Date('2026-12-01T12:00:00Z');
+    const bom = createBomUser({}, refNow);
+    const w1 = divScience.computeUpcomingThaksaWindows(bom, bom.annualThaksa, qAgeTh, {
+      lang: 'th',
+      referenceDate: refNow
+    });
+    const w2 = divScience.computeUpcomingThaksaWindows(bom, bom.annualThaksa, qAgeTh, {
+      lang: 'th',
+      referenceDate: refNow
+    });
+    assert.equal(w1.windows.length, 8);
+    assert.equal(w1.windows[0].ageYung, bom.annualThaksa.ageYung + 1);
+    assert.equal(w1.peakWindows.length, 2);
+    assert.deepEqual(w1.peakWindows.map((p) => p.ageYung), w2.peakWindows.map((p) => p.ageYung));
+    assert.ok(w1.compactPromptLine.length > 0 && w1.compactPromptLine.length <= 220);
+    assert.ok(w1.shortOfflineClause.length > 0 && w1.shortOfflineClause.length <= 95);
+
+    // Wednesday Daytime vs Nighttime (Rahu) discrimination with numeric hour
+    const wedDay = divScience.computeUpcomingThaksaWindows(
+      { dayName: 'วันพุธ', birthYear: 2539, birthTime: '12:00' },
+      null,
+      qAgeTh,
+      { lang: 'th', referenceDate: refNow }
+    );
+    const wedNight = divScience.computeUpcomingThaksaWindows(
+      { dayName: 'วันพุธ', birthYear: 2539, birthTime: '20:00' },
+      null,
+      qAgeTh,
+      { lang: 'th', referenceDate: refNow }
+    );
+    assert.equal(wedDay.birthPlanet, 'mercury');
+    assert.equal(wedNight.birthPlanet, 'rahu');
+    assert.notEqual(wedDay.compactPromptLine, wedNight.compactPromptLine);
+
+    const spreadLove = [cardByUid('Cups_Two'), cardByUid('M_3'), cardByUid('M_19')];
+    const st = createMockState({ lang: 'th', user: bom, activeSpread: spreadLove });
+    const offlineReply = satiBrain.synthesizeDeepReply(st, 'ผมจะแต่งงานตอนอายุเท่าไร', spreadLove);
+    const firstSentence = offlineReply.split(/[\n.!]/)[0] || '';
+    assert.ok(/อายุ\s*\d+/.test(firstSentence), `Expected sentence 1 to state concrete age window, got: ${firstSentence}`);
+    assert.ok(offlineReply.length < 550, `Expected offline age-timing reply < 550 chars, got ${offlineReply.length}`);
+    assert.equal(EMOJI_RE.test(offlineReply), false);
+    assert.equal(AI_OR_PROFANE_RE.test(offlineReply), false);
+
+    const bundle = geminiProxy.buildSatiPromptBundle({
+      lang: 'th',
+      question: 'ผมจะแต่งงานตอนอายุเท่าไร',
+      questionProfile: qAgeTh,
+      userProfile: bom,
+      annualThaksa: bom.annualThaksa,
+      cards: spreadLove,
+      activeSpread: spreadLove,
+      now: refNow.toISOString()
+    });
+    assert.ok(bundle.userContext.includes('isAgeTiming=true'));
+    assert.ok(bundle.userContext.includes(w1.compactPromptLine));
+    assert.ok(bundle.systemInstruction.includes('Answer-First'));
+    assert.ok(bundle.systemInstruction.includes('Golden Dawn'));
+    assert.ok(bundle.systemInstruction.includes('ห้ามไล่ชื่อไพ่ทั้ง 10 ใบ'));
+    assert.ok(bundle.systemInstruction.includes('Direct 3-Card Spread'));
+    assert.ok(bundle.userContext.includes('3 ย่อหน้า'));
+  });
+
+  it('SC-12-17: Verifies decluttered HUD, optional fullname, Quick-3 default, Wed Day/Night UI, tall dialogue toggle & progressive loading stages', async () => {
+    const html = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+    const mainSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
+    const translations = await import('../../../src/i18n/translations.js');
+
+    const topHudMatch = html.match(/<header id="top-hud"[\s\S]*?<\/header>/);
+    const modalSettingsMatch = html.match(/<dialog id="modal-settings"[\s\S]*?<\/dialog>/);
+    const dockChatMatch = html.match(/<div id="dock-chat"[\s\S]*?<\/div>\s*<\/div>\s*<\/footer>/);
+    assert.ok(topHudMatch && modalSettingsMatch && dockChatMatch);
+
+    const topHud = topHudMatch[0];
+    const modalSettings = modalSettingsMatch[0];
+    assert.equal(topHud.includes('id="btn-discard-pile"'), false, 'Discard button must move out of top HUD');
+    assert.equal(topHud.includes('id="btn-deck-gallery"'), false, 'Gallery button must move out of top HUD');
+    assert.ok(topHud.includes('id="btn-natal-drawer"'), 'Natal drawer button stays in top HUD');
+    assert.ok(modalSettings.includes('id="btn-discard-pile"') && modalSettings.includes('id="hud-discard-count"'));
+    assert.ok(modalSettings.includes('id="btn-deck-gallery"'));
+
+    assert.ok(html.includes('id="btn-expand-dialogue"'));
+    const fullInputTag = html.match(/<input id="input-fullname"[^>]*>/);
+    assert.ok(fullInputTag && !/\brequired\b/.test(fullInputTag[0]), '#input-fullname should be optional');
+    assert.ok(html.includes('id="wednesday-period-wrap"') && html.includes('id="btn-wed-day"') && html.includes('id="btn-wed-night"'));
+    assert.match(html, /<button id="btn-entry-mode-3"[^>]*aria-pressed="true"/);
+
+    // #btn-self-shuffle-chat on dock rim, #btn-reshuffle hidden initially inside #dock-chat, pointer-auto intact on #btn-toggle-dock
+    const footerRimMatch = html.match(/<footer id="game-footer"[\s\S]*?<div id="action-dock"/);
+    assert.ok(footerRimMatch && footerRimMatch[0].includes('id="btn-self-shuffle-chat"'));
+    assert.match(html, /<button id="btn-toggle-dock"[^>]*pointer-auto/);
+    assert.match(html, /<button id="btn-reshuffle"[^>]*\bhidden\b/);
+    assert.equal(EMOJI_RE.test(html), false, 'index.html must contain zero emojis');
+
+    assert.ok(mainSrc.includes("entryStartMode: '3'"));
+    assert.ok(mainSrc.includes('function setDialogueTall('));
+    assert.ok(mainSrc.includes('function syncWednesdayPeriodUI()'));
+    assert.ok(mainSrc.includes('function startLoadingStageCycle('));
+    assert.equal(/addEventListener\('click',\s*\(\)\s*=>\s*\{[\s\S]{0,120}btn-gmail-login/.test(mainSrc), false);
+    const loginBlock = mainSrc.match(/getElementById\('btn-gmail-login'\)\.addEventListener\([\s\S]*?\}\);/);
+    assert.ok(loginBlock && loginBlock[0].includes('handleSelectEmailAccount(') && !loginBlock[0].includes("openModal('modal-welcome-intro')"));
+
+    ['th', 'en', 'zh'].forEach((lng) => {
+      const pack = translations.getTextPack(lng);
+      ['wedPeriodLabel', 'btnWedDay', 'btnWedNight', 'btnDialogueTall', 'btnDialogueCompact', 'settingsToolsLabel'].forEach((k) => {
+        assert.equal(typeof pack[k], 'string');
+        assert.ok(pack[k].length > 0, `${lng}.${k} missing`);
+        assert.equal(EMOJI_RE.test(pack[k]), false, `${lng}.${k} contains emoji`);
+      });
+      assert.ok(Array.isArray(pack.loadingStages) && pack.loadingStages.length >= 3);
+      pack.loadingStages.forEach((s) => assert.equal(EMOJI_RE.test(s), false));
+    });
+  });
 });
