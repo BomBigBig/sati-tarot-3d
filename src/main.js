@@ -216,10 +216,11 @@ function recordDailyReadingStreak() {
   return count;
 }
 
-function buildLocalInviteUrl(cardUid = '', ref = 'share') {
+function buildLocalInviteUrl(cardUid = '', ref = 'share', utmSource = '') {
   const cleanRef = sanitizeAttrTag(ref) || 'share';
   const cleanCard = sanitizeAttrTag(cardUid);
-  return `https://sati-tarot-3d.onrender.com/?ref=${encodeURIComponent(cleanRef)}${cleanCard ? `&card=${encodeURIComponent(cleanCard)}` : ''}`;
+  const cleanUtm = sanitizeAttrTag(utmSource);
+  return `https://sati-tarot-3d.onrender.com/?ref=${encodeURIComponent(cleanRef)}${cleanCard ? `&card=${encodeURIComponent(cleanCard)}` : ''}${cleanUtm ? `&utm_source=${encodeURIComponent(cleanUtm)}` : ''}`;
 }
 
 function resolveTopCardUidForShare(ctx = lastShareContext) {
@@ -230,6 +231,17 @@ function resolveTopCardUidForShare(ctx = lastShareContext) {
     state.activeSpread?.[0]?.uid ||
     ''
   );
+}
+
+function resolveTopCardTitleForShare(ctx = lastShareContext, lang = state.lang) {
+  const card =
+    ctx?.breakdown?.primaryCards?.[0]?.card ||
+    ctx?.breakdown?.primaryCards?.[0] ||
+    ctx?.entry?.meta?.cards?.[0] ||
+    state.activeSpread?.[0] ||
+    null;
+  if (!card) return '';
+  return getLocalizedCardShortName(card, lang) || getLocalizedCardData(card, lang)?.title || card.th || card.name || '';
 }
 
 function syncInviteRefBanner(lang = state.lang) {
@@ -3165,13 +3177,106 @@ window.addEventListener('DOMContentLoaded', () => {
     if (lastShareContext) openSharePreview(lastShareContext);
   });
 
-  document.getElementById('btn-download-share-png')?.addEventListener('click', () => {
-    if (!state.lastShareDataUrl) return;
+  function triggerSharePngDownload(dataUrl) {
+    if (!dataUrl) return;
     const a = document.createElement('a');
-    a.href = state.lastShareDataUrl;
+    a.href = dataUrl;
     const prefix = state.shareCardFormat === 'story9x16' ? 'sati-story' : 'sati-reading';
     a.download = `${prefix}-${new Date().toISOString().slice(0, 10)}.png`;
     a.click();
+  }
+
+  async function buildSocialShareDataUrlForPlatform(platform) {
+    if (!lastShareContext) return null;
+    const isVerticalPlatform = platform === 'instagram' || platform === 'tiktok';
+    if (isVerticalPlatform) {
+      state.shareCardFormat = 'story9x16';
+      syncShareFormatUI();
+    }
+    const format = isVerticalPlatform ? 'story9x16' : (state.shareCardFormat || 'standard');
+    const ref = platform === 'instagram'
+      ? 'ig_story'
+      : platform === 'tiktok'
+        ? 'tiktok_story'
+        : 'fb_story';
+    const topCardUid = resolveTopCardUidForShare(lastShareContext);
+    const inviteUrl = buildLocalInviteUrl(topCardUid, ref, platform);
+    const { entry, question, breakdown, user, timestamp } = lastShareContext;
+    const dataUrl = await generateReadingShareCardDataURL({
+      entry,
+      question,
+      breakdown,
+      user: user || state.user,
+      lang: state.lang,
+      timestamp: timestamp || entry?.createdAt || new Date().toISOString(),
+      format,
+      shareUrl: inviteUrl
+    });
+    if (!dataUrl) return null;
+    state.lastShareDataUrl = dataUrl;
+    const imgEl = document.getElementById('share-preview-img');
+    if (imgEl) imgEl.src = dataUrl;
+    return { dataUrl, inviteUrl };
+  }
+
+  async function shareCardToPlatform(platform) {
+    if (!lastShareContext) return;
+    SoundFX.playPick();
+    const built = await buildSocialShareDataUrlForPlatform(platform);
+    if (!built?.dataUrl) return;
+    const { dataUrl, inviteUrl } = built;
+
+    const cardTitle = resolveTopCardTitleForShare(lastShareContext, state.lang);
+    const caption = t(state.lang, 'shareSocialCaptionFmt', cardTitle, inviteUrl);
+    await copyTextToClipboard(caption);
+    trackGrowthEvent('share_download', { shareType: platform });
+
+    const prefix = state.shareCardFormat === 'story9x16' ? 'sati-story' : 'sati-reading';
+    const filename = `${prefix}-${new Date().toISOString().slice(0, 10)}.png`;
+    try {
+      const blobRes = await fetch(dataUrl);
+      const blob = await blobRes.blob();
+      const file = new File([blob], filename, { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: t(state.lang, 'pageTitle'),
+          text: caption,
+          files: [file]
+        });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+
+    triggerSharePngDownload(dataUrl);
+    if (platform === 'facebook') {
+      const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(inviteUrl)}&quote=${encodeURIComponent(caption)}`;
+      window.open?.(fbUrl, '_blank', 'noopener,noreferrer');
+    }
+    const platformLabelKey = platform === 'instagram'
+      ? 'btnShareInstagram'
+      : platform === 'tiktok'
+        ? 'btnShareTiktok'
+        : 'btnShareFacebook';
+    showToast(t(state.lang, 'toastSharePlatformReady', t(state.lang, platformLabelKey)));
+  }
+
+  document.getElementById('btn-share-instagram')?.addEventListener('click', () => {
+    shareCardToPlatform('instagram');
+  });
+
+  document.getElementById('btn-share-tiktok')?.addEventListener('click', () => {
+    shareCardToPlatform('tiktok');
+  });
+
+  document.getElementById('btn-share-facebook')?.addEventListener('click', () => {
+    shareCardToPlatform('facebook');
+  });
+
+  document.getElementById('btn-download-share-png')?.addEventListener('click', () => {
+    if (!state.lastShareDataUrl) return;
+    triggerSharePngDownload(state.lastShareDataUrl);
     showToast(t(state.lang, 'toastShareSaved'));
     trackGrowthEvent('share_download', { shareType: 'download' });
   });
