@@ -29,6 +29,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DB_DIR, 'users_db.json');
 const FEEDBACK_FILE = path.join(DB_DIR, 'feedback_db.json');
+const ANALYTICS_FILE = path.join(DB_DIR, 'analytics_db.json');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const ENV_FILE = path.join(__dirname, '..', '.env');
 export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
@@ -149,11 +150,33 @@ const READ_RATE_LIMIT_WINDOW_MS = 60_000;
 const READ_RATE_LIMIT_MAX = 20;
 const STATE_RATE_LIMIT_MAX = 60;
 const FEEDBACK_RATE_LIMIT_MAX = 8;
+const EVENT_RATE_LIMIT_MAX = 60;
 const MAX_STATE_RECORD_BYTES = 350_000;
 const MAX_STATE_ARCHIVES = 25;
 const MAX_STATE_CHAT_HISTORY = 120;
 const MAX_DB_ACCOUNTS = 500;
 const MAX_FEEDBACK_ENTRIES = 500;
+const MAX_ANALYTICS_DAYS = 60;
+const MAX_ANALYTICS_TAG_BUCKETS = 200;
+
+export const ALLOWED_GROWTH_EVENTS = Object.freeze([
+  'page_view',
+  'instant_try_start',
+  'instant_try_done',
+  'start_click',
+  'ledger_submit',
+  'cards_drawn',
+  'reading_done',
+  'share_open',
+  'share_download',
+  'copy_invite',
+  'daily_streak_hit',
+  'upsell_full_ledger'
+]);
+const ALLOWED_GROWTH_EVENT_SET = new Set(ALLOWED_GROWTH_EVENTS);
+const ANALYTICS_TAG_RE = /^[a-zA-Z0-9_.:/-]{1,64}$/;
+const IPV4_TAG_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const IPV6_TAG_RE = /^[0-9a-fA-F:]{2,39}$/;
 
 function createSlidingWindowLimiter(defaultLimit, defaultWindowMs) {
   const buckets = new Map();
@@ -185,6 +208,7 @@ function createSlidingWindowLimiter(defaultLimit, defaultWindowMs) {
 const readLimiter = createSlidingWindowLimiter(READ_RATE_LIMIT_MAX, READ_RATE_LIMIT_WINDOW_MS);
 const stateLimiter = createSlidingWindowLimiter(STATE_RATE_LIMIT_MAX, READ_RATE_LIMIT_WINDOW_MS);
 const feedbackLimiter = createSlidingWindowLimiter(FEEDBACK_RATE_LIMIT_MAX, READ_RATE_LIMIT_WINDOW_MS);
+const eventLimiter = createSlidingWindowLimiter(EVENT_RATE_LIMIT_MAX, READ_RATE_LIMIT_WINDOW_MS);
 
 export function checkReadRateLimit(ipKey, now = Date.now(), limit = READ_RATE_LIMIT_MAX, windowMs = READ_RATE_LIMIT_WINDOW_MS) {
   return readLimiter.check(ipKey, now, limit, windowMs);
@@ -208,6 +232,14 @@ export function checkFeedbackRateLimit(ipKey, now = Date.now(), limit = FEEDBACK
 
 export function resetFeedbackRateLimitForTest() {
   feedbackLimiter.reset();
+}
+
+export function checkEventRateLimit(ipKey, now = Date.now(), limit = EVENT_RATE_LIMIT_MAX, windowMs = READ_RATE_LIMIT_WINDOW_MS) {
+  return eventLimiter.check(ipKey, now, limit, windowMs);
+}
+
+export function resetEventRateLimitForTest() {
+  eventLimiter.reset();
 }
 
 fs.mkdirSync(DB_DIR, { recursive: true });
@@ -303,6 +335,112 @@ function readJsonFileSafe(targetFile, fallback) {
     // ignore corrupt file and return fallback
   }
   return fallback;
+}
+
+export function sanitizeAnalyticsTag(value, maxLen = 48) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.includes('@')) return '';
+  if (IPV4_TAG_RE.test(trimmed)) return '';
+  if (trimmed.includes(':') && IPV6_TAG_RE.test(trimmed)) return '';
+  if (!ANALYTICS_TAG_RE.test(trimmed)) return '';
+  const clean = trimmed.slice(0, maxLen);
+  if (!clean || clean === '__proto__' || clean === 'constructor' || clean === 'prototype') {
+    return '';
+  }
+  return clean;
+}
+
+function normalizeAnalyticsCounterMap(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    const count = Number(val);
+    if (Number.isFinite(count) && count > 0) {
+      out[key] = Math.floor(count);
+    }
+  }
+  return out;
+}
+
+function normalizeAnalyticsDb(raw) {
+  const base = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const rawByDay = base.byDay && typeof base.byDay === 'object' && !Array.isArray(base.byDay) ? base.byDay : {};
+  const byDay = {};
+  for (const [day, counts] of Object.entries(rawByDay)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      byDay[day] = normalizeAnalyticsCounterMap(counts);
+    }
+  }
+  return {
+    totals: normalizeAnalyticsCounterMap(base.totals),
+    byDay: pruneAnalyticsByDay(byDay),
+    refs: normalizeAnalyticsCounterMap(base.refs),
+    utmSources: normalizeAnalyticsCounterMap(base.utmSources),
+    langs: normalizeAnalyticsCounterMap(base.langs),
+    modes: normalizeAnalyticsCounterMap(base.modes),
+    updatedAt: typeof base.updatedAt === 'string' ? base.updatedAt : null
+  };
+}
+
+function pruneAnalyticsByDay(byDay, maxDays = MAX_ANALYTICS_DAYS) {
+  const keys = Object.keys(byDay || {}).sort();
+  if (keys.length <= maxDays) return byDay;
+  const pruned = {};
+  for (const k of keys.slice(-maxDays)) {
+    pruned[k] = byDay[k];
+  }
+  return pruned;
+}
+
+function incrementTagBucket(mapObj, key, maxEntries = MAX_ANALYTICS_TAG_BUCKETS) {
+  if (!key) return mapObj;
+  const next = {
+    ...(mapObj || {}),
+    [key]: (Number(mapObj?.[key]) || 0) + 1
+  };
+  const entries = Object.entries(next);
+  if (entries.length <= maxEntries) return next;
+  entries.sort((a, b) => (Number(b[1]) || 0) - (Number(a[1]) || 0));
+  return Object.fromEntries(entries.slice(0, maxEntries));
+}
+
+function calcRatePct(numerator, denominator) {
+  if (!Number.isFinite(denominator) || denominator <= 0) return 0;
+  return Number(((numerator / denominator) * 100).toFixed(1));
+}
+
+function buildTopTagList(mapObj, limit = 10) {
+  return Object.entries(mapObj || {})
+    .map(([key, count]) => ({ key, count: Number(count) || 0 }))
+    .filter((entry) => entry.count > 0)
+    .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+    .slice(0, limit);
+}
+
+export function buildAnalyticsMetricsSummary(analyticsDb) {
+  const db = normalizeAnalyticsDb(analyticsDb);
+  const totals = { ...db.totals };
+  const n = (event) => Number(totals[event]) || 0;
+  const pageViews = n('page_view');
+  const readingDenom = n('cards_drawn') + n('instant_try_start');
+  const shareDenom = n('reading_done') + n('instant_try_done');
+
+  return {
+    ok: true,
+    totals,
+    funnel: {
+      instantTryRatePct: calcRatePct(n('instant_try_start'), pageViews),
+      startClickRatePct: calcRatePct(n('start_click'), pageViews),
+      ledgerSubmitRatePct: calcRatePct(n('ledger_submit'), pageViews),
+      readingCompletionPct: calcRatePct(n('reading_done'), readingDenom),
+      shareActionRatePct: calcRatePct(n('share_download') + n('copy_invite'), shareDenom)
+    },
+    topRefs: buildTopTagList(db.refs, 10),
+    topUtmSources: buildTopTagList(db.utmSources, 10),
+    byDay: { ...db.byDay }
+  };
 }
 
 async function atomicWriteJsonFile(targetFile, data) {
@@ -1120,10 +1258,13 @@ export function createSatiExpressApp(options = {}) {
   const app = express();
   const usersDbFile = options.usersDbFile || DB_FILE;
   const feedbackDbFile = options.feedbackDbFile || FEEDBACK_FILE;
+  const analyticsDbFile = options.analyticsDbFile || ANALYTICS_FILE;
   let usersDbCache = null;
   let feedbackDbCache = null;
+  let analyticsDbCache = null;
   let usersWriteQueue = Promise.resolve();
   let feedbackWriteQueue = Promise.resolve();
+  let analyticsWriteQueue = Promise.resolve();
 
   const getUsersDb = () => {
     if (!usersDbCache) {
@@ -1153,6 +1294,21 @@ export function createSatiExpressApp(options = {}) {
       .catch(() => {})
       .then(() => atomicWriteJsonFile(feedbackDbFile, snapshot));
     return feedbackWriteQueue;
+  };
+
+  const getAnalyticsDb = () => {
+    if (!analyticsDbCache) {
+      const loaded = readJsonFileSafe(analyticsDbFile, null);
+      analyticsDbCache = normalizeAnalyticsDb(loaded);
+    }
+    return analyticsDbCache;
+  };
+  const persistAnalyticsDb = (snapshot) => {
+    analyticsDbCache = snapshot;
+    analyticsWriteQueue = analyticsWriteQueue
+      .catch(() => {})
+      .then(() => atomicWriteJsonFile(analyticsDbFile, snapshot));
+    return analyticsWriteQueue;
   };
 
   app.use((_req, res, next) => {
@@ -1451,6 +1607,62 @@ export function createSatiExpressApp(options = {}) {
       emailSent: Boolean(emailResult.sent),
       ...(emailResult.sent ? {} : { emailReason: emailResult.reason })
     });
+  });
+
+  app.post('/api/sati/event', async (req, res) => {
+    const clientIp = resolveClientIp(req);
+    const rl = checkEventRateLimit(clientIp);
+    if (!rl.allowed) {
+      return res.status(429).json({
+        error: 'RATE_LIMITED',
+        rateLimited: true
+      });
+    }
+
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const eventName = typeof body.event === 'string' ? body.event.trim() : '';
+    if (!ALLOWED_GROWTH_EVENT_SET.has(eventName)) {
+      return res.status(400).json({ error: 'INVALID_EVENT' });
+    }
+
+    const cleanRef = sanitizeAnalyticsTag(body.ref);
+    const cleanUtmSource = sanitizeAnalyticsTag(body.utmSource);
+    // Validate optional UTM campaign metadata so untrusted values are never retained
+    sanitizeAnalyticsTag(body.utmMedium);
+    sanitizeAnalyticsTag(body.utmCampaign);
+    const cleanLang = sanitizeAnalyticsTag(body.lang);
+    const cleanMode = sanitizeAnalyticsTag(body.mode);
+
+    const db = getAnalyticsDb();
+    const nowIso = new Date().toISOString();
+    const dayKey = nowIso.slice(0, 10);
+    const dayBucket = {
+      ...(db.byDay[dayKey] || {}),
+      [eventName]: (Number(db.byDay[dayKey]?.[eventName]) || 0) + 1
+    };
+
+    const nextDb = {
+      totals: {
+        ...db.totals,
+        [eventName]: (Number(db.totals[eventName]) || 0) + 1
+      },
+      byDay: pruneAnalyticsByDay({
+        ...db.byDay,
+        [dayKey]: dayBucket
+      }),
+      refs: incrementTagBucket(db.refs, cleanRef),
+      utmSources: incrementTagBucket(db.utmSources, cleanUtmSource),
+      langs: incrementTagBucket(db.langs, cleanLang),
+      modes: incrementTagBucket(db.modes, cleanMode),
+      updatedAt: nowIso
+    };
+
+    await persistAnalyticsDb(nextDb);
+    return res.status(200).json({ ok: true });
+  });
+
+  app.get('/api/sati/metrics', (_req, res) => {
+    return res.json(buildAnalyticsMetricsSummary(getAnalyticsDb()));
   });
 
   if (fs.existsSync(DIST_DIR)) {
