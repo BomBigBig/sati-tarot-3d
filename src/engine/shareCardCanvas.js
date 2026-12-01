@@ -7,6 +7,7 @@ import { normalizeLang, getLocalizedCardShortName, formatCardOrientationBadge } 
 import { generateQrMatrix } from './qrMatrix.js';
 
 export const CANONICAL_SATI_ORIGIN = 'https://sati-tarot-3d.onrender.com';
+const MAX_COMPACT_SHARE_URL_BYTES = 96;
 
 export function buildInviteShareUrl({
   origin = CANONICAL_SATI_ORIGIN,
@@ -15,15 +16,25 @@ export function buildInviteShareUrl({
   utmSource = ''
 } = {}) {
   const baseOrigin = String(origin || CANONICAL_SATI_ORIGIN).trim().replace(/\/+$/, '') || CANONICAL_SATI_ORIGIN;
-  const params = new URLSearchParams();
-  const cleanRef = String(ref || '').trim();
-  const cleanCard = String(cardUid || '').trim();
-  const cleanUtm = String(utmSource || '').trim();
-  if (cleanRef) params.set('ref', cleanRef);
-  if (cleanCard) params.set('card', cleanCard);
-  if (cleanUtm) params.set('utm_source', cleanUtm);
-  const qs = params.toString();
-  return qs ? `${baseOrigin}/?${qs}` : `${baseOrigin}/`;
+  const cleanRef = String(ref || '').trim().slice(0, 16);
+  const cleanCard = String(cardUid || '').trim().slice(0, 24);
+  let cleanUtm = String(utmSource || '').trim().slice(0, 24);
+
+  const buildUrl = (utm) => {
+    const params = new URLSearchParams();
+    if (cleanRef) params.set('ref', cleanRef);
+    if (cleanCard) params.set('card', cleanCard);
+    if (utm) params.set('utm_source', utm);
+    const qs = params.toString();
+    return qs ? `${baseOrigin}/?${qs}` : `${baseOrigin}/`;
+  };
+
+  let url = buildUrl(cleanUtm);
+  while (cleanUtm && url.length > MAX_COMPACT_SHARE_URL_BYTES) {
+    cleanUtm = cleanUtm.slice(0, -1);
+    url = buildUrl(cleanUtm);
+  }
+  return url;
 }
 
 function drawQrBadge(ctx, text, x, y, boxSize) {
@@ -213,30 +224,91 @@ function drawShareTarotCardSlot(ctx, {
 }) {
   const isReversed = Boolean(card?.reversed);
 
+  // Ambient sanctuary gold glow behind the card rectangle
+  const glowPad = Math.max(12, Math.round(cardW * 0.1));
+  const centerX = cx + cardW / 2;
+  const centerY = cy + cardH / 2;
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+  const glowGrad = ctx.createRadialGradient(
+    centerX,
+    centerY,
+    Math.max(8, cardW * 0.18),
+    centerX,
+    centerY,
+    Math.hypot(cardW, cardH) * 0.54 + glowPad
+  );
+  glowGrad.addColorStop(0, isReversed ? 'rgba(253, 164, 175, 0.24)' : 'rgba(243, 210, 102, 0.28)');
+  glowGrad.addColorStop(0.6, isReversed ? 'rgba(212, 175, 55, 0.08)' : 'rgba(212, 175, 55, 0.12)');
+  glowGrad.addColorStop(1, 'rgba(9, 11, 22, 0)');
+  ctx.fillStyle = glowGrad;
+  ctx.fillRect(cx - glowPad, cy - glowPad, cardW + glowPad * 2, cardH + glowPad * 2);
+  ctx.restore();
+
+  // Subtle drop shadow + obsidian backing plate before drawing card artwork
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.84)';
   ctx.shadowBlur = shadowBlur;
   ctx.shadowOffsetY = shadowOffsetY;
-  ctx.fillStyle = '#efe5d2';
+  ctx.fillStyle = '#0d1020';
   ctx.fillRect(cx, cy, cardW, cardH);
+  ctx.restore();
+
+  // Double-chamfered outer gold halo frame around the card
+  const outerPad = Math.max(4, Math.round(cardW * 0.025));
+  const innerPad = Math.max(2, Math.round(outerPad * 0.5));
+  const chamferOuter = Math.max(7, Math.round(cardW * 0.045));
+  const chamferInner = Math.max(5, chamferOuter - 2);
+  ctx.save();
+  drawChamferRect(
+    ctx,
+    cx - outerPad,
+    cy - outerPad,
+    cardW + outerPad * 2,
+    cardH + outerPad * 2,
+    chamferOuter
+  );
+  ctx.strokeStyle = isReversed ? 'rgba(253, 164, 175, 0.42)' : 'rgba(212, 175, 55, 0.48)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  drawChamferRect(
+    ctx,
+    cx - innerPad,
+    cy - innerPad,
+    cardW + innerPad * 2,
+    cardH + innerPad * 2,
+    chamferInner
+  );
+  ctx.strokeStyle = isReversed ? 'rgba(254, 205, 211, 0.28)' : 'rgba(243, 210, 102, 0.30)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
   ctx.restore();
 
   const tex = createCardFrontTexture(card);
   if (tex?.image) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     if (isReversed) {
-      ctx.save();
       ctx.translate(cx + cardW / 2, cy + cardH / 2);
       ctx.rotate(Math.PI);
       ctx.drawImage(tex.image, -cardW / 2, -cardH / 2, cardW, cardH);
-      ctx.restore();
     } else {
       ctx.drawImage(tex.image, cx, cy, cardW, cardH);
     }
+    ctx.restore();
   }
 
+  // Crisp primary border + inner gold hairline highlight so low-poly obsidian-gold cards pop sharply
+  ctx.save();
   ctx.strokeStyle = isReversed ? '#fda4af' : borderColor;
   ctx.lineWidth = borderWidth;
   ctx.strokeRect(cx, cy, cardW, cardH);
+
+  ctx.strokeStyle = isReversed ? 'rgba(254, 205, 211, 0.55)' : 'rgba(248, 232, 176, 0.60)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(cx + 2, cy + 2, cardW - 4, cardH - 4);
+  ctx.restore();
 
   const titleShort = getLocalizedCardShortName(card, targetLang);
   const revBadge = formatCardOrientationBadge(card, targetLang);
@@ -254,15 +326,15 @@ function drawShareTarotCardSlot(ctx, {
 const STORY_FOOTER_COPY = {
   th: {
     cta: 'ลองเปิดไพ่ของคุณฟรีที่ sati-tarot-3d.onrender.com',
-    subBadge: 'ไพ่ทาโรต์ 3 มิติ · ทักษาไทย · AI หมอดูสติ'
+    subBadge: 'ไพ่ทาโรต์ 3 มิติ · ทักษาไทย · หมอดูสติ'
   },
   en: {
     cta: 'Draw your own 3D tarot reading free at sati-tarot-3d.onrender.com',
-    subBadge: '3D Tarot · Thai Thaksa · Master Sati AI'
+    subBadge: '3D Tarot · Thai Thaksa · Master Sati'
   },
   zh: {
     cta: '免费体验思谛 3D 塔罗占卜 · sati-tarot-3d.onrender.com',
-    subBadge: '3D 立体塔罗 · 泰式命理 · 思谛 AI'
+    subBadge: '3D 立体塔罗 · 泰式命理 · 思谛'
   }
 };
 
@@ -287,6 +359,8 @@ function renderStory9x16ShareCard({
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // 1. Deep Obsidian & Midnight Velvet Background Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
@@ -555,7 +629,8 @@ export async function generateReadingShareCardDataURL({
   lang = 'th',
   timestamp = new Date().toISOString(),
   format = 'standard',
-  shareUrl = ''
+  shareUrl = '',
+  utmSource = ''
 }) {
   if (typeof document === 'undefined') return '';
   if (document.fonts?.ready) {
@@ -592,7 +667,8 @@ export async function generateReadingShareCardDataURL({
 
   const targetShareUrl = shareUrl || buildInviteShareUrl({
     cardUid: cardsList[0]?.card?.uid || cardsList[0]?.uid || '',
-    ref: format === 'story9x16' ? 'story' : 'share'
+    ref: format === 'story9x16' ? 'story' : 'share',
+    utmSource
   });
 
   // Measure Question plaque height
@@ -646,6 +722,8 @@ export async function generateReadingShareCardDataURL({
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // 1. Deep Obsidian & Midnight Velvet Background Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
