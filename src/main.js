@@ -1306,7 +1306,9 @@ async function finishPickingPhase() {
 
   const toCardMeta = (arr) => (arr || []).map((c) => serializeSpreadCardMeta(c));
 
-  trackGrowthEvent('cards_drawn', { count: state.activeSpread.length });
+  if (!state.isGuestInstantTry) {
+    trackGrowthEvent('cards_drawn', { count: state.activeSpread.length });
+  }
   state.isThinking = true;
   renderSmartPromptChips();
   if (!state.natalCompleted && state.pickTargetCount === 10) {

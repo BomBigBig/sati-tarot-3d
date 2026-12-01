@@ -408,7 +408,7 @@ function incrementTagBucket(mapObj, key, maxEntries = MAX_ANALYTICS_TAG_BUCKETS)
 
 function calcRatePct(numerator, denominator) {
   if (!Number.isFinite(denominator) || denominator <= 0) return 0;
-  return Number(((numerator / denominator) * 100).toFixed(1));
+  return Math.min(100, Math.max(0, Number(((numerator / denominator) * 100).toFixed(1))));
 }
 
 function buildTopTagList(mapObj, limit = 10) {
@@ -434,7 +434,7 @@ export function buildAnalyticsMetricsSummary(analyticsDb) {
       instantTryRatePct: calcRatePct(n('instant_try_start'), pageViews),
       startClickRatePct: calcRatePct(n('start_click'), pageViews),
       ledgerSubmitRatePct: calcRatePct(n('ledger_submit'), pageViews),
-      readingCompletionPct: calcRatePct(n('reading_done'), readingDenom),
+      readingCompletionPct: calcRatePct(n('reading_done') + n('instant_try_done'), readingDenom),
       shareActionRatePct: calcRatePct(n('share_download') + n('copy_invite'), shareDenom)
     },
     topRefs: buildTopTagList(db.refs, 10),

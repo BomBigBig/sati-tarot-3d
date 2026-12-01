@@ -436,7 +436,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
         instantTryRatePct: 50,
         startClickRatePct: 25,
         ledgerSubmitRatePct: 25,
-        readingCompletionPct: 66.7,
+        readingCompletionPct: 100,
         shareActionRatePct: 66.7
       });
       assert.equal(metrics.topRefs[0].key, 'share');
