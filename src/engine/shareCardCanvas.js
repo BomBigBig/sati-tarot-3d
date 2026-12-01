@@ -4,6 +4,61 @@
  */
 import { createCardFrontTexture, hydrateDeckCards } from '../data/tarot78.js';
 import { normalizeLang, getLocalizedCardShortName, formatCardOrientationBadge } from '../data/tarot78I18n.js';
+import { generateQrMatrix } from './qrMatrix.js';
+
+export const CANONICAL_SATI_ORIGIN = 'https://sati-tarot-3d.onrender.com';
+
+export function buildInviteShareUrl({
+  origin = CANONICAL_SATI_ORIGIN,
+  cardUid = '',
+  ref = 'share',
+  utmSource = ''
+} = {}) {
+  const baseOrigin = String(origin || CANONICAL_SATI_ORIGIN).trim().replace(/\/+$/, '') || CANONICAL_SATI_ORIGIN;
+  const params = new URLSearchParams();
+  const cleanRef = String(ref || '').trim();
+  const cleanCard = String(cardUid || '').trim();
+  const cleanUtm = String(utmSource || '').trim();
+  if (cleanRef) params.set('ref', cleanRef);
+  if (cleanCard) params.set('card', cleanCard);
+  if (cleanUtm) params.set('utm_source', cleanUtm);
+  const qs = params.toString();
+  return qs ? `${baseOrigin}/?${qs}` : `${baseOrigin}/`;
+}
+
+function drawQrBadge(ctx, text, x, y, boxSize) {
+  if (!ctx || typeof ctx.fillRect !== 'function' || !text) return;
+  const { size, modules } = generateQrMatrix(text);
+  if (!size || !Array.isArray(modules)) return;
+
+  // Guarantee at least 4 modules of white quiet zone around the QR symbol
+  const modulePx = Math.max(1, Math.floor(boxSize / (size + 8)));
+  const qrPixelSize = size * modulePx;
+  const offsetX = Math.floor(x + (boxSize - qrPixelSize) / 2);
+  const offsetY = Math.floor(y + (boxSize - qrPixelSize) / 2);
+
+  ctx.save?.();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(x, y, boxSize, boxSize);
+
+  ctx.fillStyle = '#090b16';
+  for (let r = 0; r < size; r += 1) {
+    const row = modules[r];
+    if (!row) continue;
+    for (let c = 0; c < size; c += 1) {
+      if (row[c]) {
+        ctx.fillRect(offsetX + c * modulePx, offsetY + r * modulePx, modulePx, modulePx);
+      }
+    }
+  }
+
+  if (typeof ctx.strokeRect === 'function') {
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.78)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, boxSize, boxSize);
+  }
+  ctx.restore?.();
+}
 
 function segmentTextWords(text, lang = 'th') {
   const str = String(text || '');
@@ -101,7 +156,8 @@ const SHARE_COPY = {
     cardsTitle: 'หน้าไพ่ที่เปิดได้ในรอบนี้',
     readingTitle: 'คำทำนายและคำแนะนำจากสติ',
     footerLeft: 'SATI 3D TAROT & THAKSA',
-    footerRight: (ts) => `บันทึกเมื่อ ${ts}`
+    footerRight: (ts) => `บันทึกเมื่อ ${ts}`,
+    scanQrPrompt: 'สแกน QR ลองหยิบไพ่ของคุณฟรี'
   },
   en: {
     brandSub: 'Personal Tarot & Thaksa Reading Archive · Master Sati',
@@ -111,7 +167,8 @@ const SHARE_COPY = {
     cardsTitle: 'Cards Drawn in This Reading',
     readingTitle: "Sati's Reading & Practical Guidance",
     footerLeft: 'SATI 3D TAROT & THAKSA',
-    footerRight: (ts) => `Saved ${ts}`
+    footerRight: (ts) => `Saved ${ts}`,
+    scanQrPrompt: 'Scan QR to draw your free card'
   },
   zh: {
     brandSub: '思谛（SATI）个人专属塔罗命理记录卡',
@@ -121,7 +178,8 @@ const SHARE_COPY = {
     cardsTitle: '本轮抽出的牌面',
     readingTitle: '思谛解读与行动建议',
     footerLeft: 'SATI 3D TAROT & THAKSA',
-    footerRight: (ts) => `记录于 ${ts}`
+    footerRight: (ts) => `记录于 ${ts}`,
+    scanQrPrompt: '扫码免费抽取你的专属塔罗牌'
   }
 };
 
@@ -216,7 +274,8 @@ function renderStory9x16ShareCard({
   cardsList,
   isNatal10,
   rLines,
-  timestamp
+  timestamp,
+  targetShareUrl
 }) {
   const W = 1080;
   const H = 1920;
@@ -404,8 +463,8 @@ function renderStory9x16ShareCard({
     }
   }
 
-  // 6. Highlight Reading Box fitted cleanly up to y = 1750
-  const readingBottomLimit = 1750;
+  // 6. Highlight Reading Box fitted cleanly up to y = 1726
+  const readingBottomLimit = 1726;
   const readingBoxH = Math.max(240, readingBottomLimit - curY);
   ctx.save();
   drawChamferRect(ctx, PAD, curY, INNER_W, readingBoxH, 14);
@@ -445,10 +504,16 @@ function renderStory9x16ShareCard({
     ry += rLineHeight;
   }
 
-  // 7. Bottom Viral CTA Footer (1770..1876)
+  // 7. Bottom Viral CTA Footer (1748..1876) with embedded scannable QR badge
+  const footerBoxY = 1748;
+  const footerBoxH = 128;
+  const qrSize = 116;
+  const qrX = PAD + INNER_W - 14 - qrSize;
+  const qrY = footerBoxY + Math.floor((footerBoxH - qrSize) / 2);
+
   ctx.save();
-  drawChamferRect(ctx, PAD, 1776, INNER_W, 92, 12);
-  const ctaGrad = ctx.createLinearGradient(PAD, 1776, PAD + INNER_W, 1868);
+  drawChamferRect(ctx, PAD, footerBoxY, INNER_W, footerBoxH, 12);
+  const ctaGrad = ctx.createLinearGradient(PAD, footerBoxY, PAD + INNER_W, footerBoxY + footerBoxH);
   ctaGrad.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
   ctaGrad.addColorStop(0.5, 'rgba(243, 210, 102, 0.24)');
   ctaGrad.addColorStop(1, 'rgba(212, 175, 55, 0.14)');
@@ -460,14 +525,21 @@ function renderStory9x16ShareCard({
   ctx.restore();
 
   const storyCopy = STORY_FOOTER_COPY[targetLang] || STORY_FOOTER_COPY.th;
-  ctx.textAlign = 'center';
+  const textMaxW = INNER_W - qrSize - 56;
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#f3d266';
   ctx.font = `700 22px ${fontFamily}`;
-  ctx.fillText(storyCopy.cta, W / 2, 1817, INNER_W - 40);
+  ctx.fillText(storyCopy.cta, PAD + 24, footerBoxY + 38, textMaxW);
+
+  ctx.fillStyle = '#f4ecda';
+  ctx.font = `600 18px ${fontFamily}`;
+  ctx.fillText(copy.scanQrPrompt, PAD + 24, footerBoxY + 70, textMaxW);
 
   ctx.fillStyle = '#d4af37';
-  ctx.font = `500 17px ${fontFamily}`;
-  ctx.fillText(`${copy.footerLeft}  ·  ${copy.footerRight(formattedTs)}`, W / 2, 1850, INNER_W - 40);
+  ctx.font = `500 16px ${fontFamily}`;
+  ctx.fillText(`${copy.footerLeft}  ·  ${copy.footerRight(formattedTs)}`, PAD + 24, footerBoxY + 102, textMaxW);
+
+  drawQrBadge(ctx, targetShareUrl, qrX, qrY, qrSize);
 
   return canvas.toDataURL('image/png');
 }
@@ -482,7 +554,8 @@ export async function generateReadingShareCardDataURL({
   user = {},
   lang = 'th',
   timestamp = new Date().toISOString(),
-  format = 'standard'
+  format = 'standard',
+  shareUrl = ''
 }) {
   if (typeof document === 'undefined') return '';
   if (document.fonts?.ready) {
@@ -517,6 +590,11 @@ export async function generateReadingShareCardDataURL({
         polarity: 'balanced'
       }));
 
+  const targetShareUrl = shareUrl || buildInviteShareUrl({
+    cardUid: cardsList[0]?.card?.uid || cardsList[0]?.uid || '',
+    ref: format === 'story9x16' ? 'story' : 'share'
+  });
+
   // Measure Question plaque height
   const cleanQ = (question || entry?.meta?.question || '').trim();
   const isNatal10 = Boolean(breakdown?.isNatal10 || entry?.meta?.isNatal10);
@@ -536,7 +614,8 @@ export async function generateReadingShareCardDataURL({
       cardsList,
       isNatal10,
       rLines,
-      timestamp
+      timestamp,
+      targetShareUrl
     });
   }
 
@@ -559,7 +638,7 @@ export async function generateReadingShareCardDataURL({
   const readingBoxH = Math.max(180, 96 + rLines.reduce((acc, l) => acc + (l === '' ? 18 : rLineHeight), 0));
 
   const headerH = 214;
-  const footerH = 92;
+  const footerH = 148;
   const gaps = 26 + (cardsList.length > 0 ? 30 : 0) + 30 + 26;
   const H = Math.max(1080, headerH + qBoxH + cardsSectionH + readingBoxH + footerH + gaps);
 
@@ -783,24 +862,34 @@ export async function generateReadingShareCardDataURL({
     }
   }
 
-  // 7. Footer Stamp
+  // 7. Footer Stamp with Scannable QR Invite Badge
   const formattedTs = formatShareTimestamp(timestamp, targetLang);
+  const qrSize = 108;
+  const qrX = W - PAD - qrSize;
+  const qrY = H - 146;
+  const footerTextMaxW = INNER_W - qrSize - 28;
+
   ctx.strokeStyle = 'rgba(212, 175, 55, 0.28)';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(PAD, H - 72);
-  ctx.lineTo(W - PAD, H - 72);
+  ctx.moveTo(PAD, H - 156);
+  ctx.lineTo(W - PAD, H - 156);
   ctx.stroke();
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#d4af37';
-  ctx.font = `600 19px ${fontFamily}`;
-  ctx.fillText(copy.footerLeft, PAD, H - 42);
+  ctx.font = `600 20px ${fontFamily}`;
+  ctx.fillText(copy.footerLeft, PAD, H - 114, footerTextMaxW);
 
-  ctx.textAlign = 'right';
+  ctx.fillStyle = '#f4ecda';
+  ctx.font = `600 18px ${fontFamily}`;
+  ctx.fillText(copy.scanQrPrompt, PAD, H - 82, footerTextMaxW);
+
   ctx.fillStyle = '#b0a999';
-  ctx.font = `400 19px ${fontFamily}`;
-  ctx.fillText(copy.footerRight(formattedTs), W - PAD, H - 42);
+  ctx.font = `400 17px ${fontFamily}`;
+  ctx.fillText(copy.footerRight(formattedTs), PAD, H - 52, footerTextMaxW);
+
+  drawQrBadge(ctx, targetShareUrl, qrX, qrY, qrSize);
 
   return canvas.toDataURL('image/png');
 }
