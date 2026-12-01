@@ -845,7 +845,7 @@ describe('Tier 4 - Scenario 12: Divination Science, Thai Astrology & 10-Scenario
     const loginBlock = mainSrc.match(/getElementById\('btn-gmail-login'\)\.addEventListener\([\s\S]*?\}\);/);
     assert.ok(loginBlock && loginBlock[0].includes('handleSelectEmailAccount(') && !loginBlock[0].includes("openModal('modal-welcome-intro')"));
 
-    ['th', 'en', 'zh'].forEach((lng) => {
+      ['th', 'en', 'zh'].forEach((lng) => {
       const pack = translations.getTextPack(lng);
       ['wedPeriodLabel', 'btnWedDay', 'btnWedNight', 'btnDialogueTall', 'btnDialogueCompact', 'settingsToolsLabel'].forEach((k) => {
         assert.equal(typeof pack[k], 'string');
@@ -855,5 +855,83 @@ describe('Tier 4 - Scenario 12: Divination Science, Thai Astrology & 10-Scenario
       assert.ok(Array.isArray(pack.loadingStages) && pack.loadingStages.length >= 3);
       pack.loadingStages.forEach((s) => assert.equal(EMOJI_RE.test(s), false));
     });
+  });
+
+  it('SC-12-18: Prevents love/decision/broadOpen misclassifications across 12 open-domain queries, injects Thaksa lucky colors, and isolates cross-topic history', () => {
+    // 1. Tricky real-world questions must NEVER leak into wrong domains or false intents
+    const cases = [
+      { q: 'สีรถที่ถูกโฉลกกับผมคือสีอะไร', topic: 'general', subDomain: 'lucky', intent: 'explain', isBroadOpen: false },
+      { q: 'เพื่อนสนิทเขาจริงใจกับผมไหม', topic: 'self', subDomain: 'social', intent: 'other_person', isBroadOpen: false },
+      { q: 'เขายังจะคืนเงินที่ยืมไปไหม', topic: 'money', subDomain: 'money', intent: 'outcome', isBroadOpen: false },
+      { q: 'จะได้ไปเที่ยวต่างประเทศปีนี้ไหม', topic: 'general', subDomain: 'travel', intent: 'outcome', isBroadOpen: false },
+      { q: 'ผมมีเกณฑ์จะถูกหวยงวดนี้ไหม', topic: 'money', subDomain: 'money', intent: 'outcome', isBroadOpen: false },
+      { q: 'เจ้านายจริงจังกับการเลื่อนตำแหน่งให้ผมไหม', topic: 'work', subDomain: 'work', intent: 'other_person', isBroadOpen: false },
+      { q: 'หมาที่บ้านป่วยจะหายดีไหม', topic: 'self', subDomain: 'health', intent: 'outcome', isBroadOpen: false },
+      { q: 'คดีความหรือเรื่องเอกสารที่ค้างอยู่จะจบยังไง', topic: 'general', subDomain: 'legal', intent: 'explain', isBroadOpen: false },
+      { q: 'จะย้ายงานไปทำสายเทคดีไหม หรืออยู่ที่เดิม', topic: 'work', subDomain: 'work', intent: 'decision', isBroadOpen: false },
+      { q: 'วันนี้ออกบ้านไปนัดลูกค้าจะราบรื่นไหม', topic: 'work', subDomain: 'work', intent: 'outcome', isBroadOpen: false },
+      { q: 'ผมเหมาะกับอาชีพอะไรที่สุด', topic: 'work', subDomain: 'work', intent: 'explain', isBroadOpen: false },
+      { q: 'ช่วงนี้เป็นยังไงบ้าง', topic: 'general', subDomain: 'general', intent: 'explain', isBroadOpen: true }
+    ];
+    for (const tc of cases) {
+      const res = satiBrain.detectTopicAndIntent(tc.q, 'love');
+      assert.equal(res.topic, tc.topic, `Topic mismatch for "${tc.q}": got ${res.topic}`);
+      assert.equal(res.subDomain, tc.subDomain, `subDomain mismatch for "${tc.q}": got ${res.subDomain}`);
+      assert.equal(res.intent, tc.intent, `Intent mismatch for "${tc.q}": got ${res.intent}`);
+      assert.equal(res.isBroadOpen, tc.isBroadOpen, `isBroadOpen mismatch for "${tc.q}": got ${res.isBroadOpen}`);
+    }
+
+    // Reject false binary splits on descriptive "หรือ"
+    assert.equal(satiBrain.extractGenuineBinaryChoices('คดีความหรือเรื่องเอกสารที่ค้างอยู่จะจบยังไง', 'th'), null);
+
+    // 2. Thai Thaksa lucky color ground truth across all 8 days (Tuesday avoids White/Cream/Yellow, highlights Orange/Gold & Deep Purple/Black)
+    assert.equal(Object.keys(satiBrain.THAKSA_LUCKY_COLORS).length, 8);
+    const tueTh = satiBrain.getThaksaColorGuidance('วันอังคาร', 'th');
+    assert.ok(tueTh.includes('ส้ม') && tueTh.includes('ดำ') && tueTh.includes('ขาว / ครีม / เหลืองนวล'));
+    assert.equal(EMOJI_RE.test(tueTh), false);
+    const wedNightEn = satiBrain.getThaksaColorGuidance('วันพุธกลางคืน', 'en');
+    assert.ok(wedNightEn.includes('AVOID') && wedNightEn.includes('Orange'));
+
+    // 3. Prompt builder injects color ground truth & caps recentHistory window on fresh main_spread
+    const user = createBomUser({}, new Date('2026-12-01T12:00:00Z'));
+    const spread3 = [cardByUid('M_0'), cardByUid('M_10'), cardByUid('M_19')];
+    const noisyHistory = [
+      { role: 'user', speaker: 'บอม', text: 'แฟนเก่าทักมาคุยดีไหม' },
+      { role: 'sati', speaker: 'สติ', text: 'เรื่องความรักรอบก่อนแนะนำให้เว้นระยะ' },
+      { role: 'user', speaker: 'บอม', text: 'งานที่บริษัทเก่าเป็นไงบ้าง' },
+      { role: 'sati', speaker: 'สติ', text: 'งานเดิมยังต้องเช็กสัญญา' },
+      { role: 'user', speaker: 'บอม', text: 'เรื่องเงินเดือนล่าสุด' },
+      { role: 'sati', speaker: 'สติ', text: 'เงินเดือนยังทรงตัว' }
+    ];
+    const colorBundle = geminiProxy.buildSatiPromptBundle({
+      lang: 'th',
+      userProfile: user,
+      cards: spread3,
+      recentHistory: noisyHistory,
+      question: 'สีรถที่ถูกโฉลกกับผมคือสีอะไร',
+      now: '2026-12-01T12:00:00Z'
+    });
+    assert.ok(colorBundle.systemInstruction.includes('Literal Question Supremacy'));
+    assert.ok(colorBundle.userContext.includes(tueTh));
+    assert.ok(colorBundle.userContext.includes('ห้ามนำประเด็นเก่ามาปนเด็ดขาด'));
+
+    // 4. Offline replies for lucky, social, travel, legal, and pet health remain clean, direct, zero-emoji, zero romance leak
+    const st = createMockState({ user, activeSpread: spread3 });
+    for (const [qText, mustMatch] of [
+      ['สีรถที่ถูกโฉลกกับผมคือสีอะไร', /(ส้ม|ทอง|ดำ|ชมพู)/],
+      ['เพื่อนสนิทเขาจริงใจกับผมไหม', /(เพื่อน|มิตร|ขอบเขต|จริงใจ)/],
+      ['จะได้ไปเที่ยวต่างประเทศปีนี้ไหม', /(ทริป|เดินทาง|ต่างประเทศ|เอกสาร)/],
+      ['คดีความหรือเรื่องเอกสารที่ค้างอยู่จะจบยังไง', /(คดี|เอกสาร|หลักฐาน|ข้อตกลง)/],
+      ['หมาที่บ้านป่วยจะหายดีไหม', /(ฟื้นตัว|อาการ|หมอ|สัตวแพทย์)/]
+    ]) {
+      const r = satiBrain.synthesizeDeepReply(st, qText, spread3);
+      assertCleanOfflineReply(r, 'บอม', `SC-12-18: ${qText}`);
+      assert.match(r, mustMatch, `Expected "${qText}" offline reply to match ${mustMatch}, got: ${r}`);
+      assert.ok(!r.includes('คนคุย') && !r.includes('มีใจ'), `Unexpected romance leak on "${qText}": ${r}`);
+    }
+
+    // 5. Verify Instant-1 -> specific question handling in src/main.js
+    const mainSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
+    assert.ok(mainSrc.includes('isGeneralSpreadNewTopic'));
   });
 });

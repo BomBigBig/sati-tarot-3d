@@ -15,7 +15,12 @@ import compression from 'compression';
 import { GoogleGenAI } from '@google/genai';
 import { hydrateDeckCards } from '../src/data/tarot78.js';
 import { getLocalizedCardData } from '../src/data/tarot78I18n.js';
-import { computeAnnualThaksa, computeAstroCardIntersection, detectTopicAndIntent } from '../src/engine/satiBrain.js';
+import {
+  computeAnnualThaksa,
+  computeAstroCardIntersection,
+  detectTopicAndIntent,
+  getThaksaColorGuidance
+} from '../src/engine/satiBrain.js';
 import {
   analyzePositionalElementalDignity,
   getDecanTimingProfile,
@@ -549,13 +554,16 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ�
 - ห้ามใช้คำหยาบ คำสบถ ภาษาห้วนก้าวร้าว หรือสรรพนาม กู มึง แม่ง วะ เว้ย โว้ย ไอ้ อี เอ็ง ข้า เด็ดขาด (ไม่ตอบแบบนักเลงหรือเพื่อนหยาบคาย)
 - ปรับน้ำเสียงและมุมมองให้สมวัยและเข้ากับบริบทจริงของผู้ถาม (อายุ ช่วงวัย และข้อเท็จจริงชีวิตที่ผู้ถามเล่า) อย่าใช้บทผู้ใหญ่วัยกลางคนคุยกับเด็กมหาลัย หรือกลับกัน
 
-หลักความแม่นยำตามคำถามและกรอบคำตอบ (Question-First & Sub-Domain Lock):
-- อ่าน <question_focus> และกรอบคำตอบบังคับก่อนเสมอ แล้วโฟกัสให้ตรงหมวดคำถาม (subDomain) เพียงเรื่องเดียว ห้ามหลุดไปเรื่องอื่น:
+หลักความแม่นยำตามคำถามจริงและกรอบคำตอบ (Literal Question Supremacy & Intent Lock):
+- ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุดเสมอ แท็ก subDomain/topic เป็นเพียงตัวช่วยเบื้องต้น ห้ามปล่อยให้แท็กหรือคำถามเก่าจากรอบก่อนพาคำตอบหลุดประเด็น หากคำถามจริงถามเรื่องเฉพาะเจาะจงนอกหมวดหลัก (เช่น สีรถ/สีมงคล, เพื่อน/มิตรภาพ, ทวงเงิน/คืนเงิน, สัตว์เลี้ยง, ท่องเที่ยว/ต่างประเทศ, คดีความ/เอกสาร, โชคลาภ, ความฝัน, อาชีพที่เหมาะ, ของหาย) ให้ตอบตรงตัวตามคำถามจริง 100% ห้ามฝืนลากไปเรื่องความรักหรืองานที่ไม่เกี่ยว และห้ามบอกข้อมูลวันเกิด/ธาตุประจำวัน/สีมงคลผิดไปจากที่ระบุใน <divination_synthesis> เด็ดขาด
+- โฟกัสให้ตรงหมวดเรื่องจริงของคำถาม:
   * study (เรียน/สอบ/ทุน): โฟกัสการเตรียมตัว วิธีแบ่งเวลา จุดอ่อนเนื้อหา และแรงกดดันในห้องสอบ
-  * health (สุขภาพ/พักผ่อน): พูดเรื่องพลังงาน การฟื้นตัว พฤติกรรมเสี่ยง และเตือนตรวจสุขภาพกับแพทย์จริงเมื่อมีอาการ ไม่วินิจฉัยโรคแทนหมอ
+  * health (สุขภาพ/สัตว์เลี้ยง/พักผ่อน): พูดเรื่องพลังงาน การฟื้นตัว พฤติกรรมเสี่ยง และเตือนตรวจกับแพทย์/สัตวแพทย์จริงเมื่อมีอาการ ไม่วินิจฉัยโรคแทนหมอ
   * family (ครอบครัว/พ่อแม่/ญาติ): โฟกัสความห่วงใยและบทบาทในบ้าน ห้ามตีความเป็นเรื่องรักชู้สาวหรือคนคุยเด็ดขาด
-  * property (บ้าน/ที่อยู่/รถ): ดูความคุ้มค่า สัญญา ทำเล ค่าใช้จ่ายแฝง และความพร้อมระยะยาว
-  * work / money / love / self: วิเคราะห์ตรงตามโลกความจริงและเงื่อนไขชีวิตของเรื่องนั้นๆ
+  * social (เพื่อน/มิตรภาพ/คนรอบข้าง): อ่านความจริงใจ ขอบเขต และพฤติกรรมจริงของเพื่อน ห้ามตีความเป็นเรื่องรักชู้สาวเด็ดขาด
+  * lucky (สีรถ/สีมงคล/ฤกษ์/เสริมดวง): ยึดสีมงคลและสีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นแกนหลักทันที แล้วเชื่อมกับพลังงานไพ่บนโต๊ะ
+  * travel (ท่องเที่ยว/ต่างประเทศ/วีซ่า) / legal (คดีความ/สัญญา/เอกสารราชการ) / property (บ้าน/ที่อยู่/รถ): วิเคราะห์ตรงเงื่อนไขจริงของเรื่องนั้นอย่างเป็นรูปธรรม
+  * work / money / love / self / open questions: วิเคราะห์ตรงตามโลกความจริงและคำถามของผู้ถาม 100%
 - ปรับรูปทรงคำตอบตามเจตนาคำถาม (intent) ให้คมตั้งแต่ประโยคแรก:
   * outcome (ได้ไหม/รอดไหม/ทักมาไหม): ฟันธงแนวโน้มความน่าจะเป็นตั้งแต่ย่อหน้าแรก พร้อมระบุเงื่อนไขจริงที่จะทำให้สำเร็จหรือสะดุด
   * decision (A หรือ B / ควรไหม): เทียบ Trade-off ของทั้งสองทางตรงๆ แล้วชี้ฝั่งที่ได้เปรียบกว่าอย่างชัดเจน
@@ -615,8 +623,8 @@ export function sanitizeSatiText(rawText, lang = 'th') {
     .trim();
 }
 
-function buildCompressedHistoryDigest(recentHistory = []) {
-  const rows = (Array.isArray(recentHistory) ? recentHistory : []).slice(-16);
+function buildCompressedHistoryDigest(recentHistory = [], maxItems = 16) {
+  const rows = (Array.isArray(recentHistory) ? recentHistory : []).slice(-maxItems);
   const recentOpenings = [];
   let satiSeen = 0;
   const totalSati = rows.filter((h) => h?.role === 'sati' || ['สติ', 'Sati', '思谛'].includes(h?.speaker)).length;
@@ -751,6 +759,10 @@ function resolveRelevantAspectForDomain(card, loc, topic, subDomain, isNatal10, 
     const val = pick('advice');
     return val ? `${labels.family}:${val}` : '';
   }
+  if (['lucky', 'social', 'travel', 'legal'].includes(subDomain)) {
+    const val = pick('advice');
+    return val ? `${labels.advice}:${val}` : '';
+  }
   if (topic === 'work' && pick('work')) return `${labels.work}:${pick('work')}`;
   if (topic === 'money' && pick('money')) return `${labels.money}:${pick('money')}`;
   if (topic === 'love' && pick('love')) return `${labels.love}:${pick('love')}`;
@@ -798,14 +810,18 @@ function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomP
   const intent = profile?.intent || 'explain';
   const domainGuards = {
     study: 'โฟกัสการเรียน/สอบ/เตรียมตัว ห้ามหลุดไปเรื่องรักหรือออฟฟิศทั่วไป',
-    health: 'โฟกัสพลังกาย การฟื้นตัว พฤติกรรมเสี่ยง และเตือนพบแพทย์หากมีอาการจริง',
+    health: 'โฟกัสพลังกาย การฟื้นตัว พฤติกรรมเสี่ยง หรืออาการสัตว์เลี้ยง และเตือนพบแพทย์/สัตวแพทย์หากมีอาการจริง',
     family: 'โฟกัสความห่วงใยและบทบาทในครอบครัว ห้ามตีความเป็นเรื่องชู้สาวหรือคนคุยเด็ดขาด',
+    social: 'โฟกัสความจริงใจ ขอบเขต และพฤติกรรมจริงของเพื่อน/คนรอบข้าง ห้ามตีความเป็นเรื่องรักชู้สาวเด็ดขาด',
+    lucky: 'ยึดสีมงคล/สีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นความจริงหลัก ห้ามมั่วธาตุหรือสีกาลกิณีเด็ดขาด',
+    travel: 'โฟกัสความพร้อม ทริป การเดินทาง เอกสาร วีซ่า และงบสำรองตรงตามคำถาม',
+    legal: 'โฟกัสข้อเท็จจริง เอกสาร สัญญา ข้อพิพาท และจุดเสี่ยงด้านกฎหมายอย่างมีสติ',
     property: 'โฟกัสความคุ้มค่า ทำเล สัญญา และภาระค่าใช้จ่ายแฝงของบ้าน/ที่อยู่/รถ',
     work: 'โฟกัสเนื้องาน บทบาท ความก้าวหน้า และเงื่อนไขจริงในสายงาน',
-    money: 'โฟกัสกระแสเงิน รายรับ-รายจ่าย ความเสี่ยง และตัวเลขจริง',
+    money: 'โฟกัสกระแสเงิน รายรับ-รายจ่าย หนี้สิน โชคลาภ และตัวเลขจริง',
     love: 'โฟกัสความสัมพันธ์ ความรู้สึก และท่าทีจริงระหว่างกัน',
     self: 'โฟกัสสมดุลชีวิต เป้าหมาย และมุมมองส่วนตัวของผู้ถาม',
-    general: 'โฟกัสประเด็นหลักตามไพ่ตรงหน้าให้ชัดและตรงคำถาม'
+    general: 'ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุด ตอบตรงประเด็นที่ถาม 100% แม้เป็นคำถามเฉพาะทางนอกหมวดหลัก'
   };
   const intentShapes = {
     outcome: 'ประโยคแรกต้องฟันธงแนวโน้มความน่าจะเป็นทันที (เช่น มีเกณฑ์/ยังติด) พร้อมระบุ 1 เงื่อนไขชี้ขาดจากไพ่',
@@ -1036,13 +1052,15 @@ export function buildSatiPromptBundle(body = {}) {
     ? `จุดแข็งทักษาชื่อและไพ่ประจำตัว: ${userProfile?.thaksaStrength || '-'}${kalLine}${userProfile?.birthCard ? ` | ไพ่ประจำตัว: ${userProfile.birthCard}` : ''}`
     : '';
 
-  const { digestText, recentOpenings } = buildCompressedHistoryDigest(recentHistory);
   const isExpandFollowUp = Boolean(bodyIsExpand) || /^(ขยายความต่อจากที่ถามไว้ว่า|Please expand further on:|请针对我刚才的问题继续深入讲讲：)/.test(qText);
   const readingMode = (Boolean(isNatal10) || Boolean(topicSwitchedFrom))
     ? 'main_spread'
     : (isExpandFollowUp
         ? 'expand_draw'
         : (bodyIsSameSpread ? 'same_spread_chat' : 'main_spread'));
+  const { digestText, recentOpenings } = buildCompressedHistoryDigest(recentHistory, 16);
+  const asksLuckyColor = resolvedProfile.subDomain === 'lucky' || /สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|lucky color|幸运色/i.test(qText);
+  const colorGuidanceLine = asksLuckyColor ? getThaksaColorGuidance(userProfile?.dayName, lang) : '';
   const followUpDepth = readingMode === 'same_spread_chat' ? Math.max(1, Number(bodyFollowUpDepth) || 1) : 0;
   const asksForCardName = /(ไพ่ใบไหน|ใบไหนบอก|ใบไหนชี้|ดูจากใบไหน|ไพ่ชื่อ|which card|what card|name the card|哪张牌)/i.test(qText);
   const asksForAction = resolvedProfile.intent === 'action' || /(?:ควร|ต้อง|จะ|แก้|รับมือ|ทำ|เริ่ม).{0,12}(?:ยังไง|อย่างไร|ไง)|แนะน[ำา]|วิธีแก้|ทางออก|what should i do|how should i|怎么办|怎么做/i.test(qText);
@@ -1154,6 +1172,7 @@ export function buildSatiPromptBundle(body = {}) {
     natalBaseLine,
     extNatalLine,
     natalThaksaLine,
+    colorGuidanceLine,
     // Keep domainThaksaLine before astroIntersectionLine so isolated `|` segments for ศรีจร / กาลกิณีจร always resolve cleanly first
     domainThaksaLine,
     astroIntersectionLine,
@@ -1164,7 +1183,7 @@ export function buildSatiPromptBundle(body = {}) {
     compactNatalLine,
     cleanPastMemory ? `ความต่อเนื่องจากรอบก่อนหน้า (Cross-Session Memory): ${cleanPastMemory}` : '',
     cleanEarlierDigest ? `สรุปบริบทช่วงต้นของการสนทนา (Earlier Context Digest): ${cleanEarlierDigest}` : '',
-    digestText ? `สรุปบทสนทนาล่าสุดในสำรับนี้:\n${digestText}` : '',
+    digestText ? `สรุปบทสนทนาล่าสุดในสำรับนี้ (ใช้เป็นพื้นหลังเท่านั้น หากคำถามล่าสุดเปลี่ยนเรื่องใหม่ ห้ามนำประเด็นเก่ามาปนเด็ดขาด):\n${digestText}` : '',
     recentOpenings.length ? `ประโยคเปิดที่ใช้ไปแล้วในตาก่อนหน้า (ห้ามขึ้นต้นซ้ำเด็ดขาด ให้เปลี่ยนมุมเปิดใหม่): ${recentOpenings.join(' | ')}` : '',
     `คำสั่งสไตล์การเปิดประโยคตานี้: ${openingDirective}`
   ].filter(Boolean);

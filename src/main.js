@@ -2728,12 +2728,21 @@ window.addEventListener('DOMContentLoaded', () => {
       !qProfile.isElliptical &&
       qDomain !== spreadDomain
     );
+    const isGeneralSpreadNewTopic = Boolean(
+      state.activeSpread.length > 0 &&
+      (!spreadDomain || spreadDomain === 'general') &&
+      qDomain !== 'general' &&
+      !qProfile.isElliptical
+    );
+    if (isGeneralSpreadNewTopic || (isTopicSwitch && state.natalCards.length === 0)) {
+      state.activeSpreadTopic = qDomain;
+    }
     const refCards = (state.activeSpread.length > 0 && (!isTopicSwitch || state.natalCards.length === 0))
       ? state.activeSpread
       : (state.natalCards.length > 0 ? state.natalCards : state.activeSpread);
     const sourceWasNatal10 = state.natalCards.length > 0 && (state.activeSpread.length === 0 || isTopicSwitch);
     const topicSwitchedFrom = (isTopicSwitch && state.natalCards.length > 0) ? spreadDomain : '';
-    const isSameSpreadFollowUp = Boolean(!isTopicSwitch && refCards.length > 0);
+    const isSameSpreadFollowUp = Boolean(!isTopicSwitch && !isGeneralSpreadNewTopic && refCards.length > 0);
     if (isSameSpreadFollowUp) {
       state.sameSpreadFollowUpCount = (Number(state.sameSpreadFollowUpCount) || 0) + 1;
     } else {

@@ -52,6 +52,61 @@ const THAKSA_ROLES = [
   { key: 'กาลกิณี', desc: 'จุดที่ต้องระวังและใจเย็นเป็นพิเศษ' }
 ];
 
+const THAKSA_PLANET_COLORS = Object.freeze({
+  0: { th: 'แดง / แดงเพลิง', en: 'Red / Crimson', zh: '红色' },
+  1: { th: 'ขาว / ครีม / เหลืองนวล', en: 'White / Cream / Soft Yellow', zh: '白色 / 米白 / 浅黄' },
+  2: { th: 'ชมพู / แดงอ่อน', en: 'Pink / Soft Rose', zh: '粉色' },
+  3: { th: 'เขียว', en: 'Green', zh: '绿色' },
+  4: { th: 'ส้ม / แสด / ทอง', en: 'Orange / Amber / Gold', zh: '橙色 / 金色' },
+  5: { th: 'ฟ้า / น้ำเงิน', en: 'Sky Blue / Navy Blue', zh: '蓝色 / 天蓝' },
+  6: { th: 'ดำ / ม่วงเข้ม / เทาเข้ม', en: 'Black / Deep Purple / Dark Charcoal', zh: '黑色 / 深紫' },
+  7: { th: 'เทาดำ / น้ำตาลเข้ม / บรอนซ์เข้ม', en: 'Charcoal Gray / Dark Brown / Bronze', zh: '深灰 / 深棕' }
+});
+
+export const THAKSA_LUCKY_COLORS = Object.freeze(
+  Object.fromEntries(
+    THAKSA_GROUPS.map((grp, gIdx) => {
+      const startRingIdx = THAKSA_RING.indexOf(gIdx);
+      const dayKey = gIdx === 7 ? 'วันพุธกลางคืน' : `วัน${grp.name}`;
+      const pick = (offset) => THAKSA_PLANET_COLORS[THAKSA_RING[(startRingIdx + offset) % 8]];
+      return [
+        dayKey,
+        {
+          dayName: `วัน${grp.name}`,
+          si: pick(3),
+          dej: pick(2),
+          mula: pick(4),
+          montri: pick(6),
+          kalakini: pick(7)
+        }
+      ];
+    })
+  )
+);
+
+function resolveThaksaColorEntry(dayName = '') {
+  const s = String(dayName || '').trim();
+  if (!s) return null;
+  if (/ราหู|กลางคืน|night|rahu/i.test(s)) return THAKSA_LUCKY_COLORS['วันพุธกลางคืน'];
+  for (const [k, v] of Object.entries(THAKSA_LUCKY_COLORS)) {
+    if (s.includes(k) || s.includes(k.replace('วัน', ''))) return v;
+  }
+  return null;
+}
+
+export function getThaksaColorGuidance(dayName = '', lang = 'th') {
+  const entry = resolveThaksaColorEntry(dayName);
+  const target = normalizeLang(lang);
+  if (!entry) return '';
+  if (target === 'en') {
+    return `Traditional Thai Thaksa colors for ${entry.dayName}: best lucky/prosperity tones (Si/Dej/Montri) are ${entry.si.en}, ${entry.dej.en}, and ${entry.montri.en}; steady asset tone (Mula) is ${entry.mula.en}; AVOID unlucky (Kalakini) color: ${entry.kalakini.en}.`;
+  }
+  if (target === 'zh') {
+    return `泰式八宫本命幸运色（${entry.dayName}）：开运吉色为 ${entry.si.zh}、${entry.dej.zh}、${entry.montri.zh}，稳财色为 ${entry.mula.zh}；务必避开忌色（กาลกิณี）：${entry.kalakini.zh}。`;
+  }
+  return `สีมงคลทักษาของคนเกิด${entry.dayName}: เสริมโชคลาภเมตตา (ศรี) คือ ${entry.si.th}, เสริมบารมีการงาน (เดช) คือ ${entry.dej.th}, ผู้ใหญ่เมตตา (มนตรี) คือ ${entry.montri.th}, เสริมทรัพย์ (มูละ) คือ ${entry.mula.th} | สีที่ควรเลี่ยง (กาลกิณี) คือ ${entry.kalakini.th}`;
+}
+
 export const CELTIC_POSITIONS = [
   'สถานการณ์เจ้าชะตาปัจจุบัน',
   'อุปสรรคหรือโจทย์ที่กำลังเผชิญหน้า',
@@ -461,7 +516,9 @@ function getCardMeaningForTopic(card, topic, lang = 'th', subDomain = '') {
   const data = getLocalizedCardData(card, lang);
   if (subDomain === 'study') return data.work || data.core || '';
   if (subDomain === 'property') return data.money || data.work || data.core || '';
-  if (subDomain === 'health' || subDomain === 'family') return data.advice || data.core || '';
+  if (['health', 'family', 'lucky', 'social', 'travel', 'legal'].includes(subDomain)) {
+    return data.advice || data.core || '';
+  }
   if (topic === 'work' && data.work) return data.work;
   if (topic === 'money' && data.money) return data.money;
   if (topic === 'love' && data.love) return data.love;
@@ -1144,6 +1201,7 @@ export function extractGenuineBinaryChoices(q, lang = 'th') {
   if ((text.match(/หรือ/g) || []).length > 1) return null;
   if (/,/.test(text.split('หรือ')[0] || '')) return null;
   if (/(?:โฟกัส|เน้น|เริ่มจาก|ลำดับ).{2,30}ก่อน/.test(text)) return null;
+  if (/(?:จะจบ|จะเป็น|เป็น)(?:ยังไง|อย่างไร)|ดีขึ้นไหม|ผ่านไหม|หายไหม/.test(text)) return null;
   let m = text.match(/(.+?)\s*หรือ\s*(?!เปล่า|ป่าว|ปล่าว|ไม่|ยัง)(.+?)(\?|$)/);
   if (!m) {
     m = text.match(/ระหว่าง\s*(.+?)\s*กับ\s*(.+?)(?:ควร|เลือก|อันไหน|ดี|$)/);
@@ -1154,54 +1212,68 @@ export function extractGenuineBinaryChoices(q, lang = 'th') {
   if (isBadBinaryPredicate(optA) || isBadBinaryPredicate(optB)) return null;
   const tailClauseA = optA.split(/ควร|โฟกัส|เน้น|เลือก|วางแผน/).pop()?.trim() || '';
   if (/^\S{2,10}\s+\S{2,10}$/.test(tailClauseA)) return null;
-  // Require decision framing markers around the Thai options
-  const looksActionChoice = /ควร|เลือก|ระหว่าง|ย้าย|ลาออก|รอ|อยู่|ไป|ทำ|เปลี่ยน|คุย|คบ|ถอย|ซื้อ|ถือ|ขาย|should|launch|wait/i.test(text);
+  // Require explicit choice-comparison framing around the Thai options
+  const looksActionChoice = /ควร.*หรือ|ระหว่าง.*กับ|เลือก|อันไหน|ทางไหน|ดีกว่า|ดีไหม\s*หรือ|หรือ(?:ที่เดิม|อยู่|ย้าย|ไป|ทำ|รอ|ถอย|ซื้อ|ขาย|คบ|เลิก|เปลี่ยน|ต่อ|ก่อน|ดี)|should|launch|wait/i.test(text);
   if (!looksActionChoice) return null;
   return [optA, optB];
 }
+
+const LOVE_STRONG_RE = /ความรัก|แฟนเก่า|แฟน|คนคุย|คนเก่า|จีบ|นอกใจ|ง้อ|เลิกกัน|ขอคืนดี|คืนดี|คบกัน|คบต่อ|แต่งงาน|เนื้อคู่|คู่รัก|โสด|อกหัก|แอบชอบ|แอบปลื้ม|มูฟออน|ตัดใจ|อันฟอล|บล็อก|ทักกลับ|ทักมาหา|รักสามเส้า|มือที่สาม|มีคนอื่น|สามี|ภรรยา|ความสัมพันธ์(?!(?:ใน|กับ)?(?:ครอบครัว|ที่บ้าน|พ่อแม่|พี่น้อง|ญาติ|เพื่อน|เพื่อนร่วมงาน|ทีม|หัวหน้า|เจ้านาย|ลูกค้า))|love|romance|relationship|partner|crush|dating|marriage|his heart|her heart|ex\b|感情|爱情|恋爱|对象|另一半|暗恋|前任|分手|复合|喜欢我|在乎|婚姻/i;
+const WORK_DOMAIN_RE = /งาน|โปรเจกต์จบ|โปรเจกต์|เจ้านาย|หัวหน้า|ลูกน้อง|ทีม|ลูกค้า|ธุรกิจ|บริษัท|ออฟฟิศ|เรียน|สอบ|ข้อสอบ|ติว|ยื่นพอร์ต|ใบประกอบ|ธีสิส|TCAS|IELTS|TOEIC|ก\.พ\.|สมัครงาน|สัมภาษณ์|ลาออก|ย้ายงาน|เปลี่ยนงาน|ตกงาน|ว่างงาน|หางาน|เลื่อนขั้น|เลื่อนตำแหน่ง|โปรโมต|ทำแอป|ออกแบบ|เขียนโค้ด|รับเหมา|อาชีพ|พาร์ทเนอร์|พรีเซนต์|work|job|career|project|boss|manager|team|client|business|company|office|study|exam|interview|resign|quit|promotion|startup|coding|工作|事业|项目|老板|上司|团队|客户|生意|公司|办公室|学习|考试|面试|辞职|跳槽|转行|升职|创业/i;
+const MONEY_DOMAIN_RE = /การเงิน|เงินก้อน|เงินหมุน|เงินเก็บ|คืนเงิน|ยืมเงิน|เงิน|รายได้|รายรับ|รายจ่าย|ลงทุน|หนี้|ค้าขาย|ขายของ|ยอดขาย|ขายได้|ขายดี|ขายออก|กำไร|ต้นทุน|เงินทุน|ขาดทุน|ค่าใช้จ่าย|ร่ำรวย|จะรวย|ซื้อ|ผ่อน|เทรด|ทองคำ|ราคาทอง|เล่นหุ้น|หุ้น|เหรียญ|คริปโต|บิทคอยน์|ฟอเร็กซ์|โบนัส|เงินเดือน|ค่าคอม|ปันผล|ช็อต|ตึงมือ|สภาพคล่อง|ออม|กู้|สินเชื่อ|รีไฟแนนซ์|บัตรเครดิต|ค่างวด|โชคลาภ|ลาภลอย|ถูกหวย|หวย|ดีล|money|income|salary|revenue|expense|invest|debt|sales|profit|cost|capital|loss|wealth|rich|trade|gold|stock|crypto|bonus|cash|finance|budget|lottery|钱|财运|收入|工资|支出|花销|投资|负债|债务|销量|利润|成本|本金|亏损|发财|暴富|贷款|交易|黄金|股票|资金/i;
+const SELF_DOMAIN_RE = /ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ญาติ|เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|เพื่อน|สุขภาพ|ป่วย|โรค|หมอ|หมา|แมว|สัตว์เลี้ยง|หายดี|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|หลับยาก|เหนื่อย|ท้อ|เครียด|พักผ่อน|นอนไม่หลับ|หมดไฟ|สับสน|กดดัน|ตัวเอง|ชีวิต|ความฝัน|เป้าหมาย|health|family|friend|pet|dog|cat|tired|stressed|rest|insomnia|burnout|confused|pressure|myself|life\b|dream|goal|健康|家庭|朋友|宠物|累|疲惫|焦虑|压力|休息|失眠|迷茫|内耗|人生|梦想|目标/i;
+const LOVE_SOFT_RE = /จริงใจ|จริงจัง|มีใจ|คิดถึง|เขารู้สึก|เขาคิด|เธอรู|เค้าคิด|เค้ายัง|เขายัง|รัก|(?<![\u0E00-\u0E7F])เขา(?!ใจ|มา|หา|ถึง|ออก|ร่วม|เรียน|งาน|รอบ|ข้าง|คิว|ตา|ทาง|ท่า|พวก|โหมด|กับ|ไป|ไว้)|เธอ|feelings/i;
 
 export function detectTopicAndIntent(q, prevTopic) {
   const rawQ = String(q || '').trim();
   const isEllipticalFollowUp = rawQ.length > 0 && rawQ.length < 28 && /^(แล้ว|ส่วน|ต่อ|ขยาย|เรื่องนั้น|เรื่องเขา|แล้วถ้า|and what|what about|then|那|还有)/i.test(rawQ);
   let topic = isEllipticalFollowUp && prevTopic ? prevTopic : 'general';
 
-  if (/ความรัก|แฟนเก่า|แฟน|คนคุย|คนเก่า|จีบ|นอกใจ|ง้อ|เลิกกัน|ขอคืนดี|คืนดี|คบกัน|คบต่อ|แต่งงาน|มีใจ|คิดถึง|รักเรา|จริงใจ|จริงจัง|เนื้อคู่|คู่รัก|โสด|อกหัก|แอบชอบ|แอบปลื้ม|มูฟออน|ตัดใจ|อันฟอล|บล็อก|ทักกลับ|ทักมาหา|รักสามเส้า|มือที่สาม|เขารู้สึก|เขาคิด|เธอรู|เค้าคิด|เค้ายัง|เขายัง|มีคนอื่น|ความสัมพันธ์(?!(?:ใน|กับ)?(?:ครอบครัว|ที่บ้าน|พ่อแม่|พี่น้อง|ญาติ|เพื่อนร่วมงาน|ทีม|หัวหน้า|เจ้านาย|ลูกค้า))|love|romance|relationship|partner|crush|dating|marriage|feelings|his heart|her heart|ex\b|感情|爱情|恋爱|对象|另一半|暗恋|前任|分手|复合|喜欢我|在乎|婚姻/i.test(rawQ)) {
+  if (LOVE_STRONG_RE.test(rawQ)) {
     topic = 'love';
-  } else if (/งาน|โปรเจกต์จบ|โปรเจกต์|เจ้านาย|หัวหน้า|ลูกน้อง|ทีม|ลูกค้า|ธุรกิจ|บริษัท|ออฟฟิศ|เรียน|สอบ|ข้อสอบ|ติว|ยื่นพอร์ต|ใบประกอบ|ธีสิส|TCAS|IELTS|TOEIC|ก\.พ\.|สมัครงาน|สัมภาษณ์|ลาออก|ย้ายงาน|เปลี่ยนงาน|ตกงาน|ว่างงาน|หางาน|เลื่อนขั้น|เลื่อนตำแหน่ง|โปรโมต|ทำแอป|ออกแบบ|เขียนโค้ด|รับเหมา|อาชีพ|พาร์ทเนอร์|พรีเซนต์|work|job|career|project|boss|manager|team|client|business|company|office|study|exam|interview|resign|quit|promotion|startup|coding|工作|事业|项目|老板|上司|团队|客户|生意|公司|办公室|学习|考试|面试|辞职|跳槽|转行|升职|创业/i.test(rawQ)) {
+  } else if (WORK_DOMAIN_RE.test(rawQ)) {
     topic = 'work';
-  } else if (/การเงิน|เงินก้อน|เงินหมุน|เงินเก็บ|เงิน|รายได้|รายรับ|รายจ่าย|ลงทุน|หนี้|ค้าขาย|ขายของ|ยอดขาย|ขายได้|ขายดี|ขายออก|กำไร|ต้นทุน|เงินทุน|ขาดทุน|ค่าใช้จ่าย|ร่ำรวย|จะรวย|ซื้อ|ผ่อน|เทรด|ทองคำ|ราคาทอง|เล่นหุ้น|หุ้น|เหรียญ|คริปโต|บิทคอยน์|ฟอเร็กซ์|โบนัส|เงินเดือน|ค่าคอม|ปันผล|ช็อต|ตึงมือ|สภาพคล่อง|ออม|กู้|สินเชื่อ|รีไฟแนนซ์|บัตรเครดิต|ค่างวด|โชคลาภ|ลาภลอย|ถูกหวย|ดีล|money|income|salary|revenue|expense|invest|debt|sales|profit|cost|capital|loss|wealth|rich|trade|gold|stock|crypto|bonus|cash|finance|budget|钱|财运|收入|工资|支出|花销|投资|负债|债务|销量|利润|成本|本金|亏损|发财|暴富|贷款|交易|黄金|股票|资金/i.test(rawQ)) {
+  } else if (MONEY_DOMAIN_RE.test(rawQ)) {
     topic = 'money';
-  } else if (/รัก|(?<![\u0E00-\u0E7F])เขา(?!ใจ|มา|หา|ถึง|ออก|ร่วม|เรียน|งาน|รอบ|ข้าง|คิว|ตา|ทาง|ท่า|พวก|โหมด|กับ|ไป|ไว้)|เธอ/.test(rawQ)) {
-    topic = 'love';
-  } else if (/ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ญาติ|สุขภาพ|ป่วย|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|หลับยาก|เหนื่อย|ท้อ|เครียด|พักผ่อน|นอนไม่หลับ|หมดไฟ|สับสน|กดดัน|ตัวเอง|ชีวิต|ความฝัน|เป้าหมาย|health|family|tired|stressed|rest|insomnia|burnout|confused|pressure|myself|life\b|dream|goal|健康|家庭|累|疲惫|焦虑|压力|休息|失眠|迷茫|内耗|人生|梦想|目标/i.test(rawQ)) {
+  } else if (SELF_DOMAIN_RE.test(rawQ)) {
     topic = 'self';
+  } else if (LOVE_SOFT_RE.test(rawQ)) {
+    topic = 'love';
   }
 
   let subDomain = topic;
   if (/ซื้อบ้าน|เช่าบ้าน|คอนโด|ที่ดิน|ย้ายบ้าน|ย้ายหอ|ซื้อรถ|ออกรถ|ต่อเติม|ขายบ้าน|ขายที่|อสังหา|house|condo|apartment|land|move out|relocate|buy a car|property|real estate|买房|租房|公寓|土地|搬家|买车|房产/i.test(rawQ)) {
     subDomain = 'property';
+  } else if (/สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|เลขมงคล|เลขนำโชค|ทิศมงคล|เสริมดวง|ถูกโฉลก|lucky color|auspicious color|幸运色/i.test(rawQ)) {
+    subDomain = 'lucky';
+  } else if (/คดีความ|ฟ้องร้อง|ขึ้นศาล|ทนาย|กฎหมาย|ข้อพิพาท|เอกสารราชการ|สัญญาจ้าง|สัญญาเช่า|lawsuit|legal|court|官司|法律/i.test(rawQ)) {
+    subDomain = 'legal';
+  } else if (/ต่างประเทศ|เที่ยวต่างประเทศ|ไปเที่ยว|เดินทางไกล|ทริป|วีซ่า|ย้ายประเทศ|เรียนต่อนอก|travel|trip|abroad|visa|出国|旅游|签证/i.test(rawQ)) {
+    subDomain = 'travel';
   } else if (!/สัมภาษณ์งาน|สมัครงาน/.test(rawQ) && /เรียน|สอบ|ข้อสอบ|ติว|อ่านหนังสือ|เกรด|มหาลัย|คณะ|จบการศึกษา|วิทยานิพนธ์|ธีสิส|โปรเจกต์จบ|ใบประกอบ|ก\.พ\.|TCAS|IELTS|TOEIC|(?<!ลง|เงิน|ต้น|ระดม|เพิ่ม|ตั้ง)ทุน|สมัครเรียน|วิชา|study|exam|grade|university|major|thesis|scholarship|学习|考试|大学|专业|成绩|留学/i.test(rawQ)) {
     subDomain = 'study';
-  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|หายดีไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|health|sick|illness|doctor|hospital|surgery|recover|insomnia|anxiety|mental health|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
+  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|หมา.*ป่วย|แมว.*ป่วย|สัตว์เลี้ยง|หายดีไหม|จะหายไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|health|sick|illness|doctor|hospital|surgery|recover|insomnia|anxiety|mental health|pet|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
     subDomain = 'health';
   } else if (/ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|ญาติ|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ผู้ใหญ่ในบ้าน|คนในบ้าน|ลูกชาย|ลูกสาว|คุณแม่|คุณพ่อ|family|parents|mom|dad|mother|father|sibling|relative|家庭|父母|爸妈|兄弟姐妹|亲戚/i.test(rawQ)) {
     subDomain = 'family';
+  } else if (topic !== 'love' && topic !== 'work' && /เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|มิตรแท้|best friend|close friend|friend(?:ship)?|朋友|闺蜜/i.test(rawQ)) {
+    subDomain = 'social';
   }
 
   let intent = 'explain';
   const isAgeTiming = /อายุเท่าไร|อายุเท่าไหร่|ตอนอายุ|กี่ขวบ|ปีไหน|พ\.ศ\.ไหน|ค\.ศ\.ไหน|กี่ปีข้างหน้า|what age|at what age|how old|which year|几岁|多大年龄|哪一年/i.test(rawQ);
-  if (/คิดยังไง|รู้สึกยังไง|จริงใจ|จริงจัง|มองเรา|เขารู้สึก|กลับมาไหม|มีคนอื่นไหม|รักเรา|ชอบเรา|คิดถึง|มีใจ|นอกใจ|ซื่อสัตย์|ยังรัก.*?(?:ไหม|มั้ย|เปล่า|ป่าว)|ต้องการอะไร|หวังอะไร|คาดหวังอะไร|อยากได้อะไร|มองหาอะไร|(?:รัก|แคร์|คิด|หวัง|ต้องการ).{0,16}(?:จริง(?:ไหม|ป่าว|เปล่า|มั้ย)|อะไร)|ในใจเขา|ในสายตาเขา|how does he feel|how does she feel|feel about me|still love|come back|someone else|sincere|what does (?:he|she|they) want|怎么看我|他怎么想|她怎么想|喜欢我吗|还爱我吗|真心吗|想要什么|会不会回来|有别人吗/i.test(rawQ)) intent = 'other_person';
+  const isDebtRepayOutcome = /คืน(?:เงิน|ของ)?|ยืมเงิน|หนี้สิน/.test(rawQ) && /(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)/.test(rawQ);
+  if (!isDebtRepayOutcome && /คิดยังไง|รู้สึกยังไง|จริงใจ|จริงจัง|มองเรา|เขารู้สึก|กลับมาไหม|มีคนอื่นไหม|รักเรา|ชอบเรา|คิดถึง|มีใจ|นอกใจ|ซื่อสัตย์|ยังรัก.*?(?:ไหม|มั้ย|เปล่า|ป่าว)|ต้องการอะไร|หวังอะไร|คาดหวังอะไร|อยากได้อะไร|มองหาอะไร|(?:รัก|แคร์|คิด|หวัง|ต้องการ).{0,16}(?:จริง(?:ไหม|ป่าว|เปล่า|มั้ย)|อะไร)|ในใจเขา|ในสายตาเขา|how does he feel|how does she feel|feel about me|still love|come back|someone else|sincere|what does (?:he|she|they) want|怎么看我|他怎么想|她怎么想|喜欢我吗|还爱我吗|真心吗|想要什么|会不会回来|有别人吗/i.test(rawQ)) intent = 'other_person';
   else if (extractGenuineBinaryChoices(rawQ, /[\u4E00-\u9FFF]/.test(rawQ) ? 'zh' : /[a-zA-Z]{4}/.test(rawQ) ? 'en' : 'th')) intent = 'decision';
   else if (isAgeTiming || /เมื่อไหร่|นานไหม|อีกนาน|นานแค่ไหน|นานมั้ย|กี่เดือน|กี่วัน|กี่สัปดาห์|กี่ปี|ช่วงไหน|เร็วๆ|ตอนไหน|เดือนไหน|วันไหน|จะมาตอนไหน|จังหวะไหน|when\b|how long|how soon|which month|which week|什么时候|多久|几个月|几天|几周|哪个月/i.test(rawQ)) intent = 'timing';
-  else if (/ดีไหม|ดีมั้ย|ดีป่าว|ดีหรือเปล่า|ควรไหม|เอาไง|เลือก|ระหว่าง|ลาออก|คุ้มไหม|คุ้มมั้ย|น่าทำไหม|น่าลองไหม|(?:ควร|จะ).*?ไปต่อ.*?(?:ดี|หรือ)|should i|worth it|choose|stay or go|quit|还是选|应该|好不好|值不值得|怎么选|要继续吗/i.test(rawQ)) intent = 'decision';
+  else if (/(?<!หาย|จะ|ขึ้น|ทำใจ|คุยกัน)ดี(?:ไหม|มั้ย|ป่าว)|ดีหรือเปล่า|ควรไหม|เอาไง|(?<!สีอะไร|อาชีพ)เลือก|ระหว่าง.*กับ|ลาออก|คุ้มไหม|คุ้มมั้ย|น่าทำไหม|น่าลองไหม|(?:ควร|จะ).*?ไปต่อ.*?(?:ดี|หรือ)|should i|worth it|choose|stay or go|quit|还是选|应该|好不好|值不值得|怎么选|要继续吗/i.test(rawQ)) intent = 'decision';
   else if (/ทำยังไง|ทำไง|แก้ยังไง|เริ่มยังไง|ควรทำ|แนะนำ|ทางออก|รับมือ|ต้องระวังอะไร|แก้ตรงไหน|ยังไงดี|วางตัว(?:ยังไง|อย่างไร)|เตรียมตัว|ปรับตรงไหน|ปรับอะไร|คุย.*?ยังไง|บอก.*?ยังไง|โฟกัส.*ก่อน|ใส่ใจ.*เป็นพิเศษ|how should i|what should i do|advice|fix|handle|start|怎么办|怎么做|怎么解决|建议|需要注意|如何应对/i.test(rawQ)) intent = 'action';
   else if (/ทำไม|เพราะอะไร|ติดอะไร|ติดตรงไหน|ติดขัดอะไร|เกิดจาก|สาเหตุ|อะไร(?:ฉุด|ขวาง|ทำให้)|ปมอยู่ที่|why\b|what is blocking|reason|cause|为什么|原因|卡在哪里|怎么会这样/i.test(rawQ)) intent = 'why';
-  else if (!/^(?:ช่วย)?ดูดวง(?:ให้หน่อย)?(?:ได้ไหม)?[?!.\s]*$/i.test(rawQ) && /สำเร็จไหม|รอดไหม|รอดมั้ย|ได้ไหม|ได้มั้ย|สมหวังไหม|รุ่งหรือเสี่ยง|เสี่ยงไหม|มีโอกาส.*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|ได้หรือ(?:เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|เป็นไปได้ไหม|จะ.*?(?:ได้ไหม|ได้มั้ย|ได้ป่าว|ได้หรือเปล่า|ได้หรือป่าว|ได้หรือปล่าว)|(?:จะได้|จะผ่าน|จะติด|จะรุ่ง|จะปัง|จะรอด|จะทัน|จะคุ้ม|จะสำเร็จ|จะสมหวัง|จะขายได้|จะขายออก|จะกู้ผ่าน|จะทัก|จะติดต่อ|จะตอบ|จะง้อ|จะคืนดี|มีเกณฑ์).*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|เก็บเงิน.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|ปังไหม|เวิร์คไหม|ผ่านไหม|ติดไหม|ทันไหม|ดีขึ้นไหม|จะดีไหม|will it work|will i succeed|chances|possible|achieve|pass|improve|能成吗|顺利吗|有机会吗|做得到吗|实现吗|会变好吗|过得去吗/i.test(rawQ)) intent = 'outcome';
+  else if (!/^(?:ช่วย)?ดูดวง(?:ให้หน่อย)?(?:ได้ไหม)?[?!.\s]*$/i.test(rawQ) && (isDebtRepayOutcome || /สำเร็จไหม|รอดไหม|รอดมั้ย|ได้ไหม|ได้มั้ย|สมหวังไหม|รุ่งหรือเสี่ยง|เสี่ยงไหม|ราบรื่นไหม|ราบรื่นมั้ย|หายดีไหม|จะหายไหม|ถูกหวย.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|มีโอกาส.*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|ได้หรือ(?:เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|เป็นไปได้ไหม|จะ.*?(?:ได้ไหม|ได้มั้ย|ได้ป่าว|ได้หรือเปล่า|ได้หรือป่าว|ได้หรือปล่าว)|(?:จะได้|จะผ่าน|จะติด|จะรุ่ง|จะปัง|จะรอด|จะทัน|จะคุ้ม|จะสำเร็จ|จะสมหวัง|จะขายได้|จะขายออก|จะกู้ผ่าน|จะทัก|จะติดต่อ|จะตอบ|จะง้อ|จะคืนดี|จะได้ไป|จะเจอ|มีเกณฑ์).*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|เก็บเงิน.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|ปังไหม|เวิร์คไหม|ผ่านไหม|ติดไหม|ทันไหม|ดีขึ้นไหม|จะดีไหม|will it work|will i succeed|chances|possible|achieve|pass|improve|能成吗|顺利吗|有机会吗|做得到吗|实现吗|会变好吗|过得去吗/i.test(rawQ))) intent = 'outcome';
 
-  const isSpecificGeneral = /(จุดบอด|บทเรียน|สรุปสำรับ|โอกาส.*เดือน|ความฝัน|ทิศทางชีวิต|blind spot|biggest lesson)/i.test(rawQ);
-  const isBroadOpen = rawQ.length > 0 && rawQ.length <= 36 && !isEllipticalFollowUp && !isSpecificGeneral
-    && ((subDomain === 'general' && intent === 'explain')
-      || /^(?:ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?|ช่วงนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ชีวิต.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ทายให้หน่อย|today|how.?s my life|general reading|看运势|最近怎么样|看看总体)[?!.\s]*$/i.test(rawQ));
+  const isGenericOpenPattern = /^(?:(?:ช่วย)?(?:ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?)\s*(?:ช่วงนี้|ชีวิต|วันนี้)?.*?(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?|ช่วงนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ชีวิต.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|วันนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง)?|ทายให้หน่อย|ภาพรวมตอนนี้|today|how.?s my life|general reading|看运势|最近怎么样|看看总体)[?!.\s]*$/i.test(rawQ);
+  const isBroadOpen = rawQ.length > 0 && !isEllipticalFollowUp
+    && (isGenericOpenPattern || (subDomain === 'general' && intent === 'explain' && rawQ.length <= 12 && !/(?:อะไร|ไหน|ใคร|เท่าไร|เท่าไหร่|what|which|who|怎么|什么)/i.test(rawQ)));
 
   return { topic, subDomain, intent, isBroadOpen, isElliptical: isEllipticalFollowUp, isAgeTiming };
 }
@@ -1888,11 +1960,16 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     } else if (intent === 'other_person') {
       const midWarn = refCards.find((c) => scoreCardPolarity(c) === 'caution');
       const isFamilyTopic = subDomain === 'family' || /family|parent|mom|dad|家庭|父母|爸妈/i.test(q);
-      const isProTopic = !isFamilyTopic && (topic === 'work' || topic === 'money' || /boss|manager|client|coworker|team|partner|老板|上司|客户|同事/i.test(q));
+      const isSocialTopic = !isFamilyTopic && subDomain === 'social';
+      const isProTopic = !isFamilyTopic && !isSocialTopic && (topic === 'work' || topic === 'money' || /boss|manager|client|coworker|team|partner|老板|上司|客户|同事/i.test(q));
       if (isFamilyTopic) {
         verdict = (outcomeTone === 'caution' || spreadTone === 'caution')
           ? (isEn ? `From your family’s side, ${nick}, worry about your stability makes them cautious rather than cold.` : `家人这边其实多半是担心你走偏或扛太重，${nick}，并不是刻意否定你。`)
           : (isEn ? `Your close circle wants to see your plan stay steady, ${nick}, and warms up quickly once reassured.` : `家里人整体希望你稳妥顺遂，${nick}，把你的把握讲清楚就能得到支持。`);
+      } else if (isSocialTopic) {
+        verdict = (outcomeTone === 'caution' || spreadTone === 'caution')
+          ? (isEn ? `Honestly, ${nick}, this friend holds quiet reservations or competition underneath — keep clear personal boundaries.` : `坦白说，${nick}，这位朋友私下态度还有保留或顾忌，先守好自己的边界。`)
+          : (isEn ? `Your friend appears genuine, ${nick}, with steady goodwill shown through real actions rather than empty talk.` : `这位朋友对你的心意整体算真诚，${nick}，看实际行动比听客套话更准。`);
       } else if (isProTopic) {
         if (outcomeTone === 'caution' || spreadTone === 'caution') {
           verdict = isEn ? `To be candid, ${nick}, they still hold real reservations and aren’t ready to sign off blindly.` : `坦白跟你说，${nick}，对方眼下心里还有顾虑与保留，暂时还没打算彻底点头。`;
@@ -1962,6 +2039,26 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
               caution: `For property or moving plans now, ${nick}, inspect contracts, hidden costs, and location limits before signing.`,
               balanced: `On home or vehicle plans now, ${nick}, compare practical options calmly before locking in.`
             },
+            lucky: {
+              favorable: `${getThaksaColorGuidance(state.user?.dayName, 'en') || `Auspicious energy aligns smoothly for you right now, ${nick}.`}`,
+              caution: `${getThaksaColorGuidance(state.user?.dayName, 'en') || `Avoid clashing hues and stay deliberate before locking in luck choices, ${nick}.`}`,
+              balanced: `${getThaksaColorGuidance(state.user?.dayName, 'en') || `Steady grounded choices carry the cleanest luck right now, ${nick}.`}`
+            },
+            travel: {
+              favorable: `For your travel or overseas plans, ${nick}, timing opens smoothly once schedules and documents are locked in early.`,
+              caution: `On travel plans now, ${nick}, double-check bookings, budget buffer, and itinerary timings before locking everything down.`,
+              balanced: `Your trip looks workable, ${nick} — clear logistics and early prep decide how smoothly it flows.`
+            },
+            legal: {
+              favorable: `On this legal or formal document matter, ${nick}, clarity leans toward settling in your favor once records stay organized.`,
+              caution: `On this document or legal dispute, ${nick}, verify every clause in writing before signing or confronting anyone.`,
+              balanced: `For this legal or paperwork issue, ${nick}, steady documentation and calm verification carry the strongest leverage.`
+            },
+            social: {
+              favorable: `Around your close friends right now, ${nick}, sincere support shows up clearly through people who respect your boundaries.`,
+              caution: `Watch friendship boundaries right now, ${nick} — quiet envy or guarded talk calls for keeping personal plans private.`,
+              balanced: `In your social circle now, ${nick}, let actions over time prove who truly backs you.`
+            },
             work: {
               favorable: `Looking at your work path right now, ${nick}, things are opening up cleanly in your favor.`,
               caution: `On work right now, ${nick}, pause to verify all facts and details before making any big jump.`,
@@ -2008,6 +2105,26 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
               favorable: `看你买房、租房或搬迁置业一事，${nick}，近期有望遇到条件合心意的选项。`,
               caution: `置业、签租或买车前务必看清合同和隐性开销，${nick}，别因急着定下来忽略硬伤。`,
               balanced: `居住或大宗资产安排宜货比三家，${nick}，把预算和通勤条件摆平再签字。`
+            },
+            lucky: {
+              favorable: `${getThaksaColorGuidance(state.user?.dayName, 'zh') || `当前吉运与你本命气场相合，${nick}。`}`,
+              caution: `${getThaksaColorGuidance(state.user?.dayName, 'zh') || `近期选色或改运宜避开冲突元素，${nick}。`}`,
+              balanced: `${getThaksaColorGuidance(state.user?.dayName, 'zh') || `稳健搭配吉色能帮你更好地借势开运，${nick}。`}`
+            },
+            travel: {
+              favorable: `看你出国或远行安排，${nick}，只要提前确认行程与证件，整体顺畅可期。`,
+              caution: `近期出行或涉外安排要多核对签证、预算与时间表，${nick}，别临时仓促改线。`,
+              balanced: `远行计划有推进空间，${nick}，把备用方案和花销算稳就能放心出发。`
+            },
+            legal: {
+              favorable: `法律、合同或手续纠纷方面，${nick}，只要证据与条款齐备，整体正在朝妥善收尾推进。`,
+              caution: `涉及官司、签约或公文往来时，${nick}，务必把所有条款与凭证写实留底，切忌口头轻信。`,
+              balanced: `眼下纠纷或文件事宜拼的是冷静与证据链，${nick}，按程序一步步核实最稳妥。`
+            },
+            social: {
+              favorable: `看你身边朋友与人际圈，${nick}，真正靠谱的人愿意在关键时刻出面挺你。`,
+              caution: `社交与友情方面近期留意边界感，${nick}，未定下来的计划先别全盘透底。`,
+              balanced: `看清身边朋友谁真心、谁客套，重点看事发时的实际行动而非嘴上表态，${nick}。`
             },
             work: {
               favorable: `看你接下来的事业走势，${nick}，整体正在往明朗顺畅的方向打开。`,
@@ -2093,11 +2210,16 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   } else if (intent === 'other_person') {
     const midWarn = refCards.find((c) => scoreCardPolarity(c) === 'caution');
     const isFamilyTopic = subDomain === 'family' || /ครอบครัว|ที่บ้าน|ทางบ้าน|พ่อแม่|แม่|พ่อ|ญาติ|พี่น้อง/.test(q);
-    const isProTopic = !isFamilyTopic && (topic === 'work' || topic === 'money' || /เจ้านาย|หัวหน้า|ลูกค้า|เพื่อนร่วมงาน|ทีม|หุ้นส่วน|บริษัท|ผู้ใหญ่/.test(q));
+    const isSocialTopic = !isFamilyTopic && subDomain === 'social';
+    const isProTopic = !isFamilyTopic && !isSocialTopic && (topic === 'work' || topic === 'money' || /เจ้านาย|หัวหน้า|ลูกค้า|เพื่อนร่วมงาน|ทีม|หุ้นส่วน|บริษัท|ผู้ใหญ่/.test(q));
     if (isFamilyTopic) {
       verdict = (outcomeTone === 'caution' || spreadTone === 'caution')
         ? `มุมของคนในบ้านตอนนี้คือเป็นห่วงและกังวลแทน${nick}มากกว่าจะไม่พอใจนะ แค่สื่อสารให้ชัดขึ้น`
         : `ฝั่งครอบครัวเปิดรับและพร้อมสนับสนุนอยู่แล้วนะ${nick} แค่เล่าความตั้งใจให้เห็นภาพตรงกัน`;
+    } else if (isSocialTopic) {
+      verdict = (outcomeTone === 'caution' || spreadTone === 'caution')
+        ? `พูดกันตามตรงนะ${nick} เพื่อนคนนี้ยังมีมุมกั๊กหรือแอบเปรียบเทียบอยู่บ้าง อย่าเพิ่งเปิดหมดหน้าตัก`
+        : `ฝั่งเพื่อนคนนี้มีความจริงใจให้${nick}อยู่นะ ดูได้จากการกระทำที่ช่วยซัพพอร์ตจริงมากกว่าคำพูด`;
     } else if (isProTopic) {
       if (outcomeTone === 'caution' || spreadTone === 'caution') {
         verdict = `พูดกันตามตรงนะ${nick} ฝั่งนั้นยังมีจุดที่ติดใจหรือกังวลค้างอยู่ เลยยังไม่วางใจเต็มร้อย`;
@@ -2130,6 +2252,18 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
         : (spreadTone === 'caution' || outcomeTone === 'caution')
           ? `เรื่องในครอบครัวตอนนี้ยังติดความกังวลกันอยู่บ้างนะ${nick} ค่อยๆ คุยให้เห็นเจตนาตรงกันก่อน`
           : `เรื่องในบ้านยังพอตกลงกันได้นะ${nick} อยู่ที่จังหวะรับฟังกันด้วยความใจเย็น`;
+    } else if (subDomain === 'health') {
+      verdict = (spreadTone === 'favorable' && outcomeTone !== 'caution')
+        ? `แนวโน้มการฟื้นตัวดีขึ้นนะ${nick} มีเกณฑ์ค่อยๆ ทุเลาและกลับมาแข็งแรงขึ้นหากดูแลต่อเนื่องควบคู่การรักษา`
+        : (spreadTone === 'caution' || outcomeTone === 'caution')
+          ? `อาการยังต้องเฝ้าดูใกล้ชิดนะ${nick} รีบปรึกษาหมอหรือสัตวแพทย์เช็กให้ชัวร์ก่อน อย่าปล่อยทิ้งไว้`
+          : `อาการจะค่อยๆ ทรงตัวและดีขึ้นทีละนิดนะ${nick} สำคัญสุดคือการพักฟื้นและดูแลตามอาการสม่ำเสมอ`;
+    } else if (subDomain === 'travel') {
+      verdict = (spreadTone === 'favorable' && outcomeTone !== 'caution')
+        ? `ทริปหรือเกณฑ์เดินทางรอบนี้มีโอกาสได้ไปสูงเลยนะ${nick} จังหวะเปิดทางให้เคลื่อนตัวได้คล่อง`
+        : (spreadTone === 'caution' || outcomeTone === 'caution')
+          ? `เกณฑ์เดินทางตอนนี้ยังมีจุดติดขัดเรื่องงบ เวลา หรือเอกสารอยู่นะ${nick} ต้องเคลียร์จุดนี้ก่อนค่อยจอง`
+          : `โอกาสเดินทางยังก้ำกึ่ง 50/50 นะ${nick} ขึ้นกับการจัดตารางและงบสำรองให้ลงตัวจริง`;
     } else {
       verdict = (spreadTone === 'favorable' && outcomeTone !== 'caution')
         ? `มีโอกาสสำเร็จสูงเลยนะ${nick} จังหวะเปิดรับความตั้งใจของ${nick}อยู่แล้ว`
@@ -2183,6 +2317,26 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
         favorable: `เรื่องบ้าน ที่อยู่อาศัย หรือรถช่วงนี้มีเกณฑ์เจอตัวเลือกที่ลงตัวเลยนะ${nick}`,
         caution: `เรื่องซื้อเช่าบ้าน รถ หรือการย้ายที่อยู่รอบนี้ต้องเช็กสัญญาและค่าใช้จ่ายแฝงให้ละเอียดก่อนเซ็นนะ${nick}`,
         balanced: `เรื่องบ้านหรือรถตอนนี้ค่อยๆ เทียบทำเลและงบให้ลงตัวก่อนตัดสินใจจริงนะ${nick}`
+      },
+      lucky: {
+        favorable: `สำหรับ${nick} — ${getThaksaColorGuidance(state.user?.dayName, 'th') || 'จังหวะสีมงคลและแรงเสริมช่วงนี้เข้าข้างอยู่นะ'}`,
+        caution: `สำหรับ${nick} — ${getThaksaColorGuidance(state.user?.dayName, 'th') || 'ช่วงนี้เน้นโทนเรียบนิ่งและเลี่ยงสีขัดดวงนะ'}`,
+        balanced: `สำหรับ${nick} — ${getThaksaColorGuidance(state.user?.dayName, 'th') || 'เลือกโทนสีที่เสริมพลังนิ่งและสติเป็นหลักได้เลย'}`
+      },
+      travel: {
+        favorable: `เรื่องเดินทางหรือต่างประเทศรอบนี้เปิดทางดีนะ${nick} แค่เตรียมเอกสารและกำหนดการให้พร้อมล่วงหน้า`,
+        caution: `ทริปหรือการเดินทางช่วงนี้ต้องเช็กเอกสาร เวลา และงบสำรองให้ชัวร์ก่อนขยับนะ${nick}`,
+        balanced: `เรื่องเดินทางช่วงนี้ไปได้นะ${nick} แค่วางแผนสำรองเผื่อเหตุเปลี่ยนกะทันหันไว้ด้วย`
+      },
+      legal: {
+        favorable: `เรื่องคดีความ เอกสาร หรือข้อตกลงมีแนวโน้มคลี่คลายไปทางเป็นธรรมกับ${nick}นะ เมื่อหลักฐานครบชัด`,
+        caution: `เรื่องคดีความหรือเอกสารสัญญาช่วงนี้ห้ามไว้ใจคำพูดปากเปล่าเด็ดขาดนะ${nick} เก็บหลักฐานเป็นลายลักษณ์อักษรไว้ทุกจุด`,
+        balanced: `เรื่องเอกสารหรือข้อพิพาทช่วงนี้วัดกันที่ความนิ่งและหลักฐานจริงนะ${nick} ค่อยๆ ไล่ตรวจทีละข้อให้รัดกุม`
+      },
+      social: {
+        favorable: `เรื่องเพื่อนและคนรอบข้างช่วงนี้ยังมีมิตรที่หวังดีคอยซัพพอร์ต${nick}จริงอยู่นะ`,
+        caution: `เรื่องเพื่อนหรือคนรอบข้างช่วงนี้ให้รักษาระยะและอย่าเพิ่งเล่าแผนลับให้ทุกคนฟังนะ${nick}`,
+        balanced: `เรื่องมิตรภาพช่วงนี้ดูที่การกระทำเวลาคับขันจะชัดกว่าคำพูดนะ${nick}`
       },
       work: {
         favorable: `เรื่องงานต่อจากนี้ทิศทางเปิดให้เดินหน้าได้ชัดขึ้นเลยนะ${nick}`,
