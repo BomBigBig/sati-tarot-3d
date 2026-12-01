@@ -34,7 +34,7 @@ import {
 } from './engine/satiBrain.js';
 import {
   loadAccountState,
-  saveAccountState,
+  saveAccountState as persistAccountState,
   detectInAppBrowser,
   readSavedGraphicsQuality,
   persistGraphicsQuality,
@@ -82,6 +82,174 @@ function persistAllowReversed(enabled) {
 
 function serializeSpreadCardMeta(c) {
   return { uid: c.uid, name: c.name, th: c.th, ...(c.reversed ? { reversed: true } : {}) };
+}
+
+const DAILY_STREAK_STORAGE_KEY = 'sati_daily_streak_v1';
+const ALLOWED_GROWTH_EVENTS = new Set([
+  'page_view',
+  'instant_try_start',
+  'instant_try_done',
+  'start_click',
+  'ledger_submit',
+  'cards_drawn',
+  'reading_done',
+  'share_open',
+  'share_download',
+  'copy_invite',
+  'daily_streak_hit',
+  'upsell_full_ledger'
+]);
+
+function sanitizeAttrTag(val) {
+  return String(val || '').trim().replace(/[^a-zA-Z0-9_.:/-]/g, '').slice(0, 48);
+}
+
+function parseGrowthAttribution() {
+  try {
+    const search = typeof window !== 'undefined' && window.location?.search ? window.location.search : '';
+    const params = new URLSearchParams(search);
+    return {
+      ref: sanitizeAttrTag(params.get('ref')),
+      card: sanitizeAttrTag(params.get('card')),
+      utmSource: sanitizeAttrTag(params.get('utm_source')),
+      utmMedium: sanitizeAttrTag(params.get('utm_medium')),
+      utmCampaign: sanitizeAttrTag(params.get('utm_campaign'))
+    };
+  } catch {
+    return { ref: '', card: '', utmSource: '', utmMedium: '', utmCampaign: '' };
+  }
+}
+
+function getLocalDateKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function readDailyReadingStreak() {
+  try {
+    const raw = window.localStorage?.getItem(DAILY_STREAK_STORAGE_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    const count = Number(parsed?.count);
+    const lastDate = typeof parsed?.lastDate === 'string' ? parsed.lastDate : '';
+    if (!Number.isFinite(count) || count <= 0 || !lastDate) return 0;
+    const now = new Date();
+    const today = getLocalDateKey(now);
+    const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    if (lastDate === today || lastDate === yesterday) {
+      return Math.floor(count);
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function saveAccountState(targetState = state) {
+  if (targetState?.isGuestInstantTry) return;
+  return persistAccountState(targetState);
+}
+
+function trackGrowthEvent(event, extra = {}) {
+  const cleanEvent = String(event || '').trim();
+  if (!ALLOWED_GROWTH_EVENTS.has(cleanEvent)) return;
+  const attr = state.growthAttribution || {};
+  const payload = {
+    event: cleanEvent,
+    ref: attr.ref || '',
+    utmSource: attr.utmSource || '',
+    utmMedium: attr.utmMedium || '',
+    utmCampaign: attr.utmCampaign || '',
+    lang: state.lang || 'th',
+    mode: state.isGuestInstantTry ? 'instant1' : (state.sessionMode || 'natal10'),
+    ...extra
+  };
+  try {
+    if (typeof fetch !== 'function') return;
+    fetch('/api/sati/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true
+    }).catch(() => {});
+  } catch {
+    // non-blocking telemetry
+  }
+}
+
+function recordDailyReadingStreak() {
+  const now = new Date();
+  const today = getLocalDateKey(now);
+  const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  let prev = null;
+  try {
+    const raw = window.localStorage?.getItem(DAILY_STREAK_STORAGE_KEY);
+    if (raw) prev = JSON.parse(raw);
+  } catch {
+    prev = null;
+  }
+  const prevCount = Number.isFinite(Number(prev?.count)) && Number(prev.count) > 0 ? Math.floor(Number(prev.count)) : 0;
+  const lastDate = typeof prev?.lastDate === 'string' ? prev.lastDate : '';
+
+  let count = 1;
+  let hitStreak = false;
+  if (lastDate === today) {
+    count = prevCount || 1;
+  } else if (lastDate === yesterday) {
+    count = (prevCount || 0) + 1;
+    hitStreak = true;
+  } else {
+    count = 1;
+  }
+
+  state.dailyStreakCount = count;
+  try {
+    window.localStorage?.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify({ count, lastDate: today }));
+  } catch {
+    // ignore storage restriction
+  }
+  if (hitStreak) {
+    trackGrowthEvent('daily_streak_hit', { streakDays: count });
+  }
+  return count;
+}
+
+function buildLocalInviteUrl(cardUid = '', ref = 'share') {
+  const cleanRef = sanitizeAttrTag(ref) || 'share';
+  const cleanCard = sanitizeAttrTag(cardUid);
+  return `https://sati-tarot-3d.onrender.com/?ref=${encodeURIComponent(cleanRef)}${cleanCard ? `&card=${encodeURIComponent(cleanCard)}` : ''}`;
+}
+
+function resolveTopCardUidForShare(ctx = lastShareContext) {
+  return (
+    ctx?.breakdown?.primaryCards?.[0]?.card?.uid ||
+    ctx?.breakdown?.primaryCards?.[0]?.uid ||
+    ctx?.entry?.meta?.cards?.[0]?.uid ||
+    state.activeSpread?.[0]?.uid ||
+    ''
+  );
+}
+
+function syncInviteRefBanner(lang = state.lang) {
+  const banner = document.getElementById('invite-ref-banner');
+  if (!banner) return;
+  const { ref, card } = state.growthAttribution || {};
+  if (!ref && !card) {
+    banner.classList.add('hidden');
+    banner.textContent = '';
+    return;
+  }
+  let cardTitle = '';
+  if (card) {
+    const matched = buildFullDeck78().find((c) => c.uid === card);
+    if (matched) {
+      cardTitle = getLocalizedCardData(matched, lang).title || matched.th || matched.name || '';
+    }
+  }
+  banner.textContent = t(lang, 'inviteRefBannerFmt', cardTitle);
+  banner.classList.remove('hidden');
 }
 
 // =========================================================================
@@ -251,7 +419,10 @@ const state = {
   dockCollapsed: false,
   uiHidden: false,
   handGrab: null,
-  isHoveringCrystal: false
+  isHoveringCrystal: false,
+  isGuestInstantTry: false,
+  growthAttribution: parseGrowthAttribution(),
+  dailyStreakCount: readDailyReadingStreak()
 };
 
 let engine3D = null;
@@ -313,7 +484,9 @@ function updateStepCoachBar() {
   const el = document.getElementById('sati-step-guide');
   if (!el) return;
   if (state.isPicking) {
-    if (state.currentPickMode === 'quick3' || state.pickTargetCount === 3) {
+    if (state.currentPickMode === 'instant1') {
+      el.textContent = t(state.lang, 'instantTryPickPrompt');
+    } else if (state.currentPickMode === 'quick3' || state.pickTargetCount === 3) {
       el.textContent = t(state.lang, state.natalCompleted ? 'stepCoachFollowUp' : 'stepCoachPick3');
     } else {
       el.textContent = t(state.lang, state.natalCompleted ? 'stepCoachFollowUp' : 'stepCoachPick10');
@@ -388,6 +561,16 @@ function recordCalibrationFeedback(verdict, noteText = '', targetEntry = state.l
 function updateLiveDialogueActions() {
   const wrap = document.getElementById('dialogue-footer-actions');
   if (!wrap) return;
+  const unlockBtn = document.getElementById('btn-instant-unlock-natal');
+  const showUnlockNatal = Boolean(
+    state.isGuestInstantTry &&
+    !state.isPicking &&
+    !state.isThinking &&
+    state.chatHistory.some((h) => h.role === 'sati')
+  );
+  if (unlockBtn) {
+    unlockBtn.classList.toggle('hidden', !showUnlockNatal);
+  }
   const lastEntry = state.lastLiveShareEntry;
   if (!lastEntry || state.isThinking || state.isPicking) {
     wrap.classList.add('hidden');
@@ -678,6 +861,12 @@ function updateHUD() {
   );
 
   document.getElementById('btn-natal-drawer').classList.toggle('hidden', !state.natalCompleted);
+  const streakEl = document.getElementById('daily-streak-badge');
+  if (streakEl) {
+    const streakCount = Number(state.dailyStreakCount) || 0;
+    streakEl.classList.toggle('hidden', streakCount <= 0);
+    streakEl.textContent = streakCount > 0 ? t(lang, 'dailyStreakFmt', streakCount) : '';
+  }
   const show10Opt = state.sessionMode !== 'quick3' && (!state.natalCompleted || state.deckNumber >= 2);
   document.getElementById('btn-draw-10-opt').classList.toggle('hidden', !show10Opt);
   const drawRow = document.getElementById('draw-actions-row');
@@ -984,11 +1173,13 @@ function openCardModal(card, posLabel) {
 }
 
 function updatePickInstruction() {
-  const label = state.currentPickMode === 'quick3'
-    ? t(state.lang, 'pickQuick3Prompt')
-    : state.currentPickMode === 'followup'
-      ? t(state.lang, 'pickFollowUpPrompt', state.pickTargetCount)
-      : t(state.lang, 'pickInitialPrompt');
+  const label = state.currentPickMode === 'instant1'
+    ? t(state.lang, 'instantTryPickPrompt')
+    : state.currentPickMode === 'quick3'
+      ? t(state.lang, 'pickQuick3Prompt')
+      : state.currentPickMode === 'followup'
+        ? t(state.lang, 'pickFollowUpPrompt', state.pickTargetCount)
+        : t(state.lang, 'pickInitialPrompt');
   document.getElementById('pick-instruction').textContent = t(
     state.lang,
     'pickInstructionFmt',
@@ -1115,6 +1306,7 @@ async function finishPickingPhase() {
 
   const toCardMeta = (arr) => (arr || []).map((c) => serializeSpreadCardMeta(c));
 
+  trackGrowthEvent('cards_drawn', { count: state.activeSpread.length });
   state.isThinking = true;
   renderSmartPromptChips();
   if (!state.natalCompleted && state.pickTargetCount === 10) {
@@ -1133,6 +1325,8 @@ async function finishPickingPhase() {
       isNatal10: true,
       cards: toCardMeta(state.natalCards)
     });
+    recordDailyReadingStreak();
+    trackGrowthEvent('reading_done');
   } else {
     const typedQ = document.getElementById('chat-input').value.trim();
     const lastRealUserQ = getLastAskedUserQuestion();
@@ -1170,6 +1364,8 @@ async function finishPickingPhase() {
         spreadPositions: getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions
       } : {})
     });
+    recordDailyReadingStreak();
+    trackGrowthEvent(state.isGuestInstantTry ? 'instant_try_done' : 'reading_done');
   }
   updateHUD();
   renderSmartPromptChips();
@@ -1370,6 +1566,7 @@ function applyLanguage(newLang) {
   });
 
   syncBirthdateLanguageLabels();
+  syncInviteRefBanner(lang);
   updateResumeBannerInfo();
 
   if (state.screen === 'ledger' && pendingSavedRecord) {
@@ -1553,7 +1750,10 @@ window.addEventListener('DOMContentLoaded', () => {
   setupDialogLightDismissFallback();
   populateBirthdateSelectors();
   initInAppBrowserBanner();
+  state.growthAttribution = parseGrowthAttribution();
+  state.dailyStreakCount = readDailyReadingStreak();
   applyLanguage(state.lang);
+  trackGrowthEvent('page_view');
 
   // Silent backend pre-warm on Stage 1 (surfaces subtle notice only if Render free tier takes > 2.5s)
   let serverWarmResolved = false;
@@ -1617,6 +1817,117 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-gmail-login').addEventListener('click', () => {
     SoundFX.init();
     SoundFX.playPick();
+    trackGrowthEvent('start_click');
+    handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
+  });
+
+  // Zero-Form Instant 1-Card Try from Login Screen
+  document.getElementById('btn-instant-try-1')?.addEventListener('click', () => {
+    SoundFX.init();
+    SoundFX.playPick();
+    triggerHaptic(14);
+    trackGrowthEvent('instant_try_start');
+
+    const guestNick = state.lang === 'en' ? 'my friend' : state.lang === 'zh' ? '朋友' : 'เพื่อน';
+    state.isGuestInstantTry = true;
+    state.sessionMode = 'quick3';
+    state.sessionActive = false;
+    state.activeSessionId = '';
+    state.user = {
+      email: '',
+      fullname: '',
+      nickname: guestNick,
+      day: null,
+      month: null,
+      year: null,
+      birthTime: '',
+      dayName: '',
+      element: '',
+      thaksaStrength: '',
+      lifePath: 9,
+      birthCard: '',
+      birthCardCore: ''
+    };
+    state.hasRolledPrompt = false;
+    state.randomPromptMenuOpen = false;
+    state.natalCompleted = false;
+    state.natalCards = [];
+    state.activeSpread = [];
+    state.activeSpreadTopic = '';
+    state.pendingDrawTopic = '';
+    state.pendingDrawIsExpand = false;
+    state.sameSpreadFollowUpCount = 0;
+    state.userContextFacts = [];
+    state.calibrationFeedback = [];
+    state.earlierContextDigest = '';
+    state.discardPile = [];
+    state.chatHistory = [];
+    state.deckNumber = 1;
+    state.deckResetAtIndex = 0;
+    state.deckCarryoverSummary = '';
+    state.lastReadingOffline = false;
+    state.lastLiveShareEntry = null;
+    state.lastLiveShareQuestion = '';
+
+    const chatInputEl = document.getElementById('chat-input');
+    if (chatInputEl) {
+      chatInputEl.value = '';
+      autoResizeChatInput(chatInputEl);
+    }
+
+    state.remainingDeck = applyReversedOrientation(shuffleArray(buildFullDeck78()), {
+      enabled: state.allowReversedCards !== false
+    });
+
+    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
+    document.getElementById('screen-login').classList.add('hidden');
+    document.getElementById('top-hud').classList.remove('hidden');
+    document.getElementById('sati-speech-wrap').classList.remove('hidden');
+    document.getElementById('game-footer').classList.remove('hidden');
+
+    state.screen = 'game';
+    state.cameraMode = '1P';
+    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
+    engine3D.clearDiscardPile3D?.();
+    updateHUD();
+
+    state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
+    startShuffleAndFan(() => {
+      state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
+      enterPickingPhase(1, 'instant1');
+      setSatiDialogue(
+        t(state.lang, 'instantTryGreeting', state.user.nickname),
+        'moodWaitPick',
+        false,
+        false
+      );
+    });
+  });
+
+  // Upgrade Guest Instant-Try Session into Full Birthdate / Thaksa Ledger
+  document.getElementById('btn-instant-unlock-natal')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    trackGrowthEvent('upsell_full_ledger');
+    state.isGuestInstantTry = false;
+    state.sessionActive = false;
+    state.isPicking = false;
+    state.isThinking = false;
+    state.activeSpread = [];
+    state.activeSpreadTopic = '';
+    state.pendingDrawQuestion = '';
+    state.lastLiveShareEntry = null;
+    state.lastLiveShareQuestion = '';
+
+    engine3D?.clearDiscardPile3D?.();
+    engine3D?.clear3DCards?.();
+    renderSpread3DLabels([]);
+
+    document.getElementById('top-hud')?.classList.add('hidden');
+    document.getElementById('sati-speech-wrap')?.classList.add('hidden');
+    document.getElementById('game-footer')?.classList.add('hidden');
+    document.getElementById('clean-mode-bar')?.classList.add('hidden');
+    document.getElementById('pregame-lang-bar')?.classList.remove('hidden');
+
     handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
   });
 
@@ -1630,6 +1941,7 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-resume-deck').addEventListener('click', () => {
     if (!pendingSavedRecord) return;
     SoundFX.playSeal();
+    state.isGuestInstantTry = false;
 
     Object.assign(state.user, pendingSavedRecord.user);
     computeNatalProfile(state.user);
@@ -1728,6 +2040,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (saved10.length !== 10) return;
 
     SoundFX.playSeal();
+    state.isGuestInstantTry = false;
     const formNick = document.getElementById('input-nickname')?.value.trim();
     const formFull = document.getElementById('input-fullname')?.value.trim();
     if (saved?.user) Object.assign(state.user, saved.user);
@@ -1813,6 +2126,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
     SoundFX.playSeal();
     triggerHaptic(16);
+    state.isGuestInstantTry = false;
+    trackGrowthEvent('ledger_submit', { entryType: 'quick_daily_3' });
     const wedBirthTime = isSelectedWednesdayFromInputs()
       ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
       : '';
@@ -1898,6 +2213,8 @@ window.addEventListener('DOMContentLoaded', () => {
     e.preventDefault();
     SoundFX.playSeal();
     triggerHaptic(16);
+    state.isGuestInstantTry = false;
+    trackGrowthEvent('ledger_submit', { entryType: state.entryStartMode === '3' ? 'quick3' : 'natal10' });
     state.user.nickname = document.getElementById('input-nickname').value.trim();
     state.user.fullname = document.getElementById('input-fullname').value.trim();
     state.user.day = parseInt(document.getElementById('input-day').value, 10);
@@ -2355,6 +2672,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.lastLiveShareEntry = null;
 
     await saveAccountState(state);
+    state.isGuestInstantTry = false;
     closeModal('modal-settings');
     document.getElementById('exit-confirm-box')?.classList.add('hidden');
 
@@ -2430,6 +2748,8 @@ window.addEventListener('DOMContentLoaded', () => {
         spreadPositions: getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions
       } : {})
     });
+    recordDailyReadingStreak();
+    trackGrowthEvent(state.isGuestInstantTry ? 'instant_try_done' : 'reading_done');
     updateHUD();
     renderSmartPromptChips();
     await saveAccountState(state);
@@ -2808,6 +3128,12 @@ window.addEventListener('DOMContentLoaded', () => {
     lastShareContext = { entry, question, breakdown, user, timestamp };
     SoundFX.playPick();
     syncShareFormatUI();
+    const topCardUid = resolveTopCardUidForShare({ entry, breakdown });
+    const shareUrl = buildLocalInviteUrl(
+      topCardUid,
+      state.shareCardFormat === 'story9x16' ? 'story' : 'share'
+    );
+    trackGrowthEvent('share_open');
     const dataUrl = await generateReadingShareCardDataURL({
       entry,
       question,
@@ -2815,7 +3141,8 @@ window.addEventListener('DOMContentLoaded', () => {
       user: user || state.user,
       lang: state.lang,
       timestamp: timestamp || entry.createdAt || new Date().toISOString(),
-      format: state.shareCardFormat || 'standard'
+      format: state.shareCardFormat || 'standard',
+      shareUrl
     });
     if (!dataUrl) return;
     state.lastShareDataUrl = dataUrl;
@@ -2844,6 +3171,7 @@ window.addEventListener('DOMContentLoaded', () => {
     a.download = `${prefix}-${new Date().toISOString().slice(0, 10)}.png`;
     a.click();
     showToast(t(state.lang, 'toastShareSaved'));
+    trackGrowthEvent('share_download', { shareType: 'download' });
   });
 
   document.getElementById('btn-native-share-png')?.addEventListener('click', async () => {
@@ -2858,12 +3186,24 @@ window.addEventListener('DOMContentLoaded', () => {
           title: t(state.lang, 'pageTitle'),
           files: [file]
         });
+        trackGrowthEvent('share_download', { shareType: 'native_share' });
         return;
       }
     } catch {
       // fallback to download below
     }
     document.getElementById('btn-download-share-png')?.click();
+  });
+
+  document.getElementById('btn-copy-invite-link')?.addEventListener('click', async () => {
+    SoundFX.playPick();
+    const topCardUid = resolveTopCardUidForShare(lastShareContext);
+    const inviteUrl = buildLocalInviteUrl(topCardUid, 'invite');
+    const copied = await copyTextToClipboard(inviteUrl);
+    if (copied) {
+      showToast(t(state.lang, 'toastInviteCopied'));
+      trackGrowthEvent('copy_invite');
+    }
   });
 
   // Render Chat History Messages List (works for live session & past timestamped archive sessions)
