@@ -1070,7 +1070,9 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     // 1. #modal-share-preview aspect-ratio preservation & social share DOM buttons
     const shareModalStart = html.indexOf('id="modal-share-preview"');
     assert.ok(shareModalStart !== -1, '#modal-share-preview must exist in index.html');
-    const shareModalHtml = html.slice(shareModalStart, shareModalStart + 5200);
+    const shareModalEnd = html.indexOf('</dialog>', shareModalStart);
+    assert.ok(shareModalEnd !== -1, '#modal-share-preview must close with </dialog>');
+    const shareModalHtml = html.slice(shareModalStart, shareModalEnd + '</dialog>'.length);
 
     const previewImgTag = shareModalHtml.match(/<img\s+[^>]*id="share-preview-img"[^>]*>/)?.[0] || '';
     assert.ok(previewImgTag, '#share-preview-img must exist inside #modal-share-preview');
