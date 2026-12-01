@@ -1,0 +1,14 @@
+name: Keep Render Warm
+
+on:
+  schedule:
+    - cron: '*/15 1-19 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping SATI health endpoint
+        run: curl -fsS --max-time 45 https://sati-tarot-3d.onrender.com/api/sati/health
