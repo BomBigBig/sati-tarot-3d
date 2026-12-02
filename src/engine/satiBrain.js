@@ -26,8 +26,11 @@ import {
   analyzeSpreadCausalDynamics,
   evaluateThaiPlanetaryPair,
   selectDomainThaksaFocus,
-  computeUpcomingThaksaWindows
+  computeUpcomingThaksaWindows,
+  computeThai7Number9Base,
+  computeTarotQuintessence
 } from './divinationScience.js';
+import { buildMindfulCommunicationPlan } from './satiPsychology.js';
 
 export const THAKSA_GROUPS = [
   { name: 'อาทิตย์', planet: 'sun', chars: 'ออะาิีึืุูเแโใไ', elem: 'ไฟ', trait: 'กล้านำ กล้าตัดสินใจ รักศักดิ์ศรี แต่บางจังหวะกดดันตัวเองหนักเกินจำเป็น' },
@@ -1242,17 +1245,17 @@ export function detectTopicAndIntent(q, prevTopic) {
   }
 
   let subDomain = topic;
-  if (/ซื้อบ้าน|เช่าบ้าน|คอนโด|ที่ดิน|ย้ายบ้าน|ย้ายหอ|ซื้อรถ|ออกรถ|ต่อเติม|ขายบ้าน|ขายที่|อสังหา|house|condo|apartment|land|move out|relocate|buy a car|property|real estate|买房|租房|公寓|土地|搬家|买车|房产/i.test(rawQ)) {
-    subDomain = 'property';
-  } else if (/สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|เลขมงคล|เลขนำโชค|ทิศมงคล|เสริมดวง|ถูกโฉลก|lucky color|auspicious color|幸运色/i.test(rawQ)) {
+  if (/สี(?:รถ|เสื้อ|บ้าน|กระเป๋า|อะไร)?\s*(?:ที่)?(?:ถูกโฉลก|มงคล|กาลกิณี|นำโชค|เหมาะ|ควรใช้)|(?:เลี่ยง|ห้ามใช้|ไม่ถูกโฉลก).*สี|สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|เลขมงคล|เลขนำโชค|ทิศมงคล|เสริมดวง|ถูกโฉลก|lucky color|auspicious color|幸运色/i.test(rawQ)) {
     subDomain = 'lucky';
+  } else if (/ซื้อบ้าน|เช่าบ้าน|คอนโด|ที่ดิน|ย้ายบ้าน|ย้ายหอ|ซื้อรถ|ออกรถ|ต่อเติม|ขายบ้าน|ขายที่|อสังหา|house|condo|apartment|land|move out|relocate|buy a car|property|real estate|买房|租房|公寓|土地|搬家|买车|房产/i.test(rawQ)) {
+    subDomain = 'property';
   } else if (/คดีความ|ฟ้องร้อง|ขึ้นศาล|ทนาย|กฎหมาย|ข้อพิพาท|เอกสารราชการ|สัญญาจ้าง|สัญญาเช่า|lawsuit|legal|court|官司|法律/i.test(rawQ)) {
     subDomain = 'legal';
   } else if (/ต่างประเทศ|เที่ยวต่างประเทศ|ไปเที่ยว|เดินทางไกล|ทริป|วีซ่า|ย้ายประเทศ|เรียนต่อนอก|travel|trip|abroad|visa|出国|旅游|签证/i.test(rawQ)) {
     subDomain = 'travel';
   } else if (!/สัมภาษณ์งาน|สมัครงาน/.test(rawQ) && /เรียน|สอบ|ข้อสอบ|ติว|อ่านหนังสือ|เกรด|มหาลัย|คณะ|จบการศึกษา|วิทยานิพนธ์|ธีสิส|โปรเจกต์จบ|ใบประกอบ|ก\.พ\.|TCAS|IELTS|TOEIC|(?<!ลง|เงิน|ต้น|ระดม|เพิ่ม|ตั้ง)ทุน|สมัครเรียน|วิชา|study|exam|grade|university|major|thesis|scholarship|学习|考试|大学|专业|成绩|留学/i.test(rawQ)) {
     subDomain = 'study';
-  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|หมา.*ป่วย|แมว.*ป่วย|สัตว์เลี้ยง|หายดีไหม|จะหายไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|health|sick|illness|doctor|hospital|surgery|recover|insomnia|anxiety|mental health|pet|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
+  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|(?:น้อง)?(?:หมา|แมว|กระต่าย|นก|เต่า|สัตว์).{0,25}(?:ป่วย|ซึม|ไม่กินข้าว|เบื่ออาหาร|อาเจียน|ท้องเสีย|เจ็บ|อาการ|รักษา|คลินิก|สัตวแพทย์)|สัตว์เลี้ยง|สัตวแพทย์|หายดีไหม|จะหายไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|health|sick|illness|doctor|hospital|surgery|recover|insomnia|anxiety|mental health|pet|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
     subDomain = 'health';
   } else if (/ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|ญาติ|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ผู้ใหญ่ในบ้าน|คนในบ้าน|ลูกชาย|ลูกสาว|คุณแม่|คุณพ่อ|family|parents|mom|dad|mother|father|sibling|relative|家庭|父母|爸妈|兄弟姐妹|亲戚/i.test(rawQ)) {
     subDomain = 'family';
@@ -1564,15 +1567,15 @@ function buildSubtextHook(intent, topic, isRepeat, nick, lang) {
   if (isRepeat) {
     return {
       shortLead: lang === 'en'
-        ? `You’re circling back to this again, ${nick}, which says part of you hasn’t accepted it yet — `
+        ? `Part of you still cares deeply here, ${nick}, and part wants clearer peace of mind — `
         : lang === 'zh'
-          ? `你又绕回同一个问题了，${nick}，说明心里其实还没真正放下——`
-          : `ถามวนเรื่องเดิมซ้ำอีกแล้วนะ${nick} แปลว่าในใจยังไม่ยอมวางลง — `,
+          ? `你心里一边还牵挂着这件事，${nick}，另一边也想让自己真正安心——`
+          : `ใจนึง${nick}ยังแคร์เรื่องนี้อยู่ และอีกใจนึงก็อยากให้ตัวเองสบายใจขึ้นนะ — `,
       deepSubtext: lang === 'en'
-        ? 'Repeat-Question Signal: Asking about the same issue again shows inner resistance to accepting what the cards already highlighted.'
+        ? 'Hidden Subtext: Part of you still holds care and hope here, and another part is ready for honest clarity that protects your peace.'
         : lang === 'zh'
-          ? '重复提问信号：反复询问同一核心议题，说明潜意识仍在寻找顺从心意的答案，还没完全接纳牌面提示的现实。'
-          : 'สัญญาณถามวนซ้ำ: การกลับมาถามประเด็นเดิมซ้ำสะท้อนว่าในใจยังไม่ยอมวางหรือกำลังมองหาเหตุผลเข้าข้างทางที่อยากได้'
+          ? '潜台词洞察：心里一边还放不下这份在意，另一边也渴望看清真实方向，好让自己走得更踏实安心。'
+          : `อ่านใจหลังคำถาม (Subtext): ใจนึง${nick}ยังให้ความสำคัญกับเรื่องนี้มาก และอีกใจนึงก็อยากได้ความชัดเจนเพื่อให้ตัวเองเดินต่อได้อย่างสบายใจขึ้น`
     };
   }
 
@@ -1641,10 +1644,10 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
               `ด้านนอก${nick}ดูนิ่งพึ่งได้ ทว่าข้างในกำลังกดดันตัวเองหนักกว่าที่คนรอบตัวเห็น`
             ], turnSeed, recentTexts),
       deep: lang === 'en'
-        ? 'Psychological Mirror (Jacques Statement): Composed leadership cards paired with strain cards reveal how well you hold it together outside while absorbing unspoken pressure privately.'
+        ? 'Behavioral Mirror: Composed leadership cards paired with strain cards reveal how well you hold it together outside while absorbing unspoken pressure privately.'
         : lang === 'zh'
           ? '深层心理对照（内外反差效应）：强掌控牌与承压牌同现，说明你习惯把难题吞进肚里自己硬扛，很少向外人流露疲惫。'
-          : 'ภาพสะท้อนจิตวิทยา (Jacques Statement): หน้าไพ่ฝั่งคุมเกมประกบกับไพ่กดดัน ฟ้องว่าภายนอกยังดูนิ่งเอาอยู่ทุกเรื่อง แต่ลึกๆ ข้างในกลับไม่ได้พักและแบกความเครียดเงียบๆ คนเดียว'
+          : 'ภาพสะท้อนพฤติกรรม: หน้าไพ่ฝั่งคุมเกมประกบกับไพ่กดดัน สะท้อนว่าภายนอกยังดูนิ่งเอาอยู่ทุกเรื่อง แต่ลึกๆ ข้างในกลับไม่ได้พักและแบกความเครียดเงียบๆ คนเดียว'
     };
   }
 
@@ -1691,10 +1694,10 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
               `พื้นดวงธาตุ${elemLbl}พาให้ใจร้อนอยากจบไว ลองตั้งหลักตรวจตัวแปรก่อนค่อยลุยนะ${nick}`
             ], turnSeed, recentTexts),
       deep: lang === 'en'
-        ? `Natal vs Spread Contrast (Rainbow Ruse): Your ${elemLbl} birth temperament wants swift action, which collides directly with cards calling for deliberate restraint before committing.`
+        ? `Natal vs Spread Contrast: Your ${elemLbl} birth temperament wants swift action, which collides directly with cards calling for deliberate restraint before committing.`
         : lang === 'zh'
           ? `命格元素对照（反差法则）：你本命带${elemLbl}象，遇事讲究效率与立刻推进，但当前牌阵要求反直觉地踩稳刹车、先核对风险再出手。`
-          : `จุดปะทะธาตุกำเนิดกับหน้าไพ่ (Rainbow Ruse): พื้นดวงธาตุ${elemLbl}ทำให้เป็นคนตัดสินใจไวและไม่ชอบรอนาน จึงต้องฝืนนิสัยตัวเองด้วยการหยุดตรวจสอบจุดเสี่ยงก่อนรีบขยับ`
+          : `จุดปะทะธาตุกำเนิดกับหน้าไพ่: พื้นดวงธาตุ${elemLbl}ทำให้เป็นคนตัดสินใจไวและไม่ชอบรอนาน จึงต้องตั้งหลักหยุดตรวจสอบจุดเสี่ยงก่อนรีบขยับ`
     };
   }
 
@@ -1713,10 +1716,10 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
               `ความเป็นธาตุ${elemLbl}ช่วยให้มองละเอียด ทว่าต้องกันตัวเองไม่ให้คิดซ้ำจนค้างเติ่ง`
             ], turnSeed, recentTexts),
       deep: lang === 'en'
-        ? `Natal vs Spread Contrast (Rainbow Ruse): Your steady ${elemLbl} temperament values certainty, yet cards here warn against letting over-caution freeze a needed adjustment.`
+        ? `Natal vs Spread Contrast: Your steady ${elemLbl} temperament values certainty, yet cards here warn against letting over-caution freeze a needed adjustment.`
         : lang === 'zh'
           ? `命格元素对照（反差法则）：${elemLbl}象让你重稳求妥，可这轮牌提醒别因思前想后太久而错过该调整的窗口。`
-          : `จุดปะทะธาตุกำเนิดกับหน้าไพ่ (Rainbow Ruse): พื้นดวงธาตุ${elemLbl}ช่วยให้มองลึกและรอบคอบ แต่จังหวะนี้มีแนวโน้มกังวลหรือกอดความคุ้นชินเดิมแน่นเกินไป`
+          : `จุดปะทะธาตุกำเนิดกับหน้าไพ่: พื้นดวงธาตุ${elemLbl}ช่วยให้มองลึกและรอบคอบ แต่จังหวะนี้มีแนวโน้มกังวลหรือกอดความคุ้นชินเดิมแน่นเกินไป`
     };
   }
 
@@ -1745,43 +1748,133 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
   return { short: '', deep: '' };
 }
 
-function assembleBalancedReply(verdict, cardStory, actionAdvice, subtext, psychMirror, fallbackPrefix, isRepeat, lang, thaiAstroCue = '') {
+function sanitizeOfflineReply(rawText, lang = 'th') {
+  if (!rawText) return '';
+  const selfName = lang === 'en' ? 'Sati' : lang === 'zh' ? '思谛' : 'สติ';
+  return String(rawText)
+    .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
+    .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, '$1')
+    .replace(/\*+/g, '')
+    .replace(/\b(AI|เอไอ|บอท|Bot|chatbot)\b/gi, selfName)
+    .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
+    .replace(/\b(?:MI|ACT|OARS)\b/g, '')
+    .replace(/\(\s*[,;/|·•\-]*\s*\)/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function buildOfflineCrisisReply(lang, nick, mindfulPlan, options = {}) {
+  const compass = String(mindfulPlan?.offlineCompassClause || '').trim();
+  const isChat = Boolean(options?.isSameSpreadFollowUp);
+  if (lang === 'en') {
+    if (isChat) {
+      const msg = `Please pause everything else right now, ${nick}. You don't have to carry this alone — reach out to someone you trust or call/text 988 or local emergency care right now.${compass ? ` ${compass}` : ''}`;
+      return sanitizeOfflineReply(msg.length < 320 ? msg : msg.slice(0, 315).trimEnd(), lang);
+    }
+    const base = `I hear how heavy everything feels right now, ${nick}, and your safety matters far more than any card reading.\n\nNo card decides your life — please pause all pressure today and lean on real support around you.\n\nReach out to a trusted loved one, a doctor, or call/text 988 (or your local crisis line) right now, ${nick}.${compass ? ` ${compass}` : ''}`;
+    const trimmed = base.length <= 420 ? base : base.replace(` ${compass}`, '');
+    return sanitizeOfflineReply(trimmed, lang);
+  }
+  if (lang === 'zh') {
+    if (isChat) {
+      const msg = `现在请先停下所有压力，${nick}。你不用一个人硬扛，请立刻联系信任的亲友、医生或拨打心理危机援助热线（400-161-9995 / 12320）。${compass ? compass : ''}`;
+      return sanitizeOfflineReply(msg.length < 320 ? msg : msg.slice(0, 315).trimEnd(), lang);
+    }
+    const base = `能感受到你此刻承受着很重的痛苦，${nick}——你的安全永远比任何解读都重要。\n\n牌面从不替你决定人生，眼下先给自己留出喘息与被接住的空间。\n\n今天请暂停所有重大决定，立刻联系信任的家人朋友、专业医生，或拨打心理援助热线（400-161-9995），你不需要独自撑过去。${compass ? ` ${compass}` : ''}`;
+    const trimmed = base.length <= 420 ? base : base.replace(` ${compass}`, '');
+    return sanitizeOfflineReply(trimmed, lang);
+  }
+  if (isChat) {
+    const msg = `หยุดพักทุกเรื่องตรงหน้าก่อนนะ${nick} ตอนนี้ใจแบกหนักเกินรับคนเดียวแล้ว ติดต่อคนใกล้ตัวที่ไว้ใจหรือโทรสายด่วนสุขภาพจิต 1323 (ฟรี 24 ชม.) ทันทีเลยนะ${compass ? ` ${compass}` : ''}`;
+    return sanitizeOfflineReply(msg.length < 320 ? msg : msg.slice(0, 315).trimEnd(), lang);
+  }
+  const base = `ตอนนี้ใจของ${nick}กำลังเจ็บและแบกไว้หนักเกินรับคนเดียวแล้วนะ สติขอให้ความปลอดภัยของ${nick}มาก่อนคำทำนายทุกอย่าง\n\nไพ่ไม่ได้ตัดสินชีวิต แค่สะท้อนว่าข้างในล้ามากจนสมควรมีคนช่วยประคอง\n\nตอนนี้หยุดทุกเรื่องก่อน แล้วทักหาคนในบ้าน เพื่อนที่ไว้ใจ แพทย์ หรือโทรสายด่วนสุขภาพจิต 1323 ได้ตลอด 24 ชม.เลยนะ${compass ? ` ${compass}` : ''}`;
+  const trimmed = base.length <= 420 ? base : base.replace(` ${compass}`, '');
+  return sanitizeOfflineReply(trimmed, lang);
+}
+
+function assembleBalancedReply(verdict, cardStory, actionAdvice, subtext, psychMirror, fallbackPrefix, isRepeat, lang, extra = '') {
+  const opts = typeof extra === 'string' ? { thaiAstroCue: extra } : (extra && typeof extra === 'object' ? extra : {});
   const sep = lang === 'zh' ? '——' : ' — ';
-  const fullP1 = `${subtext.shortLead}${verdict}`;
-  const cleanAstro = String(thaiAstroCue || '').trim();
-  const baseMirror = psychMirror.short || '';
-  const richMirror = baseMirror && cleanAstro ? `${baseMirror} (${cleanAstro})` : baseMirror;
-  const fullP3Rich = richMirror
-    ? `${richMirror}${sep}${actionAdvice}`
-    : `${fallbackPrefix}${actionAdvice}${cleanAstro ? ` (${cleanAstro})` : ''}`;
-  const fullP3 = baseMirror
+  const shortLead = subtext?.shortLead || '';
+  const p1Full = shortLead ? `${shortLead}${verdict}` : '';
+  const recentJoined = Array.isArray(opts.recentTexts) ? opts.recentTexts.join(' ') : '';
+  const pickFresh = (s) => {
+    const clean = String(s || '').trim();
+    if (!clean) return '';
+    return recentJoined && recentJoined.includes(clean.slice(0, 22)) ? '' : clean;
+  };
+  const thaksaCue = pickFresh(opts.thaiAstroCue);
+  const sevenCue = pickFresh(opts.thai7N9BClause);
+  const quintCue = pickFresh(opts.quintClause);
+  const compassCue = String(opts.compassClause || '').trim();
+  const baseMirror = psychMirror?.short || '';
+
+  const divPair = [sevenCue, quintCue].filter(Boolean).join(' · ');
+  const p2Both = divPair ? `${cardStory} (${divPair})` : cardStory;
+  const primaryDiv = sevenCue || quintCue || thaksaCue;
+  const altDiv = quintCue || thaksaCue;
+  const p2One = primaryDiv ? `${cardStory} (${primaryDiv})` : cardStory;
+  const p2Alt = altDiv ? `${cardStory} (${altDiv})` : cardStory;
+
+  const p3MirrorCompass = baseMirror && compassCue
+    ? `${baseMirror}${sep}${compassCue}${sep}${actionAdvice}`
+    : (baseMirror
+        ? `${baseMirror}${sep}${actionAdvice}`
+        : (compassCue ? `${compassCue}${sep}${actionAdvice}` : `${fallbackPrefix}${actionAdvice}`));
+  const p3PreserveElement = (baseMirror && /ธาตุ|temperament|象/.test(baseMirror))
     ? `${baseMirror}${sep}${actionAdvice}`
-    : `${fallbackPrefix}${actionAdvice}`;
+    : (compassCue
+        ? `${compassCue}${sep}${actionAdvice}`
+        : (baseMirror ? `${baseMirror}${sep}${actionAdvice}` : `${fallbackPrefix}${actionAdvice}`));
+  const p3MirrorOnly = baseMirror ? `${baseMirror}${sep}${actionAdvice}` : `${fallbackPrefix}${actionAdvice}`;
+  const p3CompassOnly = compassCue ? `${compassCue}${sep}${actionAdvice}` : `${fallbackPrefix}${actionAdvice}`;
+  const p3Fallback = `${fallbackPrefix}${actionAdvice}`;
 
-  if (cleanAstro && `${fullP1}\n\n${cardStory}\n\n${fullP3Rich}`.length <= 542) {
-    return `${fullP1}\n\n${cardStory}\n\n${fullP3Rich}`;
+  const candidates = [];
+  if (isRepeat && p1Full) {
+    candidates.push(
+      `${p1Full}\n\n${p2Both}\n\n${p3MirrorCompass}`,
+      `${p1Full}\n\n${p2One}\n\n${p3MirrorCompass}`,
+      `${p1Full}\n\n${p2Alt}\n\n${p3MirrorCompass}`,
+      `${p1Full}\n\n${cardStory}\n\n${p3MirrorCompass}`,
+      `${p1Full}\n\n${p2One}\n\n${p3PreserveElement}`,
+      `${p1Full}\n\n${cardStory}\n\n${p3PreserveElement}`,
+      `${p1Full}\n\n${cardStory}\n\n${p3CompassOnly}`,
+      `${p1Full}\n\n${cardStory}\n\n${p3Fallback}`,
+      `${p1Full}\n\n${cardStory}\n\n${actionAdvice}`
+    );
   }
-  const full = `${fullP1}\n\n${cardStory}\n\n${fullP3}`;
-  if (full.length <= 542) return full;
+  if (p1Full) {
+    candidates.push(
+      `${p1Full}\n\n${p2Both}\n\n${p3MirrorCompass}`,
+      `${p1Full}\n\n${p2One}\n\n${p3MirrorCompass}`
+    );
+  }
+  candidates.push(
+    `${verdict}\n\n${p2Both}\n\n${p3MirrorCompass}`,
+    `${verdict}\n\n${p2One}\n\n${p3MirrorCompass}`,
+    `${verdict}\n\n${p2Alt}\n\n${p3MirrorCompass}`,
+    `${verdict}\n\n${cardStory}\n\n${p3MirrorCompass}`,
+    `${verdict}\n\n${p2One}\n\n${p3PreserveElement}`,
+    `${verdict}\n\n${p2Alt}\n\n${p3PreserveElement}`,
+    `${verdict}\n\n${cardStory}\n\n${p3PreserveElement}`,
+    `${verdict}\n\n${cardStory}\n\n${p3CompassOnly}`,
+    `${verdict}\n\n${cardStory}\n\n${p3MirrorOnly}`,
+    `${verdict}\n\n${cardStory}\n\n${p3Fallback}`,
+    `${verdict}\n\n${cardStory}\n\n${actionAdvice}`
+  );
 
-  if (isRepeat) {
-    const leadFallback = `${fullP1}\n\n${cardStory}\n\n${fallbackPrefix}${actionAdvice}`;
-    if (leadFallback.length <= 545) return leadFallback;
+  for (const raw of candidates) {
+    const clean = sanitizeOfflineReply(raw, lang);
+    if (clean.length <= 544) return clean;
   }
 
-  if (cleanAstro && `${verdict}\n\n${cardStory}\n\n${fullP3Rich}`.length <= 542) {
-    return `${verdict}\n\n${cardStory}\n\n${fullP3Rich}`;
-  }
-  const noLead = `${verdict}\n\n${cardStory}\n\n${fullP3}`;
-  if (noLead.length <= 542) return noLead;
-
-  const compact = `${verdict}\n\n${cardStory}\n\n${fallbackPrefix}${actionAdvice}`;
-  if (compact.length <= 545) return compact;
-  const hardTail = `${verdict}\n\n${cardStory}\n\n${actionAdvice}`;
-  if (hardTail.length < 550) return hardTail;
   const avail = Math.max(60, 545 - verdict.length - actionAdvice.length - 4);
   const clippedStory = cardStory.length > avail ? `${cardStory.slice(0, Math.max(0, avail - 3)).trimEnd()}...` : cardStory;
-  const finalStr = `${verdict}\n\n${clippedStory}\n\n${actionAdvice}`;
+  const finalStr = sanitizeOfflineReply(`${verdict}\n\n${clippedStory}\n\n${actionAdvice}`, lang);
   return finalStr.length < 550 ? finalStr : `${finalStr.slice(0, 546).trimEnd()}...`;
 }
 
@@ -1792,13 +1885,16 @@ function stripCardPhrasesForChat(text) {
     .trim();
 }
 
-function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, refCards, q, topic, subDomain, intent, options, lang, nick) {
+function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, refCards, q, topic, subDomain, intent, options, lang, nick, extra = {}) {
   const depth = Number(options?.sameSpreadFollowUpDepth) || 1;
   const asksCard = /(ไพ่ใบไหน|ใบไหนบอก|ใบไหนชี้|ดูจากใบไหน|ไพ่ชื่อ|which card|what card|name the card|哪张牌)/i.test(String(q || ''));
   const nuanceRaw = getCardMeaningForTopic(keyWarnCard, topic, lang, subDomain)
     || getLocalizedCardData(keyWarnCard, lang)?.core
     || '';
   const cleanNuance = String(nuanceRaw || '').replace(/\s+/g, ' ').trim();
+  const compassCue = String(extra?.compassClause || '').replace(/[.。]+$/, '').trim();
+  const sevenCue = String(extra?.thai7N9BClause || '').replace(/[.。]+$/, '').trim();
+  const quintCue = String(extra?.quintClause || '').replace(/[.。]+$/, '').trim();
 
   if (options?.isSameSpreadFollowUp) {
     const baseVerdict = stripCardPhrasesForChat(verdict).replace(/[.。]+$/, '').trim();
@@ -1824,19 +1920,43 @@ function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, re
       parts.push(String(actionAdvice).replace(/[.。]+$/, '').trim());
     }
 
-    if (depth >= 3) {
-      parts.push(
-        lang === 'en'
+    const nudgePart = depth >= 3
+      ? (lang === 'en'
           ? `If you want to zoom in deeper than this spread covers, you can draw 1-3 extra cards ${nick}.`
           : lang === 'zh'
             ? `如果想往当前牌面之外再追深一点，随时补抽 1 到 3 张牌就行。`
-            : `ถ้าอยากเจาะมุมย่อยที่ลึกกว่าไพ่ชุดเดิม กดจั่วเพิ่ม 1-3 ใบได้นะ${nick}`
-      );
-    }
+            : `ถ้าอยากเจาะมุมย่อยที่ลึกกว่าไพ่ชุดเดิม กดจั่วเพิ่ม 1-3 ใบได้นะ${nick}`)
+      : '';
 
     const sep = lang === 'zh' ? '。' : lang === 'en' ? '. ' : ' ';
-    let onePara = parts.filter(Boolean).join(sep).replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    const formatOnePara = (list) => sanitizeOfflineReply(
+      list.filter(Boolean).join(sep).replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim(),
+      lang
+    );
+
+    const candidateLists = [];
+    if (compassCue) {
+      candidateLists.push([...parts, compassCue, nudgePart]);
+      if (parts.length > 1) {
+        candidateLists.push([parts[0], compassCue, nudgePart]);
+      }
+    }
+    if (sevenCue && !asksCard) {
+      candidateLists.push([...parts, sevenCue, nudgePart]);
+    }
+    candidateLists.push([...parts, nudgePart]);
+
+    for (const list of candidateLists) {
+      const text = formatOnePara(list);
+      if (text.length <= 315) return text;
+    }
+
+    let onePara = formatOnePara([...parts, nudgePart]);
     if (onePara.length > 315) {
+      if (nudgePart) {
+        const trimmedCore = formatOnePara([parts[0], nudgePart]);
+        if (trimmedCore.length <= 315) return trimmedCore;
+      }
       onePara = `${onePara.slice(0, 312).trimEnd()}...`;
     }
     return onePara;
@@ -1846,14 +1966,28 @@ function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, re
   const cleanVerdict = String(verdict || '').trim();
   const cleanStory = String(cardStory || '').trim();
   const cleanAdvice = String(actionAdvice || '').trim();
-  const bodyP2 = cleanAdvice && intent === 'action' && cleanStory.length + cleanAdvice.length < 260
+  const bodyP2Base = cleanAdvice && intent === 'action' && cleanStory.length + cleanAdvice.length < 260
     ? `${cleanStory} ${cleanAdvice}`
     : cleanStory;
-  let twoPara = bodyP2 ? `${cleanVerdict}\n\n${bodyP2}` : cleanVerdict;
+
+  const p2Options = [
+    [bodyP2Base, quintCue, compassCue].filter(Boolean).join(' '),
+    [bodyP2Base, sevenCue, compassCue].filter(Boolean).join(' '),
+    [bodyP2Base, compassCue].filter(Boolean).join(' '),
+    [bodyP2Base, quintCue].filter(Boolean).join(' '),
+    bodyP2Base
+  ].filter(Boolean);
+
+  for (const p2 of p2Options) {
+    const candidate = sanitizeOfflineReply(p2 ? `${cleanVerdict}\n\n${p2}` : cleanVerdict, lang);
+    if (candidate.length <= 418) return candidate;
+  }
+
+  let twoPara = sanitizeOfflineReply(bodyP2Base ? `${cleanVerdict}\n\n${bodyP2Base}` : cleanVerdict, lang);
   if (twoPara.length > 415) {
     const budget = Math.max(80, 412 - cleanVerdict.length - 4);
     const trimmedStory = cleanStory.length > budget ? `${cleanStory.slice(0, Math.max(0, budget - 3)).trimEnd()}...` : cleanStory;
-    twoPara = `${cleanVerdict}\n\n${trimmedStory}`;
+    twoPara = sanitizeOfflineReply(`${cleanVerdict}\n\n${trimmedStory}`, lang);
   }
   return twoPara.length <= 418 ? twoPara : `${twoPara.slice(0, 415).trimEnd()}...`;
 }
@@ -1865,7 +1999,7 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   const recentTexts = getRecentSatiTexts(state, 2);
   const turnSeed = (Array.isArray(state?.chatHistory) ? state.chatHistory.length : 0) + (Number(state?.deckNumber) || 1);
   const { topic, subDomain, intent, isBroadOpen, isAgeTiming } = detectTopicAndIntent(q, state.lastTopic);
-  const qProfile = { topic, subDomain, intent, isAgeTiming, rawQuestion: q };
+  const qProfile = { topic, subDomain, intent, isBroadOpen, isAgeTiming, rawQuestion: q };
   const isRepeat = isRepeatedTopicIntent(state, q, topic, intent);
   state.lastTopic = topic;
 
@@ -1874,6 +2008,23 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     const pickIdx = selectRelevantNatalIndices(topic, intent, q);
     refCards = pickIdx.map((i) => refCards[i]);
   }
+
+  const readingMode = options?.isSameSpreadFollowUp
+    ? 'same_spread_chat'
+    : (options?.isExpandFollowUp ? 'expand_draw' : 'main_spread');
+  const rawHist = Array.isArray(state?.chatHistory) ? state.chatHistory : [];
+  const scopedHist = typeof state?.deckResetAtIndex === 'number' ? rawHist.slice(state.deckResetAtIndex) : rawHist;
+  const filteredHist = scopedHist.filter((h) => h && !h.isDrawAction && !h.isExpandAction);
+  const isUserEntry = (h) => h?.role === 'user' || (!h?.role && !['สติ', 'Sati', '思谛'].includes(h?.speaker));
+  const lastHist = filteredHist[filteredHist.length - 1];
+  const lastIsCurrentQ = Boolean(lastHist && isUserEntry(lastHist) && String(lastHist.text || '').trim() === q);
+  const priorHistForPsych = (lastIsCurrentQ ? filteredHist.slice(0, -1) : filteredHist).map((h) => ({
+    ...h,
+    role: isUserEntry(h) ? 'user' : 'sati'
+  }));
+  const isFirstTurn = readingMode === 'main_spread'
+    && !priorHistForPsych.some((h) => h.role === 'user')
+    && (Number(state?.deckNumber) || 1) <= 1;
 
   const outcomeCard = refCards[refCards.length - 1];
   const spreadTone = computeSpreadScore(refCards);
@@ -1917,11 +2068,46 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     qProfile,
     { lang, cards: refCards, isNatal10: cards?.length === 10 }
   );
+  const thai7N9B = computeThai7Number9Base(
+    state.user,
+    qProfile,
+    { lang, annualThaksa: state.user?.annualThaksa || null, cards: refCards }
+  );
+  const quintessence = computeTarotQuintessence(refCards, { lang, questionProfile: qProfile });
+  const mindfulPlan = buildMindfulCommunicationPlan(
+    q,
+    refCards,
+    state.user,
+    {
+      annualThaksa: state.user?.annualThaksa || null,
+      domainThaksa: thaksaFocus,
+      thai7N9B,
+      quintessence
+    },
+    {
+      lang,
+      history: priorHistForPsych,
+      questionProfile: qProfile,
+      readingMode,
+      isNatal10: cards?.length === 10,
+      isFirstTurn,
+      isRepeat,
+      recentTexts,
+      turnSeed
+    }
+  );
+  if (mindfulPlan.crisisFlag) {
+    return buildOfflineCrisisReply(lang, nick, mindfulPlan, options);
+  }
+
   const upcomingThaksa = (isAgeTiming || intent === 'timing')
     ? computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, { lang })
     : null;
   const rawThaiCue = thaksaFocus?.shortOfflineClause || '';
   const thaiAstroCue = rawThaiCue && !recentTexts.join(' ').includes(rawThaiCue.slice(0, 22)) ? rawThaiCue : '';
+  const thai7N9BClause = thai7N9B?.available ? (thai7N9B.shortOfflineClause || '') : '';
+  const quintClause = quintessence?.shortOfflineClause || '';
+  const compassClause = mindfulPlan?.offlineCompassClause || '';
   const isContactReturnQ = topic === 'love' && /ทัก|ติดต่อ|ตอบ|กลับมา|ง้อ|คืนดี|reconcil|text|reach out|contact|come back|联系|复合|回来/i.test(q);
 
   if (lang === 'en' || lang === 'zh') {
@@ -2164,19 +2350,40 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
       : pickFreshVariant([`眼下最实在的提醒，${nick}——`, `当下最稳的落脚点，${nick}——`], turnSeed, recentTexts);
 
     if (options?.isSameSpreadFollowUp || options?.isExpandFollowUp) {
-      return assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, refCards, q, topic, subDomain, intent, options, lang, nick);
+      return assembleFollowUpReply(
+        verdict,
+        cardStory,
+        actionAdvice,
+        keyWarnCard,
+        refCards,
+        q,
+        topic,
+        subDomain,
+        intent,
+        options,
+        lang,
+        nick,
+        { thai7N9BClause, quintClause, compassClause }
+      );
     }
 
     return assembleBalancedReply(
       verdict,
       cardStory,
       actionAdvice,
-      isAgeTiming ? { deepSubtext: '' } : subtext,
-      isAgeTiming ? { deep: '' } : psychMirror,
+      isAgeTiming ? { shortLead: '', deepSubtext: '' } : subtext,
+      isAgeTiming ? { short: '', deep: '' } : psychMirror,
       fallbackPrefix,
       isAgeTiming ? false : isRepeat,
       lang,
-      isAgeTiming ? '' : thaiAstroCue
+      {
+        thaiAstroCue: isAgeTiming ? '' : thaiAstroCue,
+        thai7N9BClause,
+        quintClause,
+        compassClause,
+        recentTexts,
+        isAgeTiming
+      }
     );
   }
 
@@ -2390,19 +2597,40 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   ], turnSeed, recentTexts);
 
   if (options?.isSameSpreadFollowUp || options?.isExpandFollowUp) {
-    return assembleFollowUpReply(verdict, cardStory, adviceText, keyWarnCard, refCards, q, topic, subDomain, intent, options, 'th', nick);
+    return assembleFollowUpReply(
+      verdict,
+      cardStory,
+      adviceText,
+      keyWarnCard,
+      refCards,
+      q,
+      topic,
+      subDomain,
+      intent,
+      options,
+      'th',
+      nick,
+      { thai7N9BClause, quintClause, compassClause }
+    );
   }
 
   return assembleBalancedReply(
     verdict,
     cardStory,
     adviceText,
-    isAgeTiming ? { deepSubtext: '' } : subtext,
-    isAgeTiming ? { deep: '' } : psychMirror,
+    isAgeTiming ? { shortLead: '', deepSubtext: '' } : subtext,
+    isAgeTiming ? { short: '', deep: '' } : psychMirror,
     fallbackPrefix,
     isAgeTiming ? false : isRepeat,
     'th',
-    isAgeTiming ? '' : thaiAstroCue
+    {
+      thaiAstroCue: isAgeTiming ? '' : thaiAstroCue,
+      thai7N9BClause,
+      quintClause,
+      compassClause,
+      recentTexts,
+      isAgeTiming
+    }
   );
 }
 
@@ -2952,6 +3180,14 @@ function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, i
   const astroObj = astroIntersection || computeAstroCardIntersection(user, refCards, lang, { questionProfile: qProfile, isNatal10 });
   const astroNote = astroObj?.summary || '';
   const thaksaDomainNote = astroObj?.domainThaksa?.compactPromptBlock || '';
+  const thai7N9B = computeThai7Number9Base(user, qProfile, {
+    lang,
+    annualThaksa: astroObj?.annualThaksa || user?.annualThaksa || null,
+    cards: refCards
+  });
+  const thai7N9BNote = thai7N9B?.available ? thai7N9B.compactPromptLine : '';
+  const quintessence = computeTarotQuintessence(refCards, { lang, questionProfile: qProfile });
+  const quintNote = quintessence?.compactPromptLine || '';
   const isAgeTimingQ = detectTopicAndIntent(question, '').isAgeTiming;
   const upcomingThaksaNote = (isAgeTimingQ || intent === 'timing')
     ? computeUpcomingThaksaWindows(user, astroObj?.annualThaksa || user?.annualThaksa || null, { ...qProfile, isAgeTiming: isAgeTimingQ }, { lang }).compactPromptLine
@@ -2963,7 +3199,7 @@ function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, i
           ? `回到你问的“${question}”：`
           : `เชื่อมเข้าคำถาม "${question}": `)
     : '';
-  return [qEcho + storyLine, subtextNote, psychNote, synergyNote, patternNote, dignityNote, causalNote, revNotes, decanTimingNote, upcomingThaksaNote, astroNote, thaksaDomainNote].filter(Boolean).join('\n\n');
+  return [qEcho + storyLine, subtextNote, psychNote, synergyNote, patternNote, dignityNote, causalNote, revNotes, decanTimingNote, upcomingThaksaNote, astroNote, thaksaDomainNote, thai7N9BNote, quintNote].filter(Boolean).join('\n\n');
 }
 
 /**

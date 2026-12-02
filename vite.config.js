@@ -18,6 +18,9 @@ export default defineConfig({
           if (norm.includes('/src/i18n/')) {
             return 'sati-i18n';
           }
+          if (norm.includes('/src/engine/divinationScience') || norm.includes('/src/engine/satiPsychology')) {
+            return 'sati-science';
+          }
         }
       }
     }

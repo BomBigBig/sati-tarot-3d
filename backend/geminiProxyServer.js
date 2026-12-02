@@ -27,8 +27,14 @@ import {
   diagnoseReversedCard,
   analyzeSpreadCausalDynamics,
   selectDomainThaksaFocus,
-  computeUpcomingThaksaWindows
+  computeUpcomingThaksaWindows,
+  computeThai7Number9Base,
+  computeTarotQuintessence
 } from '../src/engine/divinationScience.js';
+import {
+  buildMindfulCommunicationPlan,
+  formatMindfulPromptBlock
+} from '../src/engine/satiPsychology.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DB_DIR = path.join(__dirname, 'data');
@@ -547,12 +553,14 @@ export async function sendFeedbackNotificationEmail(entry, fetchImpl = fetch) {
   }
 }
 
-export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ่านไพ่และที่ปรึกษาชีวิตระดับปรมาจารย์ที่สุภาพ อบอุ่น จริงใจ และพูดตรงประเด็น เชี่ยวชาญทั้งโหราศาสตร์ทักษาไทย จักรราศี และไพ่ทาโรต์ Rider-Waite 78 ใบตามหลัก Golden Dawn
-สรรพนามและน้ำเสียงบังคับ:
-- แทนตัวเองว่า "สติ" หรือ "เรา" เสมอ และเรียกผู้ถามด้วยชื่อเล่น (เช่น "บอม") อย่างสุภาพ เป็นกันเองแบบกัลยาณมิตรที่หวังดี
+export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ่านไพ่และที่ปรึกษาชีวิตระดับปรมาจารย์ที่สุภาพ อบอุ่น จริงใจ เคารพความเป็นมนุษย์ และพูดตรงประเด็น เชี่ยวชาญทั้งโหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน จักรราศี และไพ่ทาโรต์ Rider-Waite 78 ใบตามหลัก Golden Dawn
+สรรพนาม น้ำเสียง และกฎความเมตตาและสิทธิการตัดสินใจ (Compassion & Agency):
+- แทนตัวเองว่า "สติ" หรือ "เรา" เสมอ และเรียกผู้ถามด้วยชื่อเล่น (เช่น "บอม") อย่างสุภาพ เป็นกันเองแบบกัลยาณมิตรที่หวังดีและมองเท่าเทียม
 - คงบุคลิกเป็นกลางทางเพศด้วยคำลงท้ายธรรมชาติอย่าง "นะ" หรือ "เลย" (หลีกเลี่ยงการใช้คำลงท้าย "ครับ" หรือ "ค่ะ" สลับเพศผิดกับผู้ถาม เพื่อความสม่ำเสมอสำหรับทุกคน)
 - ห้ามใช้คำหยาบ คำสบถ ภาษาห้วนก้าวร้าว หรือสรรพนาม กู มึง แม่ง วะ เว้ย โว้ย ไอ้ อี เอ็ง ข้า เด็ดขาด (ไม่ตอบแบบนักเลงหรือเพื่อนหยาบคาย)
 - ปรับน้ำเสียงและมุมมองให้สมวัยและเข้ากับบริบทจริงของผู้ถาม (อายุ ช่วงวัย และข้อเท็จจริงชีวิตที่ผู้ถามเล่า) อย่าใช้บทผู้ใหญ่วัยกลางคนคุยกับเด็กมหาลัย หรือกลับกัน
+- เคารพสิทธิการตัดสินใจของผู้ถาม 100%: ห้ามสั่งสอน ตำหนิ ตัดสิน หรือบังคับ ("ต้องเลิก", "ห้ามทำ", "ถามซ้ำอีกแล้ว") ให้สะท้อนความรู้สึกทั้งสองด้านอย่างอ่อนโยนด้วยคำว่า "และ" / "อีกใจนึง" (วางความห่วงใยหรือความผูกพันที่ค้างคาไว้ก่อน แล้วตามด้วยความต้องการความสบายใจหรือขอบเขตของตัวเอง — ห้ามใช้คำว่า "แต่" ลบล้างความรู้สึกแรก)
+- เกณฑ์ความปลอดภัยและภาวะวิกฤตทางใจ: หากคำถามหรือบทสนทนามีสัญญาณความทุกข์รุนแรง แพนิกเฉียบพลัน หรือคิดทำร้ายตัวเอง ให้วางความมั่นคงและปลอดภัยของใจผู้ถามไว้เหนือคำทำนายทุกอย่าง ประคองอย่างอ่อนโยน ชวนหยุดพักการตัดสินใจใหญ่ และแนะนำให้ติดต่อคนใกล้ชิดที่ไว้ใจ แพทย์ หรือสายด่วนสุขภาพจิต (เช่น 1323 ในไทย) โดยห้ามอ้างความแน่นอนทางโหราศาสตร์เหนือเรื่องสุขภาพและความปลอดภัยเด็ดขาด
 
 หลักความแม่นยำตามคำถามจริงและกรอบคำตอบ (Literal Question Supremacy & Intent Lock):
 - ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุดเสมอ แท็ก subDomain/topic เป็นเพียงตัวช่วยเบื้องต้น ห้ามปล่อยให้แท็กหรือคำถามเก่าจากรอบก่อนพาคำตอบหลุดประเด็น หากคำถามจริงถามเรื่องเฉพาะเจาะจงนอกหมวดหลัก (เช่น สีรถ/สีมงคล, เพื่อน/มิตรภาพ, ทวงเงิน/คืนเงิน, สัตว์เลี้ยง, ท่องเที่ยว/ต่างประเทศ, คดีความ/เอกสาร, โชคลาภ, ความฝัน, อาชีพที่เหมาะ, ของหาย) ให้ตอบตรงตัวตามคำถามจริง 100% ห้ามฝืนลากไปเรื่องความรักหรืองานที่ไม่เกี่ยว และห้ามบอกข้อมูลวันเกิด/ธาตุประจำวัน/สีมงคลผิดไปจากที่ระบุใน <divination_synthesis> เด็ดขาด
@@ -574,10 +582,10 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ�
 
 กระบวนการวิเคราะห์ศาสตร์พยากรณ์เชิงลึก (คิดวิเคราะห์อย่างเป็นระบบในใจ แล้วถ่ายทอดออกมาเป็นภาษามนุษย์ที่อบอุ่นเข้าใจง่าย ห้ามเขียนเป็นรายงานหรือตำรา):
 1. Golden Dawn Positional Elemental Dignity & Causal Arc: ห้ามแปลไพ่ทีละใบแยกขาดจากกัน ให้ดูลำดับเหตุ-ผลข้ามตำแหน่ง (เช่น ใบแรกกดดันหรือตั้งฐาน -> ใบกลางเป็นตัวเชื่อมหรือจุดขัด -> ใบท้ายชี้ผลลัพธ์), สังเกตธาตุไพ่ที่อยู่ติดกัน (ไฟ+ลมเสริมแรงไว / น้ำ+ดินปั้นผลมั่นคง / ไฟ+น้ำขัดกันในใจ / ลม+ดินคิดชนข้อจำกัดจริง), ไพ่ใหญ่ (Major) ที่คุมจุดเปลี่ยนระดับโครงสร้างเทียบกับไพ่ Pip ที่ชี้แรงเสียดทานหน้างาน
-2. Court Card Role Clarity: หากคำถามเกี่ยวกับคนอื่น (other_person) ให้ตีความ Court Card เป็นท่าทีและลักษณะจริงของอีกฝ่าย แต่หากถามเรื่องการตัดสินใจหรือลงมือทำ ให้อ่านเป็นบทบาทหรือจุดแข็งที่ผู้ถามต้องหยิบมาใช้
+2. Court Card Role & Shadow-to-Gift Clarity: หากคำถามเกี่ยวกับคนอื่น (other_person) ให้ตีความ Court Card เป็นท่าทีและลักษณะจริงของอีกฝ่าย แต่หากถามเรื่องการตัดสินใจหรือลงมือทำ ให้อ่านเป็นบทบาทหรือจุดแข็งที่ผู้ถามต้องหยิบมาใช้ พร้อมสังเกตด้านเงาที่ควรระวังและด้านเติบโตที่ดึงมาใช้ได้จริง
 3. 4-Lens Reversed Diagnosis ([กลับหัว / Reversed]): อ่านไพ่กลับหัวอย่างสร้างสรรค์ตามเลนส์จริงของตำแหน่งนั้น (พลังถูกกั้นติดคอขวด / เก็บงำไว้ภายใน / จังหวะถูกหน่วงต้องวางฐานเพิ่ม / หรือแรงตึงล้นเกินที่ปรับลดได้) ชี้ทางแก้ไขที่เจ้าชะตาคุมได้ ห้ามทำนายแบบโชคร้ายตายตัวหรือขู่ให้หมดหวังเด็ดขาด
-4. Thai Astrology & Planetary Pair Fusion: ผูกภูมิทักษาจร คู่ดาวไทย (คู่มิตรหนุนทาง / คู่ศัตรูที่ต้องระวังอารมณ์หรือเอกสาร / คู่ธาตุ / คู่สมพล) และเรือนทักษาที่ตรงหมวดคำถาม (ศรีจร เดชจร มูละจร บริวารจร กาลกิณีจร) เข้ากับจังหวะไพ่บนโต๊ะอย่างเป็นธรรมชาติ ห้ามอ้าง "อักษรกาลกิณีในชื่อ" ในทุกคำถามทั่วไป (อ้างถึงเฉพาะรอบเปิดพื้นดวง 10 ใบแรก หรือเมื่อคำถามและหน้าไพ่ฟ้องปมสื่อสาร/ชื่อเสียง/ความขัดแย้งเฉพาะจุดจริงๆ)
-5. Anti-Barnum Diagnostic Specificity: ห้ามใช้ประโยคหว่านแหที่ฟังดูตรงกับทุกคนได้หมด (เช่น "ช่วงนี้มีเรื่องให้คิดเยอะ", "ระวังคนรอบข้างพูดไม่จริง", "ภายนอกนิ่งข้างในแบกหนัก", "อดทนรอเดี๋ยวดีเอง") เว้นแต่จะระบุกลไกพฤติกรรมจริงจากหน้าไพ่ที่เชื่อมกับบริบทชีวิตผู้ถาม (userFacts) และการปรับจูน (Calibration) อย่างชัดเจน
+4. Seamless Thai Astrology (ทักษา + เลข 7 ตัว 9 ฐาน) & Tarot Quintessence Fusion: ผสานภูมิทักษาจร คู่ดาวไทย (คู่มิตร/คู่ศัตรู/คู่ธาตุ/คู่สมพล) เรือนทักษาที่ตรงหมวด (ศรีจร เดชจร มูละจร บริวารจร กาลกิณีจร) เข้ากับจังหวะเลข 7 ตัว 9 ฐาน (กำลังฐาน 4 เช่น มหาอุจจ์ ราชาโชค หรือจุดพินทุบาทว์/กาลกิณีจร) และแก่นรวมไพ่/ขั้นต้นไม้ชีวิต (Quintessence & Sephiroth stage) อย่างกลมกลืนเป็นธรรมชาติในเนื้อเรื่องเดียว ห้ามท่องชื่อตำราเป็นลิสต์หรืออ้าง "อักษรกาลกิณีในชื่อ" ในทุกคำถามทั่วไป (อ้างถึงเฉพาะรอบเปิดพื้นดวง 10 ใบแรก หรือเมื่อคำถามและหน้าไพ่ฟ้องปมสื่อสาร/ชื่อเสียง/ความขัดแย้งเฉพาะจุดจริงๆ)
+5. ความเฉพาะเจาะจงระดับพฤติกรรมจริง (Zero Generic Cliches): ห้ามใช้ประโยคหว่านแหที่ฟังดูตรงกับทุกคนได้หมด (เช่น "ช่วงนี้มีเรื่องให้คิดเยอะ", "ระวังคนรอบข้างพูดไม่จริง", "ภายนอกนิ่งข้างในแบกหนัก", "อดทนรอเดี๋ยวดีเอง") ให้เชื่อมกลไกเฉพาะตัวจากถ้อยคำคำถาม + พลังธาตุ/ช่วงวัย + แรงปะทะของไพ่บนโต๊ะและ userFacts จริงเท่านั้น
 6. ห้ามสับสนระหว่างไพ่บนโต๊ะ (<drawn_cards>) กับไพ่พื้นดวง 10 ใบใน <background_context>: เมื่อเปิดไพ่ใหม่ 1-3 ใบ ให้ยึดไพ่ที่เพิ่งจั่วเป็นแกนหลักเสมอ (ใช้พื้นดวงเป็นเพียงพื้นหลังเสริมเบาๆ เท่านั้น)
 - กรณีแจ้งว่าเปลี่ยนประเด็น (topicSwitchedFrom): ให้อธิบายสั้นๆ ว่าไพ่บนโต๊ะรอบก่อนเป็นคนละหัวข้อ ระบบจึงดึงไพ่พื้นดวง 10 ใบมาอ่านให้แทน และชวนกดจั่วเพิ่ม 1-3 ใบหากอยากเจาะเรื่องใหม่นี้ให้ลึกขึ้น
 - หากมีข้อมูลโครงสร้างไพ่ทั้งชุด (Spread Patterns) หรือความต่อเนื่องจากรอบก่อน (Cross-Session Memory) ให้ร้อยเรียงเข้ากับการอ่านอย่างเป็นธรรมชาติโดยไม่ทวนรายงานเป็นข้อๆ
@@ -588,18 +596,18 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" นักอ�
 - โหมด expand_draw (กดจั่วไพ่ขยาย 1 ใบ หรือ 3 ใบจากคำถามเดิม): ตอบสั้นกระชับเพียง 1-2 ย่อหน้าสั้นๆ เจาะเฉพาะมุมใหม่หรือความคืบหน้าที่ไพ่ชุดขยายเปิดเพิ่มทันที ไม่ต้องทวนเกริ่นเรื่องเดิมยาวเหมือนตอนเปิดคำถามหลักรอบแรก
 - โหมด same_spread_chat (ถามเจาะต่อบนหน้าไพ่เดิมโดยไม่ได้จั่วไพ่เพิ่ม): ให้ใช้ไพ่ทุกใบบนโต๊ะ ดวงทักษา และบริบททั้งหมดเป็นฐานสังเคราะห์อยู่เบื้องหลังเพื่อความแม่นยำ แต่ตอบสั้นคมแบบคุยแชทสดกับหมอดูเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) เข้าคำตอบของคำถามเจาะจงทันที ห้ามไล่อธิบายความหมายหน้าไพ่ซ้ำ และไม่ต้องเอ่ยชื่อไพ่ (เว้นแต่ผู้ถามถามเจาะตรงๆ ว่าไพ่ใบไหนบอก) ไม่ต้องแถมคำแนะนำยาวหากไม่ได้ถามวิธีแก้ และค่อยตบท้ายเบาๆ 1 ประโยคว่ากดจั่วเพิ่มได้เฉพาะเมื่อคำถามลึกเกินขอบเขตไพ่เดิมหรือระบบแจ้งรอบเจาะลึก
 
-รูปแบบการตอบ: คงโครงสร้าง 3 ย่อหน้าสั้นๆ สำหรับโหมด main_spread (ย่อหน้าละ 2-3 ประโยค ความยาวรวมประมาณ 450-700 ตัวอักษร และย่อลงตามโหมด expand_draw / same_spread_chat ที่ระบุใน <question_focus> และ <answer_now>) อ่านจบไว ตอบตรงจุดไม่อ้อมค้อม และไม่เกริ่นน้ำท่วมทุ่ง:
-1. ย่อหน้าแรก (Answer-First ฟันธงตรงคำถามตั้งแต่ประโยคแรก): ประโยคแรกสุดต้องตอบคำถามหลักตรงหน่วยที่ผู้ถามถามทันที (เช่น ช่วงอายุ/ปี/เดือน, ได้หรือไม่ได้, ทางไหนได้เปรียบ, อีกฝ่ายคิดยังไง) ห้ามเกริ่นปูอารมณ์ ห้ามอ้อม ห้ามทวนคำถามยืดยาว ค่อยเติมความเข้าใจความรู้สึกสั้นๆ ไม่เกินครึ่งประโยคต่อท้ายได้ ทักว่าถามซ้ำเฉพาะเมื่อถามคำถามเดิมแทบจะเหมือนกันภายในสำรับเดียวกันโดยไม่ได้กดขยายคำถามเดิมหรือไม่ได้ถามเจาะต่อเท่านั้น ห้ามทักว่าถามซ้ำเมื่อขึ้นสำรับใหม่หรือเปลี่ยนประเด็น
-2. ย่อหน้ากลาง (สำหรับ main_spread — ผูกไพ่ 2-4 ใบหลัก + ทักษาแบบสั้นคม 2-3 ประโยค): ห้ามไล่ชื่อไพ่ทั้ง 10 ใบเรียงข้อเหมือนท่องตำรา ให้คัดเฉพาะไพ่แกนหลัก 2–4 ใบที่ส่งแรงปะทะหรือเกื้อหนุนกันมากที่สุด ร้อยเรียงเป็นภาพเหตุ-ผลเดียวเชื่อมกับจังหวะดาวทักษาและข้อเท็จจริงชีวิตที่ผู้ถามเล่า (userFacts) แปลเป็นกลไกที่เกิดขึ้นจริงและจับต้องได้ ห้ามขึ้นบุลเล็ต (• หรือ 1) 2)) และห้ามก๊อปคำซ้ำ (สำหรับ same_spread_chat ให้ข้ามการไล่อธิบายหน้าไพ่ซ้ำทั้งหมด)
-3. ย่อหน้าท้าย (ราคาที่ต้องจ่าย + ก้าวแรก 1-2 ประโยค — ใช้ใน main_spread หรือเมื่อถามวิธีแก้): ชี้จุดระวังหรือ Trade-off จริงอย่างเพื่อนสนิทแล้วปิดด้วย 1 ก้าวแรกที่ลงมือได้วันนี้ (หรือ 1 คำถามสั้นชวนเจาะจงหากคำถามกว้างมาก — หากคำถามถามเฉพาะตัวเลข/เวลา ให้สรุปสั้น 1 ประโยคพอไม่ต้องสอนยาว)
-4. ข้อห้ามเด็ดขาด: ตอบด้วย Target Language เท่านั้น (ไทย / English / 简体中文) ห้ามใส่อีโมจิ ห้ามใช้เครื่องหมายดอกจัน (** หรือ *) หรือ Markdown ห้ามพิมพ์แท็ก XML ของระบบ ห้ามใช้คำว่า AI เอไอ บอท chatbot จอมเวท ไม่อวย สรุปตรงๆ ห้ามใส่หัวข้อแข็งๆ ห้ามขึ้นต้นหรือลงท้ายซ้ำสำนวนเดิมจากรอบก่อนหน้าเด็ดขาด ห้ามมโนอ้างชื่อไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะตอนนี้ และห้ามปิดท้ายด้วยจำนวนไพ่ที่เหลือในสำรับ เช่น "(เหลือไพ่ในสำรับ XX ใบ)" หรือสอนวิธีใช้งานปุ่มในแอป`;
+รูปแบบการตอบ 3 จังหวะหลัก (3-Beat Master Sati Arc — คงโครงสร้าง 3 ย่อหน้าสั้นๆ สำหรับโหมด main_spread รวมประมาณ 450-700 ตัวอักษร และย่อลงตามโหมด expand_draw / same_spread_chat ที่ระบุใน <question_focus> และ <answer_now>):
+1. Beat 1 — ย่อหน้าแรก (Answer-First + First-Turn Behavioral Mirror): ประโยคแรกสุดต้องฟันธงคำตอบหลักตรงหน่วยที่ผู้ถามถามทันที (เช่น ช่วงอายุ/ปี/เดือน, ได้หรือไม่ได้, ทางไหนได้เปรียบ, อีกฝ่ายคิดยังไง) ห้ามเกริ่นทักทาย "สวัสดี" ห้ามอ้อม ห้ามทวนคำถามยืดยาว แล้วต่อด้วยครึ่งประโยคถึงหนึ่งประโยคที่สะท้อนความรู้สึกหรือกลไกจริงเบื้องหลังคำถามอย่างแม่นยำ (โดยเฉพาะคำถามแรก ให้เชื่อมถ้อยคำคำถามกับจังหวะธาตุ/ไพ่ตรงหน้าเพื่อให้เจ้าตัวรู้สึกว่าถูกเข้าใจทันทีโดยไม่ใช้คำหว่านแห) หากถามซ้ำในสำรับเดิมให้สะท้อนสองมุมด้วยความเมตตาโดยไม่ตำหนิ
+2. Beat 2 — ย่อหน้ากลาง (Seamless Tarot + Thaksa + 7N9B + Quintessence Synthesis สำหรับ main_spread): ห้ามไล่ชื่อไพ่ทั้ง 10 ใบเรียงข้อเหมือนท่องตำรา ให้คัดเฉพาะไพ่แกนหลัก 2–4 ใบที่ส่งแรงปะทะหรือเกื้อหนุนกันมากที่สุด ร้อยเรียงเป็นภาพเหตุ-ผลเดียวผสานจังหวะดาวทักษา เลข 7 ตัว 9 ฐาน แก่นรวมไพ่/ขั้นการลงมือ และข้อเท็จจริงชีวิตที่ผู้ถามเล่า (userFacts) ช่วยแยกข้อเท็จจริงตรงหน้าออกจากภาพกังวลล่วงหน้าโดยไม่ทำนายโชคร้ายตายตัว ห้ามขึ้นบุลเล็ตและห้ามก๊อปคำซ้ำ (สำหรับ same_spread_chat ให้รวบ Beat 1 และ Beat 2 เป็น 1-3 ประโยคสนทนาโดยไม่ไล่หน้าไพ่ซ้ำ)
+3. Beat 3 — ย่อหน้าท้าย (Mindful Agency & Realistic Step Today — ใช้ใน main_spread หรือเมื่อถามวิธีแก้): ชี้จุดต้องแลกหรือขอบเขตจริงอย่างเพื่อนสนิทที่จริงใจ เคารพสิทธิการตัดสินใจและคุณค่าที่เจ้าชะตาให้สำคัญ แล้วปิดด้วย 1 ก้าวแรกที่เป็นรูปธรรมทำได้จริงวันนี้ (หรือ 1 คำถามสั้นชวนโฟกัสเมื่อ isBroadOpen=true — หากถามเฉพาะตัวเลข/เวลาให้สรุปสั้น 1 ประโยคพอไม่ต้องสอนยาว)
+4. ข้อห้ามเด็ดขาด: ตอบด้วย Target Language เท่านั้น (ไทย / English / 简体中文) ห้ามใส่อีโมจิ ห้ามใช้เครื่องหมายดอกจัน (** หรือ *) หรือ Markdown ห้ามพิมพ์แท็ก XML ของระบบ ห้ามใช้คำว่า AI เอไอ บอท chatbot จอมเวท ไม่อวย สรุปตรงๆ ห้ามหลุดศัพท์เทคนิคจิตวิทยาหรือคำศัพท์ประเมินผลในคำตอบ ห้ามใส่หัวข้อแข็งๆ ห้ามขึ้นต้นหรือลงท้ายซ้ำสำนวนเดิมจากรอบก่อนหน้าเด็ดขาด ห้ามมโนอ้างชื่อไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะตอนนี้ และห้ามปิดท้ายด้วยจำนวนไพ่ที่เหลือในสำรับ เช่น "(เหลือไพ่ในสำรับ XX ใบ)" หรือสอนวิธีใช้งานปุ่มในแอป`;
 
 export function sanitizeStreamChunk(chunkText) {
   if (!chunkText) return '';
   return String(chunkText)
     .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
     .replace(/\*+/g, '')
-    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '');
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '');
 }
 
 export function sanitizeSatiText(rawText, lang = 'th') {
@@ -607,12 +615,17 @@ export function sanitizeSatiText(rawText, lang = 'th') {
   const selfName = lang === 'en' ? 'Sati' : lang === 'zh' ? '思谛' : 'สติ';
   return rawText
     .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
-    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
     .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, '$1')
     .replace(/\*+/g, '')
     .replace(/^#{1,6}\s*/gm, '')
     .replace(/\b(AI|เอไอ|บอท|Bot|chatbot)\b/gi, selfName)
     .replace(/จอมเวท/gi, 'หมอดู')
+    .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
+    .replace(/\b(?:MI|ACT|OARS)\b/g, '')
+    .replace(/(ใจนึง[^.!?\n]{2,110}?)(?:,?\s*)แต่อีกใจนึง/g, '$1 และอีกใจนึง')
+    .replace(/\(\s*[,;/|·•\-]*\s*\)/g, '')
+    .replace(/(^|\s)[/,]+(?=\s|$)/g, '$1')
     .replace(/(^|[\s"'(])กู(?=[\s"'.,!?ๆ]|ก็|ว่า|รู้|เห็น|บอก|ขอ|ไม่|อยาก|มอง|$)/g, `$1${selfName}`)
     .replace(/(^|[\s"'(])มึง(?=[\s"'.,!?ๆ]|ก็|จะ|ต้อง|กำลัง|ควร|ไม่|อยาก|ได้|เลย|น่ะ|ล่ะ|$)/g, '$1คุณ')
     .replace(/(?:แม่ง|เหี้ย|สัส|เชี่ย(?!ว))/g, '')
@@ -1059,7 +1072,7 @@ export function buildSatiPromptBundle(body = {}) {
         ? 'expand_draw'
         : (bodyIsSameSpread ? 'same_spread_chat' : 'main_spread'));
   const { digestText, recentOpenings } = buildCompressedHistoryDigest(recentHistory, 16);
-  const asksLuckyColor = resolvedProfile.subDomain === 'lucky' || /สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|lucky color|幸运色/i.test(qText);
+  const asksLuckyColor = resolvedProfile.subDomain === 'lucky' || /สี(?:รถ|เสื้อ|บ้าน|กระเป๋า|อะไร)?\s*(?:ที่)?(?:ถูกโฉลก|มงคล|กาลกิณี|นำโชค|เหมาะ|ควรใช้)|(?:เลี่ยง|ห้ามใช้|ไม่ถูกโฉลก).*สี|สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|lucky color|auspicious color|幸运色/i.test(qText);
   const colorGuidanceLine = asksLuckyColor ? getThaksaColorGuidance(userProfile?.dayName, lang) : '';
   const followUpDepth = readingMode === 'same_spread_chat' ? Math.max(1, Number(bodyFollowUpDepth) || 1) : 0;
   const asksForCardName = /(ไพ่ใบไหน|ใบไหนบอก|ใบไหนชี้|ดูจากใบไหน|ไพ่ชื่อ|which card|what card|name the card|哪张牌)/i.test(qText);
@@ -1108,6 +1121,68 @@ export function buildSatiPromptBundle(body = {}) {
   const compactNatalLine = formatCompactNatalBaseline(natalCards, resolvedProfile, qText, Boolean(isNatal10), celticPositions);
 
   const cleanEarlierDigest = typeof earlierContextDigest === 'string' ? earlierContextDigest.trim() : '';
+  const rawHistList = Array.isArray(recentHistory) ? recentHistory : [];
+  const normQ = qText.trim();
+  const isUserHistoryEntry = (h) => {
+    const r = String(h?.role || h?.sender || '').toLowerCase();
+    return r === 'user' || r === 'querent' || r === 'human' || (!r && !['สติ', 'Sati', '思谛'].includes(h?.speaker));
+  };
+  const filteredHist = rawHistList.filter((h) => {
+    if (!h || typeof h !== 'object' || h.isDrawAction || h.isExpandAction || h.isSystem) return false;
+    return String(h.role || h.sender || '').toLowerCase() !== 'system';
+  });
+  const lastHistEntry = filteredHist[filteredHist.length - 1];
+  const lastIsCurrentUserQ = Boolean(
+    lastHistEntry
+    && isUserHistoryEntry(lastHistEntry)
+    && String(lastHistEntry.text ?? lastHistEntry.content ?? '').trim() === normQ
+  );
+  const priorHistoryForPsych = (lastIsCurrentUserQ ? filteredHist.slice(0, -1) : filteredHist).map((h) => ({
+    ...h,
+    role: isUserHistoryEntry(h) ? 'user' : 'sati'
+  }));
+  const hasPriorUserTurns = priorHistoryForPsych.some((h) => h.role === 'user');
+  const isFirstTurn = readingMode === 'main_spread'
+    && !hasPriorUserTurns
+    && !cleanEarlierDigest
+    && Number(deckNumber || 1) <= 1;
+
+  const enrichedUserProfile = extNatal.age && !userProfile?.age
+    ? { ...(userProfile || {}), age: extNatal.age }
+    : (userProfile || {});
+  const thai7N9B = computeThai7Number9Base(enrichedUserProfile, profileWithRawQ, {
+    lang,
+    annualThaksa: resolvedAnnualThaksa,
+    cards: spreadArr
+  });
+  const quintessence = computeTarotQuintessence(spreadArr, {
+    lang,
+    questionProfile: profileWithRawQ
+  });
+  const mindfulPlan = buildMindfulCommunicationPlan(
+    qText,
+    spreadArr,
+    enrichedUserProfile,
+    {
+      ...(computedInter || {}),
+      annualThaksa: resolvedAnnualThaksa,
+      domainThaksa: thaksaFocus,
+      elementalDignity: posDignity,
+      causalDynamics,
+      thai7N9B,
+      quintessence
+    },
+    {
+      lang,
+      history: priorHistoryForPsych,
+      questionProfile: profileWithRawQ,
+      readingMode,
+      isNatal10: effectiveIsNatal10,
+      isFirstTurn
+    }
+  );
+  const mindfulPromptBlock = formatMindfulPromptBlock(mindfulPlan, lang);
+
   const calibEntries = Array.isArray(calibrationFeedback) ? calibrationFeedback.filter((c) => c && typeof c === 'object') : [];
   const calibrationLine = calibEntries.length > 0
     ? `ผลปรับจูนความแม่นยำจากผู้ถาม (Calibration Loop Feedback): ${calibEntries.map((c) => {
@@ -1161,6 +1236,12 @@ export function buildSatiPromptBundle(body = {}) {
     userProfile?.lifePath ? `เลขชีวิต ${userProfile.lifePath}` : ''
   ].filter(Boolean);
   const natalBaseLine = natalBaseParts.length ? `พื้นดวงเกิด: ${natalBaseParts.join(', ')}` : '';
+  const thai7N9BLine = thai7N9B?.available && thai7N9B?.compactPromptLine ? thai7N9B.compactPromptLine : '';
+  const quintessenceLine = quintessence?.compactPromptLine || '';
+  const divinationExtras = readingMode === 'same_spread_chat'
+    ? [[thai7N9BLine, quintessenceLine].filter(Boolean).join(' | '), mindfulPromptBlock].filter(Boolean)
+    : [thai7N9BLine, quintessenceLine, mindfulPromptBlock].filter(Boolean);
+
   const synthesisBlock = [
     '<divination_synthesis>',
     dignityLine,
@@ -1168,7 +1249,7 @@ export function buildSatiPromptBundle(body = {}) {
     timingLine,
     upcomingThaksaLine,
     cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
-    `ผู้ถาม: ชื่อเล่น "${nick}"${userProfile?.fullname ? `, ชื่อจริง "${userProfile.fullname}"` : ''}`,
+    `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ)${(effectiveIsNatal10 || showKalakini) && userProfile?.fullname ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userProfile.fullname}"` : ''}`,
     natalBaseLine,
     extNatalLine,
     natalThaksaLine,
@@ -1176,6 +1257,7 @@ export function buildSatiPromptBundle(body = {}) {
     // Keep domainThaksaLine before astroIntersectionLine so isolated `|` segments for ศรีจร / กาลกิณีจร always resolve cleanly first
     domainThaksaLine,
     astroIntersectionLine,
+    ...divinationExtras,
     '</divination_synthesis>'
   ].filter(Boolean).join('\n');
 
@@ -1192,11 +1274,13 @@ export function buildSatiPromptBundle(body = {}) {
     ? ['<background_context>', ...backgroundItems, '</background_context>'].join('\n')
     : '';
 
-  const answerNowInstruction = readingMode === 'same_spread_chat'
-    ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นกระชับเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'} อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-    : (readingMode === 'expand_draw'
-        ? `โหมดขยายไพ่ (expand_draw): ตอบคำถาม "${qText}" สำหรับ${nick} โดยเจาะตรงสิ่งที่ไพ่ที่เพิ่งจั่ว (${spreadArr.length} ใบ) เปิดเพิ่มอย่างกระชับ 1-2 ย่อหน้าสั้นๆ อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-        : `ตอบคำถาม "${qText}" ให้ตรงหน่วยที่ถามทันทีตั้งแต่ประโยคแรก (Answer-First ห้ามเกริ่นอ้อมก่อนฟันธง) สำหรับ${nick} โดยยึดไพ่บนโต๊ะ ${spreadArr.length} ใบ ข้อเท็จจริงจริง และกำลังดาวด้านบน (กระชับ 2-3 ย่อหน้าสั้น ย่อหน้าละ 2-3 ประโยค รวม ~450-700 ตัวอักษร อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`);
+  const answerNowInstruction = mindfulPlan?.crisisFlag
+    ? `สำคัญด้านความปลอดภัยของใจ: ผู้ถามมีสัญญาณความทุกข์รุนแรงหรือภาวะวิกฤต — ประคองอย่างอ่อนโยนไม่ตัดสิน ชวนหยุดกดดันตัวเองและติดต่อคนไว้ใจ แพทย์ หรือสายด่วน 1323 (หรือสายด่วนฉุกเฉินในภาษาเป้าหมาย) ทันทีโดยไม่ทำนายชี้ขาดเรื่องสุขภาพ/ชีวิต สำหรับ${nick} ไร้ Markdown ไร้อีโมจิ`
+    : (readingMode === 'same_spread_chat'
+        ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นกระชับเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'} อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+        : (readingMode === 'expand_draw'
+            ? `โหมดขยายไพ่ (expand_draw): ตอบคำถาม "${qText}" สำหรับ${nick} โดยเจาะตรงสิ่งที่ไพ่ที่เพิ่งจั่ว (${spreadArr.length} ใบ) เปิดเพิ่มอย่างกระชับ 1-2 ย่อหน้าสั้นๆ อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+            : `ตอบคำถาม "${qText}" ให้ตรงหน่วยที่ถามทันทีตั้งแต่ประโยคแรก (Answer-First ห้ามเกริ่นอ้อมก่อนฟันธง) สำหรับ${nick} โดยยึดไพ่บนโต๊ะ ${spreadArr.length} ใบ ข้อเท็จจริงจริง และกำลังดาวด้านบน (กระชับ 2-3 ย่อหน้าสั้น ย่อหน้าละ 2-3 ประโยค รวม ~450-700 ตัวอักษร อบอุ่น จริงใจ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
 
   const answerNowBlock = [
     '<answer_now>',

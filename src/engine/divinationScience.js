@@ -1525,17 +1525,23 @@ function resolveReferenceAgeYung(userProfile = {}, annual = null, referenceDate 
   return Math.max(1, ageCompleted + 1);
 }
 
-function isWednesdayNightBirthTime(birthTime) {
-  if (birthTime == null || birthTime === '') return false;
+function parseBirthTimeInfo(birthTime) {
+  if (birthTime == null || birthTime === '') return { hour: null, isNightKeyword: false };
   const raw = String(birthTime).trim().toLowerCase();
-  if (raw === 'night' || /กลางคืน|rahu|ราหู/.test(raw)) return true;
+  const isNightKeyword = raw === 'night' || /กลางคืน|rahu|ราหู/.test(raw);
   const m = raw.match(/^(\d{1,2})(?:[:.](\d{1,2}))?(?:\s*(am|pm))?$/i);
-  if (!m) return false;
+  if (!m) return { hour: null, isNightKeyword };
   let hour = parseInt(m[1], 10);
   const ampm = m[3] ? m[3].toLowerCase() : '';
   if (ampm === 'pm' && hour < 12) hour += 12;
   else if (ampm === 'am' && hour === 12) hour = 0;
-  return hour >= 0 && hour <= 23 && (hour >= 18 || hour < 6);
+  return { hour: (hour >= 0 && hour <= 23) ? hour : null, isNightKeyword };
+}
+
+function isWednesdayNightBirthTime(birthTime) {
+  const { hour, isNightKeyword } = parseBirthTimeInfo(birthTime);
+  if (isNightKeyword) return true;
+  return hour !== null && (hour >= 18 || hour < 6);
 }
 
 /**
@@ -1695,6 +1701,907 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
     windows,
     peakWindows,
     cautionWindows,
+    compactPromptLine,
+    shortOfflineClause
+  };
+}
+
+// =============================================================================
+// Section 6: Authentic Thai 7-Number 9-Base Astrology (เลข 7 ตัว 9 ฐาน / มหาสัตตเลข)
+// =============================================================================
+
+const YAM_DAY_CYCLE = Object.freeze([1, 6, 4, 2, 7, 5, 3]);
+
+const THAI_DOW_TO_PLANET = Object.freeze([
+  'sun',
+  'moon',
+  'mars',
+  'mercury',
+  'jupiter',
+  'venus',
+  'saturn'
+]);
+
+const SATTALEKH_HOUSES = Object.freeze([
+  Object.freeze([
+    Object.freeze({ th: 'อัตตะ', en: 'Self & Core', zh: '本我命位' }),
+    Object.freeze({ th: 'หินะ', en: 'Strain & Deficit', zh: '耗损弱位' }),
+    Object.freeze({ th: 'ธานัง', en: 'Liquid Wealth', zh: '资财流通' }),
+    Object.freeze({ th: 'ปิตา', en: 'Father & Mentors', zh: '父辈贵人' }),
+    Object.freeze({ th: 'มาตา', en: 'Mother & Nurture', zh: '母系护持' }),
+    Object.freeze({ th: 'โภคา', en: 'Assets & Property', zh: '田宅蓄产' }),
+    Object.freeze({ th: 'มัชฌิมา', en: 'Balance & Crossroads', zh: '中庸调和' })
+  ]),
+  Object.freeze([
+    Object.freeze({ th: 'ตนุ', en: 'Body & Vitality', zh: '身形元气' }),
+    Object.freeze({ th: 'กดุมภะ', en: 'Wealth & Cash Flow', zh: '财帛宫' }),
+    Object.freeze({ th: 'สหัชชะ', en: 'Peers & Social Circle', zh: '社交人脉' }),
+    Object.freeze({ th: 'พันธุ', en: 'Family & Roots', zh: '家族根基' }),
+    Object.freeze({ th: 'ปุตตะ', en: 'Youth & New Ventures', zh: '创新与子嗣' }),
+    Object.freeze({ th: 'อริ', en: 'Friction & Rivals', zh: '阻力竞对' }),
+    Object.freeze({ th: 'ปัตนิ', en: 'Partner & Commitment', zh: '伴侣合作' })
+  ]),
+  Object.freeze([
+    Object.freeze({ th: 'มรณะ', en: 'Closure & Transition', zh: '蜕变转换' }),
+    Object.freeze({ th: 'สุภะ', en: 'Fortune, Study & Grace', zh: '福德学业' }),
+    Object.freeze({ th: 'กัมมะ', en: 'Career & Duty', zh: '事业职责' }),
+    Object.freeze({ th: 'ลาภะ', en: 'Gains & Windfall', zh: '收获进益' }),
+    Object.freeze({ th: 'พยายะ', en: 'Hidden Drain & Recovery', zh: '隐耗休养' }),
+    Object.freeze({ th: 'ทาสา', en: 'Support & Execution', zh: '协助执行' }),
+    Object.freeze({ th: 'ทาสี', en: 'Service & Detail Work', zh: '事务明细' })
+  ])
+]);
+
+export const BASE4_POWER_META = Object.freeze({
+  3: Object.freeze({ value: 3, key: 'minor_mars', tone: 'caution', th: 'พระอังคารเล็ก', en: 'Minor Mars', zh: '小火星力' }),
+  4: Object.freeze({ value: 4, key: 'minor_mercury', tone: 'neutral', th: 'พระพุธเล็ก', en: 'Minor Mercury', zh: '小水星力' }),
+  5: Object.freeze({ value: 5, key: 'minor_jupiter', tone: 'neutral', th: 'พระพฤหัสบดีเล็ก', en: 'Minor Jupiter', zh: '小木星力' }),
+  6: Object.freeze({ value: 6, key: 'sun_power', tone: 'good', th: 'กำลังพระอาทิตย์', en: 'Solar Power', zh: '太阳主星力' }),
+  7: Object.freeze({ value: 7, key: 'minor_saturn', tone: 'caution', th: 'พระเสาร์เล็ก', en: 'Minor Saturn', zh: '小土星力' }),
+  8: Object.freeze({ value: 8, key: 'mars_power', tone: 'neutral', th: 'กำลังพระอังคาร', en: 'Mars Power', zh: '火星主星力' }),
+  9: Object.freeze({ value: 9, key: 'ketu_grace', tone: 'good', th: 'พระเกตุมงคล', en: 'Ketu Grace', zh: '计都吉力' }),
+  10: Object.freeze({ value: 10, key: 'saturn_power', tone: 'caution', th: 'กำลังพระเสาร์', en: 'Saturn Power', zh: '土星主星力' }),
+  11: Object.freeze({ value: 11, key: 'rajachok', tone: 'good', th: 'ราชาโชค', en: 'Rajachok Fortune', zh: '王者吉运' }),
+  12: Object.freeze({ value: 12, key: 'rahu_power', tone: 'caution', th: 'กำลังพระราหู', en: 'Rahu Power', zh: '罗睺星力' }),
+  13: Object.freeze({ value: 13, key: 'maha_ucha', tone: 'good', th: 'มหาอุจจ์', en: 'Maha Ucha Peak', zh: '大旺高格' }),
+  14: Object.freeze({ value: 14, key: 'chakkraphat', tone: 'good', th: 'จักรพรรดิ', en: 'Chakkraphat Sovereign', zh: '帝星厚格' }),
+  15: Object.freeze({ value: 15, key: 'moon_power', tone: 'good', th: 'กำลังพระจันทร์', en: 'Lunar Power', zh: '月亮主星力' }),
+  16: Object.freeze({ value: 16, key: 'solot', tone: 'good', th: 'โสฬส', en: 'Solot Auspicious', zh: '十六吉格' }),
+  17: Object.freeze({ value: 17, key: 'mercury_power', tone: 'good', th: 'กำลังพระพุธ', en: 'Mercury Power', zh: '水星主星力' }),
+  18: Object.freeze({ value: 18, key: 'maha_chakkraphat', tone: 'good', th: 'มหาจักรพรรดิ', en: 'Maha Chakkraphat', zh: '大帝极格' }),
+  19: Object.freeze({ value: 19, key: 'jupiter_power', tone: 'good', th: 'กำลังพระพฤหัสบดี', en: 'Jupiter Power', zh: '木星主星力' }),
+  20: Object.freeze({ value: 20, key: 'double_saturn', tone: 'caution', th: 'กำลังพระเสาร์คู่', en: 'Double Saturn', zh: '双土重压' }),
+  21: Object.freeze({ value: 21, key: 'venus_power', tone: 'good', th: 'กำลังพระศุกร์', en: 'Venus Power', zh: '金星主星力' })
+});
+
+const DOMAIN_7N9B_COLUMNS = Object.freeze({
+  work: Object.freeze([[2, 2], [0, 0], [2, 3], [2, 1]]),
+  money: Object.freeze([[0, 2], [1, 1], [0, 5], [2, 3]]),
+  love: Object.freeze([[1, 6], [0, 0], [1, 2], [1, 4]]),
+  study: Object.freeze([[2, 1], [0, 3], [2, 2], [0, 0]]),
+  health: Object.freeze([[1, 0], [2, 0], [2, 4], [0, 1]]),
+  family: Object.freeze([[1, 3], [0, 3], [0, 4], [1, 4]]),
+  property: Object.freeze([[0, 5], [1, 3], [0, 2], [1, 1]]),
+  legal: Object.freeze([[1, 5], [2, 2], [0, 1], [2, 1]]),
+  travel: Object.freeze([[2, 1], [1, 2], [0, 6]]),
+  social: Object.freeze([[1, 2], [2, 5], [2, 6], [1, 5]]),
+  lucky: Object.freeze([[0, 0], [1, 0], [2, 1], [2, 3]]),
+  self: Object.freeze([[0, 0], [1, 0], [2, 1], [2, 3]]),
+  general: Object.freeze([[0, 0], [1, 0], [2, 1], [2, 3]])
+});
+
+const DOMAIN_7N9B_ALIASES = Object.freeze({
+  career: 'work',
+  finance: 'money',
+  relationship: 'love'
+});
+
+const THUSTHANA_CELLS = Object.freeze([[0, 1], [1, 5], [2, 0], [2, 4]]);
+const BASE4_CAUTION_NUMS = new Set([3, 7, 10, 12, 20]);
+const BASE4_HIGHLIGHT_ORDER = [18, 14, 13, 16, 11, 21, 19, 17, 15, 9, 6, 8, 5, 4, 12, 10, 7, 3, 20];
+
+function mod7OneBased(n) {
+  return ((((n - 1) % 7) + 7) % 7) + 1;
+}
+
+function parseStrictInt(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? Math.trunc(val) : NaN;
+  if (typeof val === 'string' && /^\s*\d+\s*$/.test(val)) return parseInt(val, 10);
+  return NaN;
+}
+
+function resolveBirthDateComponents(user = {}) {
+  if (!user || typeof user !== 'object') return null;
+  let day = parseStrictInt(user.day);
+  if (!Number.isFinite(day)) day = parseStrictInt(user.birthDay);
+  let month = parseStrictInt(user.month);
+  if (!Number.isFinite(month)) month = parseStrictInt(user.birthMonth);
+  let rawYear = parseStrictInt(user.year);
+  if (!Number.isFinite(rawYear)) rawYear = parseStrictInt(user.birthYear);
+  const rawBirthDate = user.birthdate ?? user.birthDate;
+  if ((!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(rawYear)) && rawBirthDate) {
+    const bd = String(rawBirthDate).trim();
+    const ymd = bd.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+    const dmy = !ymd ? bd.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s].*)?$/) : null;
+    if (ymd) {
+      rawYear = parseInt(ymd[1], 10);
+      month = parseInt(ymd[2], 10);
+      day = parseInt(ymd[3], 10);
+    } else if (dmy) {
+      day = parseInt(dmy[1], 10);
+      month = parseInt(dmy[2], 10);
+      rawYear = parseInt(dmy[3], 10);
+    }
+  }
+  if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(rawYear)) return null;
+  const gYear = rawYear > 2400 ? rawYear - 543 : rawYear;
+  if (day < 1 || day > 31 || month < 1 || month > 12 || gYear < 1800 || gYear > 2200) return null;
+  const dt = new Date(gYear, month - 1, day);
+  if (Number.isNaN(dt.getTime()) || dt.getFullYear() !== gYear || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
+    return null;
+  }
+  return { day, month, rawYear, gYear, dt };
+}
+
+function resolveThaiDayAndRahu(userProfile = {}, birth) {
+  const gregDow = birth.dt.getDay();
+  const { hour, isNightKeyword } = parseBirthTimeInfo(userProfile?.birthTime);
+  const birthDayLabel = typeof userProfile?.birthDay === 'string' && !Number.isFinite(parseStrictInt(userProfile.birthDay))
+    ? userProfile.birthDay
+    : '';
+  const rawDayName = String(userProfile?.dayName || birthDayLabel || '').trim();
+  const wedPeriod = String(userProfile?.wednesdayPeriod || '').trim().toLowerCase();
+  const explicitRahuName = /ราหู|พุธกลางคืน|rahu|night/i.test(rawDayName);
+  const explicitPlanet = rawDayName ? normalizeThaiPlanetKey(rawDayName) : null;
+
+  let thaiDow = gregDow;
+  let isRahuBirth = false;
+
+  if (explicitRahuName) {
+    thaiDow = 3;
+    isRahuBirth = true;
+  } else if (explicitPlanet && THAI_DOW_TO_PLANET.includes(explicitPlanet)) {
+    thaiDow = THAI_DOW_TO_PLANET.indexOf(explicitPlanet);
+    if (thaiDow === 3 && ((hour !== null && (hour >= 18 || hour < 6)) || isNightKeyword || wedPeriod === 'night')) {
+      isRahuBirth = true;
+    }
+  } else {
+    if (hour !== null && hour < 6) {
+      thaiDow = (gregDow + 6) % 7;
+    }
+    const profilePlanet = normalizeThaiPlanetKey(userProfile?.planet);
+    if (
+      thaiDow === 3
+      && ((hour !== null && (hour >= 18 || hour < 6)) || isNightKeyword || wedPeriod === 'night' || profilePlanet === 'rahu')
+    ) {
+      isRahuBirth = true;
+    }
+  }
+
+  const dayBase = isRahuBirth ? 4 : thaiDow + 1;
+  const birthPlanet = isRahuBirth ? 'rahu' : NUMBER_TO_PLANET[dayBase];
+  return { dayBase, isRahuBirth, rahuPlanetNum: isRahuBirth ? 8 : null, birthPlanet };
+}
+
+function isEnemyPlanet(planetA, planetB) {
+  if (!planetA || !planetB) return false;
+  return THAI_PLANET_PAIRS.enemy.some(
+    (entry) => (entry.pair[0] === planetA && entry.pair[1] === planetB)
+      || (entry.pair[0] === planetB && entry.pair[1] === planetA)
+  );
+}
+
+/**
+ * Compute authentic Thai 7-Number 9-Base Astrology (เลข 7 ตัว 9 ฐาน / มหาสัตตเลข).
+ */
+export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, options = {}) {
+  const target = normalizeLang(options?.lang);
+  const rawDomainInput = String(
+    questionProfile?.subDomain
+    || questionProfile?.topic
+    || questionProfile?.primaryDomain
+    || questionProfile?.domain
+    || 'general'
+  ).toLowerCase().trim();
+  const rawDomain = DOMAIN_7N9B_ALIASES[rawDomainInput] || rawDomainInput;
+  const domainKey = DOMAIN_7N9B_COLUMNS[rawDomain] ? rawDomain : 'general';
+  const birth = resolveBirthDateComponents(userProfile);
+
+  if (!birth) {
+    return {
+      available: false,
+      domainKey,
+      isRahuBirth: false,
+      dayBase: null,
+      monthBase: null,
+      yearBase: null,
+      thaiLunarMonth: null,
+      thaiZodiacIndex: null,
+      rows: [],
+      fourthRow: [],
+      ninthBase: null,
+      powerHighlights: [],
+      cautionSignals: [],
+      domainHits: [],
+      compactPromptLine: '',
+      shortOfflineClause: ''
+    };
+  }
+
+  const { dayBase, isRahuBirth, birthPlanet } = resolveThaiDayAndRahu(userProfile, birth);
+  const explicitLunar = Number(options?.thaiLunarMonth ?? userProfile?.thaiLunarMonth);
+  const thaiLunarMonth = Number.isInteger(explicitLunar) && explicitLunar >= 1 && explicitLunar <= 12
+    ? explicitLunar
+    : (birth.month % 12) + 1;
+  const monthBase = mod7OneBased(thaiLunarMonth);
+
+  const thaiZodiacYearAD = (birth.month < 4 || (birth.month === 4 && birth.day < 13))
+    ? birth.gYear - 1
+    : birth.gYear;
+  const thaiZodiacIndex = ((((thaiZodiacYearAD - 4) % 12) + 12) % 12) + 1;
+  const yearBase = mod7OneBased(thaiZodiacIndex);
+
+  const cols = [0, 1, 2, 3, 4, 5, 6];
+  const row1 = cols.map((c) => mod7OneBased(dayBase + c));
+  const row2 = cols.map((c) => mod7OneBased(monthBase + c));
+  const row3 = cols.map((c) => mod7OneBased(yearBase + c));
+  const fourthRow = cols.map((c) => row1[c] + row2[c] + row3[c]);
+  const row5 = cols.map((c) => mod7OneBased(fourthRow[c]));
+  const row6 = cols.map((c) => mod7OneBased(row5[c] * 2));
+  const row7 = cols.map((c) => mod7OneBased(row6[c] * 2));
+
+  const row8Anchor = mod7OneBased(fourthRow[0] + row5[0] + row6[0] + row7[0]);
+  const yIdx = YAM_DAY_CYCLE.indexOf(row8Anchor);
+  const row8 = cols.map((c) => YAM_DAY_CYCLE[(yIdx + c) % 7]);
+
+  const row9Anchor6 = mod7OneBased(fourthRow[6] + row5[6] + row6[6] + row7[6] + row8[6]);
+  const rIdx = YAM_DAY_CYCLE.indexOf(row9Anchor6);
+  const row9 = cols.map((c) => YAM_DAY_CYCLE[(((rIdx - (6 - c)) % 7) + 7) % 7]);
+
+  const rows = [row1, row2, row3, fourthRow, row5, row6, row7, row8, row9];
+  const powerSums7 = cols.map((c) => fourthRow[c] + row5[c] + row8[c] + row9[c]);
+  const dominantNum = row9[0];
+  const dominantPlanet = NUMBER_TO_PLANET[dominantNum];
+  const dominantPlanetLbl = getLocalizedAstroLabel('p', dominantPlanet, target);
+  const ninthBase = {
+    values: row9,
+    anchorCol0: row9[0],
+    anchorCol6: row9[6],
+    powerSums7,
+    dominantNum,
+    dominantPlanet,
+    summaryLabel: target === 'en'
+      ? `Base 9 ${dominantPlanetLbl} (${dominantNum})`
+      : target === 'zh'
+        ? `第九基${dominantPlanetLbl}(${dominantNum})`
+        : `ฐาน9ดาว${dominantPlanetLbl}(${dominantNum})`
+  };
+
+  const domainTargets = DOMAIN_7N9B_COLUMNS[domainKey];
+  const domainColSet = new Set(domainTargets.map(([, c]) => c));
+  const annual = options?.annualThaksa || userProfile?.annualThaksa || null;
+  const kalPlanet = normalizeThaiPlanetKey(annual?.kalakiniJon?.planet || annual?.kalakiniJon);
+
+  const cautionSignals = [];
+  const seenCautions = new Set();
+  const pushCaution = (col, houseObj, reasonKey, summary) => {
+    const dedupe = `${col}_${reasonKey}`;
+    if (seenCautions.has(dedupe)) return;
+    seenCautions.add(dedupe);
+    cautionSignals.push({ col, houseTh: houseObj.th, reasonKey, summary });
+  };
+
+  for (const [rIdxCell, cIdxCell] of THUSTHANA_CELLS) {
+    const houseObj = SATTALEKH_HOUSES[rIdxCell][cIdxCell];
+    const cellNum = rows[rIdxCell][cIdxCell];
+    const cellPlanet = NUMBER_TO_PLANET[cellNum];
+    const b4Val = fourthRow[cIdxCell];
+    const b4Meta = BASE4_POWER_META[b4Val];
+    const b9Planet = NUMBER_TO_PLANET[row9[cIdxCell]];
+    const hitsBirthOrDomain = cellNum === dayBase || domainColSet.has(cIdxCell);
+    const hasBase9Enemy = isEnemyPlanet(cellPlanet, b9Planet)
+      || (cellNum === dayBase && isEnemyPlanet(birthPlanet, b9Planet));
+    const isCautionBase4 = BASE4_CAUTION_NUMS.has(b4Val);
+    if (hitsBirthOrDomain && (hasBase9Enemy || isCautionBase4)) {
+      const hLbl = houseObj[target];
+      const msg = isCautionBase4
+        ? (target === 'en'
+            ? `${hLbl} intersects ${b4Meta.en} (${b4Val}); verify commitments carefully`
+            : target === 'zh'
+              ? `${hLbl}逢${b4Meta.zh}(${b4Val})，行动前须核清条件`
+              : `เรือน${houseObj.th}ชน${b4Meta.th}(${b4Val}) ระวังจุดติดขัดก่อนตัดสินใจ`)
+        : (target === 'en'
+            ? `${hLbl} clashes with Base 9 ${getLocalizedAstroLabel('p', b9Planet, target)}; pace carefully`
+            : target === 'zh'
+              ? `${hLbl}与第九基${getLocalizedAstroLabel('p', b9Planet, target)}相冲，宜稳慎核对`
+              : `เรือน${houseObj.th}ปะทะฐาน9ดาว${getLocalizedAstroLabel('p', b9Planet, target)} ควรเดินเกมแบบรอบคอบ`);
+      pushCaution(cIdxCell, houseObj, 'phinthubat_thusthana', msg);
+    }
+  }
+
+  for (const [rIdxCell, cIdxCell] of domainTargets) {
+    const houseObj = SATTALEKH_HOUSES[rIdxCell][cIdxCell];
+    const b4Val = fourthRow[cIdxCell];
+    const b4Meta = BASE4_POWER_META[b4Val];
+    const b9Planet = NUMBER_TO_PLANET[row9[cIdxCell]];
+    const cellPlanet = NUMBER_TO_PLANET[rows[rIdxCell][cIdxCell]];
+
+    if (BASE4_CAUTION_NUMS.has(b4Val) && isEnemyPlanet(birthPlanet, b9Planet)) {
+      const msg = target === 'en'
+        ? `${houseObj.en} meets ${b4Meta.en} against Base 9 ${getLocalizedAstroLabel('p', b9Planet, target)}`
+        : target === 'zh'
+          ? `${houseObj.zh}遇${b4Meta.zh}且第九基${getLocalizedAstroLabel('p', b9Planet, target)}相冲`
+          : `เรือน${houseObj.th}ตก${b4Meta.th}(${b4Val}) ฐาน9คู่ศัตรู ควรเดินเกมแบบคุมความเสี่ยง`;
+      pushCaution(cIdxCell, houseObj, 'base4_caution_enemy', msg);
+    }
+
+    if (
+      kalPlanet
+      && (cellPlanet === kalPlanet || b9Planet === kalPlanet || (kalPlanet === 'rahu' && b4Val === 12))
+    ) {
+      const kalLbl = getLocalizedAstroLabel('p', kalPlanet, target);
+      const msg = target === 'en'
+        ? `Annual Kalakini (${kalLbl}) touches ${houseObj.en}; keep clear margin`
+        : target === 'zh'
+          ? `流年阻力星(${kalLbl})触及${houseObj.zh}，留足缓冲余地`
+          : `กาลกิณีจร(${kalLbl})พาดเรือน${houseObj.th} ควรตรวจรายละเอียดซ้ำ`;
+      pushCaution(cIdxCell, houseObj, 'kalakini_hit', msg);
+    }
+  }
+
+  const cautionCols = new Set(cautionSignals.map((s) => s.col));
+  const domainHits = domainTargets.map(([rIdxCell, cIdxCell]) => {
+    const houseObj = SATTALEKH_HOUSES[rIdxCell][cIdxCell];
+    const planetNum = rows[rIdxCell][cIdxCell];
+    const planetKey = NUMBER_TO_PLANET[planetNum];
+    const base4Value = fourthRow[cIdxCell];
+    const b4Meta = BASE4_POWER_META[base4Value];
+    const base9Value = row9[cIdxCell];
+    const base9PlanetKey = NUMBER_TO_PLANET[base9Value];
+    return {
+      houseTh: houseObj.th,
+      houseEn: houseObj.en,
+      houseZh: houseObj.zh,
+      rowIndex: rIdxCell,
+      colIndex: cIdxCell,
+      planetNum,
+      planetKey,
+      base4Value,
+      base4Tag: b4Meta[target],
+      base4Tone: b4Meta.tone,
+      base9Value,
+      base9PlanetKey,
+      hasCautionSignal: cautionCols.has(cIdxCell)
+    };
+  });
+
+  const powerHighlights = cols
+    .map((c) => {
+      const val = fourthRow[c];
+      const meta = BASE4_POWER_META[val];
+      return {
+        col: c,
+        value: val,
+        key: meta.key,
+        tone: meta.tone,
+        label: meta[target],
+        inDomain: domainColSet.has(c),
+        rank: BASE4_HIGHLIGHT_ORDER.indexOf(val)
+      };
+    })
+    .filter((item) => item.tone === 'good' || item.inDomain)
+    .sort((a, b) => {
+      const aGood = a.tone === 'good' ? 0 : 1;
+      const bGood = b.tone === 'good' ? 0 : 1;
+      if (aGood !== bGood) return aGood - bGood;
+      if (a.inDomain !== b.inDomain) return a.inDomain ? -1 : 1;
+      return a.rank - b.rank;
+    })
+    .slice(0, 4)
+    .map(({ col, value, key, tone, label }) => ({ col, value, key, tone, label }));
+
+  const h0 = domainHits[0];
+  const h0Base9Planet = getLocalizedAstroLabel('p', h0.base9PlanetKey, target);
+  const rahuTag = isRahuBirth
+    ? (target === 'en' ? '[Rahu]' : target === 'zh' ? '[罗睺]' : '[ราหู]')
+    : '';
+  const bestGoodHit = domainHits.find((h) => h.base4Tone === 'good') || powerHighlights.find((p) => p.tone === 'good');
+  const powerOrCaution = cautionSignals.length > 0
+    ? cautionSignals[0].summary
+    : (bestGoodHit
+        ? (target === 'en'
+            ? `Highlight=${bestGoodHit.base4Tag || bestGoodHit.label}(${bestGoodHit.base4Value || bestGoodHit.value})`
+            : target === 'zh'
+              ? `吉格=${bestGoodHit.base4Tag || bestGoodHit.label}(${bestGoodHit.base4Value || bestGoodHit.value})`
+              : `ฐานเด่น=${bestGoodHit.base4Tag || bestGoodHit.label}(${bestGoodHit.base4Value || bestGoodHit.value})`)
+        : ninthBase.summaryLabel);
+
+  const compactPromptLine = clipText(
+    target === 'en'
+      ? `Thai 7N9B(${domainKey})${rahuTag}: ${h0.houseEn}=${h0.base4Tag}(${h0.base4Value}) | Base9=${h0Base9Planet} | ${powerOrCaution}`
+      : target === 'zh'
+        ? `泰式七星九基(${domainKey})${rahuTag}: ${h0.houseZh}=${h0.base4Tag}(${h0.base4Value}) | 第九基=${h0Base9Planet} | ${powerOrCaution}`
+        : `เลข7ตัว9ฐาน(${domainKey})${rahuTag}: ${h0.houseTh}=${h0.base4Tag}(${h0.base4Value}) | ฐาน9=${h0Base9Planet} | ${powerOrCaution}`,
+    220
+  );
+
+  let shortOfflineClause = '';
+  if (h0.hasCautionSignal || (h0.base4Tone === 'caution' && cautionSignals.length > 0)) {
+    shortOfflineClause = clipText(
+      target === 'en'
+        ? `7N9B ${h0.houseEn} hits ${h0.base4Tag}; verify details calmly first`
+        : target === 'zh'
+          ? `七星${h0.houseZh}逢${h0.base4Tag}，先核清条件稳住节奏`
+          : `ฐาน${h0.houseTh}ชน${h0.base4Tag} ควรตรวจเงื่อนไขให้ชัวร์ก่อนเดินเกม`,
+      95
+    );
+  } else if (h0.base4Tone === 'good') {
+    shortOfflineClause = clipText(
+      target === 'en'
+        ? `7N9B ${h0.houseEn} holds ${h0.base4Tag} with Base 9 ${h0Base9Planet} backing`
+        : target === 'zh'
+          ? `七星${h0.houseZh}得${h0.base4Tag}与第九基${h0Base9Planet}顺势支持`
+          : `ฐาน${h0.houseTh}ได้กำลัง${h0.base4Tag} หนุนด้วยฐาน9ดาว${h0Base9Planet}`,
+      95
+    );
+  } else {
+    shortOfflineClause = clipText(
+      target === 'en'
+        ? `7N9B ${h0.houseEn} shows ${h0.base4Tag} steadied by Base 9 ${h0Base9Planet}`
+        : target === 'zh'
+          ? `七星${h0.houseZh}呈${h0.base4Tag}，第九基${h0Base9Planet}居中调和`
+          : `ฐาน${h0.houseTh}ได้กำลัง${h0.base4Tag} มีฐาน9ดาว${h0Base9Planet}คุมสมดุล`,
+      95
+    );
+  }
+
+  return {
+    available: true,
+    domainKey,
+    isRahuBirth,
+    dayBase,
+    monthBase,
+    yearBase,
+    thaiLunarMonth,
+    thaiZodiacIndex,
+    rows,
+    fourthRow,
+    ninthBase,
+    powerHighlights,
+    cautionSignals,
+    domainHits,
+    compactPromptLine,
+    shortOfflineClause
+  };
+}
+
+// =============================================================================
+// Section 7: Tarot Quintessence, Qabalistic Sephiroth & Court Shadow-to-Gift
+// =============================================================================
+
+const MAJOR_ARCANA_QUINT_META = Object.freeze([
+  ['The Fool', 'คนโง่ผู้เริ่มต้น'],
+  ['The Magician', 'The Magician'],
+  ['The High Priestess', 'สังฆราชินี'],
+  ['The Empress', 'จักรพรรดินี'],
+  ['The Emperor', 'จักรพรรดิ'],
+  ['The Hierophant', 'พระสังฆราช'],
+  ['The Lovers', 'คู่รักและการเลือก'],
+  ['The Chariot', 'ราชรถ'],
+  ['Strength', 'พละกำลัง'],
+  ['The Hermit', 'ฤๅษี'],
+  ['Wheel of Fortune', 'กงล้อโชคชะตา'],
+  ['Justice', 'ความยุติธรรม'],
+  ['The Hanged Man', 'คนแขวนหัว'],
+  ['Death', 'ความตายและบทใหม่'],
+  ['Temperance', 'ความสมดุล'],
+  ['The Devil', 'พันธนาการ'],
+  ['The Tower', 'หอคอยทลาย'],
+  ['The Star', 'ดวงดาว'],
+  ['The Moon', 'ดวงจันทร์'],
+  ['The Sun', 'ดวงอาทิตย์'],
+  ['Judgement', 'การตื่นรู้'],
+  ['The World', 'โลกสมบูรณ์']
+]);
+
+const PIP_NUMBERS = Object.freeze({
+  Ace: 1,
+  Two: 2,
+  Three: 3,
+  Four: 4,
+  Five: 5,
+  Six: 6,
+  Seven: 7,
+  Eight: 8,
+  Nine: 9,
+  Ten: 10
+});
+
+const COURT_NUMBERS = Object.freeze({
+  Page: 11,
+  Knight: 12,
+  Queen: 13,
+  King: 14
+});
+
+const COURT_SEPHIROTH = Object.freeze({
+  King: 2,
+  Queen: 3,
+  Knight: 6,
+  Page: 10
+});
+
+const SEPHIROTH_META = Object.freeze({
+  1: Object.freeze({
+    name: 'Kether',
+    tier: 'supernal',
+    short: { th: 'คีเธอร์', en: 'Kether', zh: '王冠' },
+    label: { th: 'คีเธอร์ · ประกายตั้งต้น', en: 'Kether · Unmanifest Spark', zh: '王冠 · 初启火花' },
+    meaning: { th: 'จุดประกายแนวคิดใหม่ รอปั้นสู่รูปธรรม', en: 'pure spark before concrete form', zh: '初生灵感，尚待落地成形' }
+  }),
+  2: Object.freeze({
+    name: 'Chokmah',
+    tier: 'supernal',
+    short: { th: 'โชคมาห์', en: 'Chokmah', zh: '智慧' },
+    label: { th: 'โชคมาห์ · แรงพุ่งริเริ่ม', en: 'Chokmah · Dynamic Impulse', zh: '智慧 · 动能开创' },
+    meaning: { th: 'มีแรงขับเคลื่อนแรกชัด รอวางกรอบรองรับ', en: 'strong creative thrust needing form', zh: '有开创冲劲，须配框架承接' }
+  }),
+  3: Object.freeze({
+    name: 'Binah',
+    tier: 'supernal',
+    short: { th: 'บีนาห์', en: 'Binah', zh: '理解' },
+    label: { th: 'บีนาห์ · วางโครงสร้างกรอบชัด', en: 'Binah · Form & Boundary', zh: '理解 · 筑框定界' },
+    meaning: { th: 'จัดระเบียบความเข้าใจและขอบเขตให้ชัด', en: 'shaping clear form and boundaries', zh: '先理清边界与结构再推行' }
+  }),
+  4: Object.freeze({
+    name: 'Chesed',
+    tier: 'ethical',
+    short: { th: 'เชเซด', en: 'Chesed', zh: '慈悲' },
+    label: { th: 'เชเซด · ขยายฐานและเมตตา', en: 'Chesed · Expansion & Grace', zh: '慈悲 · 稳步扩展' },
+    meaning: { th: 'จังหวะขยับขยายอย่างเป็นระบบและเกื้อกูล', en: 'measured expansion and steady backing', zh: '有序拓展并借助良性支持' }
+  }),
+  5: Object.freeze({
+    name: 'Geburah',
+    tier: 'ethical',
+    short: { th: 'เกบูราห์', en: 'Geburah', zh: '严厉' },
+    label: { th: 'เกบูราห์ · ตัดส่วนเกินคุมวินัย', en: 'Geburah · Pruning & Discipline', zh: '严厉 · 修剪立纪' },
+    meaning: { th: 'ตัดสิ่งฟุ่มเฟือยและคุมวินัยให้เฉียบขาด', en: 'cut excess and enforce crisp discipline', zh: '果断剪除冗余并守稳纪律' }
+  }),
+  6: Object.freeze({
+    name: 'Tiphereth',
+    tier: 'ethical',
+    short: { th: 'ทิเฟอเรธ', en: 'Tiphereth', zh: '美丽' },
+    label: { th: 'ทิเฟอเรธ · จุดสมดุลกลางใจ', en: 'Tiphereth · Heart Integration', zh: '美丽 · 中心平衡' },
+    meaning: { th: 'ประสานเหตุผลกับความจริงใจให้ลงตัว', en: 'align heart truth with balanced action', zh: '心念与行动回到中正调和' }
+  }),
+  7: Object.freeze({
+    name: 'Netzach',
+    tier: 'astral',
+    short: { th: 'เนตซาค', en: 'Netzach', zh: '胜利' },
+    label: { th: 'เนตซาค · แรงปรารถนาและอึดสู้', en: 'Netzach · Desire & Endurance', zh: '胜利 · 热情耐力' },
+    meaning: { th: 'ใช้ความสม่ำเสมอฝ่าแรงเหวี่ยงอารมณ์', en: 'steady drive through emotional waves', zh: '以稳定韧性消化情绪起伏' }
+  }),
+  8: Object.freeze({
+    name: 'Hod',
+    tier: 'astral',
+    short: { th: 'ฮอด', en: 'Hod', zh: '荣耀' },
+    label: { th: 'ฮอด · วิเคราะห์ระบบและข้อมูล', en: 'Hod · Mind & Structure', zh: '荣耀 · 理性解析' },
+    meaning: { th: 'เช็กตรรกะ เอกสาร และรายละเอียดให้แม่น', en: 'verify facts, method, and fine details', zh: '核实逻辑、数据与条文细节' }
+  }),
+  9: Object.freeze({
+    name: 'Yesod',
+    tier: 'astral',
+    short: { th: 'เยซอด', en: 'Yesod', zh: '基础' },
+    label: { th: 'เยซอด · รากฐานจิตใต้สำนึก', en: 'Yesod · Subconscious Pattern', zh: '基础 · 潜意识根基' },
+    meaning: { th: 'รวบรวมความรู้สึกและนิสัยเดิมให้พร้อม', en: 'align inner habits before outer launch', zh: '先收拢内在习惯再推向台前' }
+  }),
+  10: Object.freeze({
+    name: 'Malkuth',
+    tier: 'manifest',
+    short: { th: 'มัลคูธ', en: 'Malkuth', zh: '王国' },
+    label: { th: 'มัลคูธ · ลงมือจับต้องผลจริง', en: 'Malkuth · Concrete Reality', zh: '王国 · 现实落地' },
+    meaning: { th: 'ลงมือจริงบนพื้นดินและวัดผลจับต้องได้', en: 'tangible execution and grounded results', zh: '进入实打实的现实落地兑现' }
+  })
+});
+
+const COURT_SHADOW_GIFT_META = Object.freeze({
+  Wands_Page: Object.freeze({
+    shadow: { th: 'ตื่นเต้นไวแล้วฟุ้งกระจาย เปลี่ยนเรื่องบ่อยจนไม่จบ', en: 'scattered novelty chasing sparks without finishing', zh: '三分钟热度、点子四散却难收尾' },
+    gift: { th: 'อยากรู้อยากลองอย่างมีทิศทาง ทดสอบก้าวแรกที่วัดผลได้', en: 'grounded curiosity turning spark into a testable first step', zh: '带着方向去试错，把灵光落成可检验的第一步' }
+  }),
+  Wands_Knight: Object.freeze({
+    shadow: { th: 'รีบพุ่งชนด้วยอารมณ์ร้อน ข้ามขั้นตอนและดีเทลสำคัญ', en: 'reckless rush and tunnel vision skipping key details', zh: '急躁猛冲、眼界过窄而漏掉关键细节' },
+    gift: { th: 'ความกล้าที่มีวินัย เร่งสปีดได้โดยไม่ทิ้งแผนรองรับ', en: 'disciplined momentum pairing speed with follow-through', zh: '带纪律的冲劲，快推进同时守住落地节奏' }
+  }),
+  Wands_Queen: Object.freeze({
+    shadow: { th: 'เอาความมั่นใจบังหน้า หรืออยากคุมเวทีจนไม่ฟังใคร', en: 'over-controlling spotlight or defensive pride', zh: '用强势自信掩饰不安，或过度主导不听旁人' },
+    gift: { th: 'เชื่อมั่นในตัวเองอย่างอบอุ่น ดึงดูดคนรอบตัวด้วยความจริงใจ', en: 'sovereign warmth inspiring allies naturally', zh: '坦荡自信又温暖，靠真诚气场凝聚助力' }
+  }),
+  Wands_King: Object.freeze({
+    shadow: { th: 'อีโก้สูง สั่งการขาดความยืดหยุ่น หรือกดดันทุกคนหนักเกิน', en: 'rigid ego pushing vision without listening', zh: '刚愎强势、只顾宏大目标而忽略他人负荷' },
+    gift: { th: 'ผู้นำมีวิสัยทัศน์ที่กล้ารับผิดชอบผลลัพธ์อย่างยุติธรรม', en: 'principled visionary leadership backed by accountability', zh: '有远见又有担当的掌舵力，稳住大局兼顾团队' }
+  }),
+  Cups_Page: Object.freeze({
+    shadow: { th: 'ลังเลอ่อนไหวเกินเหตุ คาดหวังคำตอบทางใจแบบเพ้อฝัน', en: 'naive hesitation and fragile emotional daydreaming', zh: '多愁善感、容易天真犹豫而逃避现实' },
+    gift: { th: 'เปิดใจรับรู้ความรู้สึกซื่อตรง สื่อสารอย่างสุภาพจริงใจ', en: 'teachable emotional openness and gentle honesty', zh: '保持赤诚敏锐的感知力，温和坦率地表达心意' }
+  }),
+  Cups_Knight: Object.freeze({
+    shadow: { th: 'เพ้อฝันตามอารมณ์ หนีความจริงเมื่อเจองานหนักหรือปมขัดแย้ง', en: 'passive daydreaming avoiding hard practical friction', zh: '沉溺浪漫想象，遇到现实摩擦就逃避拖延' },
+    gift: { th: 'ยึดอุดมคติที่จับต้องได้ รักษาคำพูดด้วยการกระทำสม่ำเสมอ', en: 'committed follow-through grounding sincerity in action', zh: '把理想与温柔落到持续行动上，说到做到' }
+  }),
+  Cups_Queen: Object.freeze({
+    shadow: { th: 'แบกอารมณ์คนอื่นมาเป็นของตัวจนใจล้าและตั้งกำแพงเงียบ', en: 'emotional absorption leading to burnout or silent walls', zh: '过度吸收他人情绪导致内耗，转而沉默设防' },
+    gift: { th: 'เข้าใจลึกซึ้งโดยไม่เสียศูนย์ มีขอบเขตที่นุ่มนวลแต่มั่นคง', en: 'calm empathetic receptivity with clear healthy boundaries', zh: '深切共情却不失中心，温柔而清晰地守住边界' }
+  }),
+  Cups_King: Object.freeze({
+    shadow: { th: 'กดอารมณ์ลึกจนดูเฉยชา หรือคุมเกมเงียบด้วยความน้อยใจ', en: 'detached emotional withdrawal or quiet passive control', zh: '把情绪压得太深显得疏离，或暗中以退为进' },
+    gift: { th: 'วุฒิภาวะทางใจสูง ดูแลคนรอบข้างด้วยความนิ่งและเมตตา', en: 'steady emotional stewardship holding calm in storms', zh: '情绪沉稳厚重，在风浪中稳稳安顿人心' }
+  }),
+  Swords_Page: Object.freeze({
+    shadow: { th: 'ระแวงจับผิดทุกคำพูด จนฟุ้งซ่านและสร้างปมขัดแย้งเล็กๆ', en: 'scattered hyper-vigilance and nitpicking rumors', zh: '神经过敏、过度抠字眼并陷入无谓猜疑' },
+    gift: { th: 'ตั้งคำถามคมชัดอย่างเปิดใจ เช็กข้อเท็จจริงเพื่อเรียนรู้', en: 'alert fact-checking and teachable sharp observation', zh: '敏锐观察并用清醒提问核实事实' }
+  }),
+  Swords_Knight: Object.freeze({
+    shadow: { th: 'คิดเร็วพูดแรงไม่เบรก มองมุมเดียวจนเชือดเฉือนคนรอบข้าง', en: 'blunt tunnel-vision charge causing needless collateral hurt', zh: '言辞过快过锋利、只盯单一念头而误伤人心' },
+    gift: { th: 'ตัดความคลุมเครือฉับไวด้วยเหตุผลชัดและน้ำใจที่พอดี', en: 'incisive momentum cutting delay while keeping fair tone', zh: '以理性锐度快速破局，同时顾及沟通分寸' }
+  }),
+  Swords_Queen: Object.freeze({
+    shadow: { th: 'ตั้งกำแพงเย็นชา ปิดใจป้องกันตัวจนคนเข้าหาไม่ติด', en: 'defensive icy wall shutting out honest warmth', zh: '边界筑成冰墙，以冷峻理智挡掉真诚靠近' },
+    gift: { th: 'คิดชัดมีขอบเขต พูดตรงอย่างเที่ยงธรรมโดยไม่ทำร้ายใคร', en: 'clear-eyed fairness with crisp, respectful boundaries', zh: '清醒公正且守住底线，不卑不亢讲清道理' }
+  }),
+  Swords_King: Object.freeze({
+    shadow: { th: 'ยึดตรรกะแข็งกระด้างและควบคุมทุกรายละเอียดจนขาดมิติใจคน', en: 'cold intellectual rigidity and detached micromanagement', zh: '唯逻辑至上、冷静到近乎刻板而忽略人心温度' },
+    gift: { th: 'ตัดสินใจบนหลักการยุติธรรม มองเกมขาดทั้งระบบระยะยาว', en: 'impartial strategic judgment balancing truth and ethics', zh: '站在全局高度公正裁断，兼顾规则与长远道义' }
+  }),
+  Pentacles_Page: Object.freeze({
+    shadow: { th: 'ลังเลไม่กล้าเริ่มเพราะกลัวไม่สมบูรณ์ ผัดวันในเรื่องพื้นฐาน', en: 'hesitant perfectionism stalling simple practical steps', zh: '因求稳怕错而在起步前犹豫拖延' },
+    gift: { th: 'ตั้งใจเรียนรู้ทีละขั้น ลงมือปูฐานจริงอย่างมีวินัย', en: 'grounded curiosity building real skill one step at a time', zh: '踏实好学，一步一个脚印把基础踩稳' }
+  }),
+  Pentacles_Knight: Object.freeze({
+    shadow: { th: 'ดื้อรั้นติดร่องเดิม ช้าจนเสียโอกาสเพราะไม่ยอมปรับวิธี', en: 'stubborn rut resisting necessary adaptation', zh: '固守旧习惯、过于慢热而错失应变时机' },
+    gift: { th: 'อึดสม่ำเสมอ ทำตามแผนจนจบงานแบบไว้ใจได้จริง', en: 'committed methodical follow-through finishing the whole mile', zh: '坚韧守信，按步就班把每项承诺做到善终' }
+  }),
+  Pentacles_Queen: Object.freeze({
+    shadow: { th: 'กังวลเรื่องเงินและความปลอดภัยจนหวงของหรือแบกงานคนเดียว', en: 'over-controlling practical care or anxious hoarding', zh: '过度操心现实资源，把所有琐事扛在自己身上' },
+    gift: { th: 'ดูแลทรัพยากรและคนรอบตัวให้อบอุ่นมั่นคงอย่างสมดุล', en: 'steady nurturing stewardship sustaining comfort and reserves', zh: '务实温厚地打理资源，在丰足与从容间找到平衡' }
+  }),
+  Pentacles_King: Object.freeze({
+    shadow: { th: 'กลัวความเสี่ยงจนปิดกั้นสิ่งใหม่ ยึดติดสถานะและการควบคุม', en: 'risk-averse rigidity clinging to old control', zh: '过于求稳守成、抗拒合理更新与放权' },
+    gift: { th: 'สร้างความมั่งคั่งมั่นคงระยะยาวด้วยวินัยและความรับผิดชอบ', en: 'principled wealth stewardship compounding lasting value', zh: '以长线纪律与可靠担当持续累积稳固成果' }
+  })
+});
+
+function digitSum(n) {
+  let num = Math.abs(Math.trunc(Number(n) || 0));
+  let total = 0;
+  while (num > 0) {
+    total += num % 10;
+    num = Math.floor(num / 10);
+  }
+  return total;
+}
+
+function resolveTarotUid(card) {
+  if (!card || typeof card !== 'object') return '';
+  if (card.uid) return String(card.uid).trim();
+  const name = String(card.name || card.en || '').trim();
+  if (name) {
+    const mIdx = MAJOR_ARCANA_QUINT_META.findIndex(([en]) => en.toLowerCase() === name.toLowerCase());
+    if (mIdx >= 0) return `M_${mIdx}`;
+    const mm = name.match(/^([A-Za-z]+)\s+of\s+(Wands|Cups|Swords|Pentacles)$/i);
+    if (mm) {
+      const rankCap = mm[1][0].toUpperCase() + mm[1].slice(1).toLowerCase();
+      const suitCap = mm[2][0].toUpperCase() + mm[2].slice(1).toLowerCase();
+      return `${suitCap}_${rankCap}`;
+    }
+  }
+  if (Number.isInteger(card.id) && card.id >= 0 && card.id <= 21) {
+    return `M_${card.id}`;
+  }
+  return '';
+}
+
+function resolveTarotNumericValue(card) {
+  const uid = resolveTarotUid(card);
+  if (uid.startsWith('M_')) {
+    const num = parseInt(uid.slice(2), 10);
+    return Number.isInteger(num) && num >= 0 && num <= 21 ? num : null;
+  }
+  const sep = uid.indexOf('_');
+  if (sep > 0) {
+    const rank = uid.slice(sep + 1);
+    if (PIP_NUMBERS[rank] != null) return PIP_NUMBERS[rank];
+    if (COURT_NUMBERS[rank] != null) return COURT_NUMBERS[rank];
+  }
+  return null;
+}
+
+function resolveCardSephirah(card) {
+  const uid = resolveTarotUid(card);
+  if (uid.startsWith('M_')) {
+    const majorId = parseInt(uid.slice(2), 10);
+    if (Number.isInteger(majorId) && majorId >= 0 && majorId <= 21) {
+      return Math.min(10, Math.max(1, Math.floor((majorId * 9) / 21) + 1));
+    }
+  }
+  const sep = uid.indexOf('_');
+  if (sep > 0) {
+    const rank = uid.slice(sep + 1);
+    if (PIP_NUMBERS[rank] != null) return PIP_NUMBERS[rank];
+    if (COURT_SEPHIROTH[rank] != null) return COURT_SEPHIROTH[rank];
+  }
+  return null;
+}
+
+function getMajorShortByUid(uid, target) {
+  const idx = parseInt(String(uid || '').replace(/^M_/, ''), 10);
+  const meta = MAJOR_ARCANA_QUINT_META[idx];
+  if (!meta) return String(uid || '');
+  return getLocalizedCardShortName({ uid: `M_${idx}`, name: meta[0], th: meta[1] }, target);
+}
+
+/**
+ * Compute Tarot Quintessence (0..21 + lesson pair), Qabalistic Sephiroth stage (1..10), and Court Shadow-to-Gift lenses.
+ */
+export function computeTarotQuintessence(cards = [], options = {}) {
+  const target = normalizeLang(options?.lang);
+  const list = Array.isArray(cards) ? cards.filter(Boolean) : [];
+  if (!list.length) {
+    return {
+      number: null,
+      majorUid: null,
+      lessonUid: null,
+      reductionChain: [],
+      rawSum: 0,
+      sephirothStage: null,
+      courtShadowToGift: [],
+      compactPromptLine: '',
+      shortOfflineClause: ''
+    };
+  }
+
+  let rawSum = 0;
+  let validCount = 0;
+  const sephirothVals = [];
+  const courtShadowToGift = [];
+
+  list.forEach((c, idx) => {
+    const numVal = resolveTarotNumericValue(c);
+    if (numVal !== null) {
+      rawSum += numVal;
+      validCount += 1;
+    }
+    const seph = resolveCardSephirah(c);
+    if (seph !== null) sephirothVals.push(seph);
+
+    const uid = resolveTarotUid(c);
+    const sepIdx = uid.indexOf('_');
+    if (sepIdx > 0) {
+      const suit = uid.slice(0, sepIdx);
+      const rank = uid.slice(sepIdx + 1);
+      const courtMeta = COURT_SHADOW_GIFT_META[`${suit}_${rank}`];
+      if (courtMeta) {
+        const cardElem = resolveCardElement(c) || SUIT_FALLBACK_ELEMENT[suit];
+        const neighbors = [list[idx - 1], list[idx + 1]].filter(Boolean);
+        const hasWarnOrContraryNeighbor = neighbors.some((nb) => (
+          resolveCardTone(nb) === 'warn'
+          || classifyElementPair(cardElem, resolveCardElement(nb)).relation === 'contrary'
+        ));
+        const isShadowActive = Boolean(
+          c.reversed || c.isReversed || resolveCardTone(c) === 'warn' || hasWarnOrContraryNeighbor
+        );
+        courtShadowToGift.push({
+          cardUid: uid,
+          shortName: getCardShort({ ...c, uid }, target),
+          suit,
+          rank,
+          isShadowActive,
+          shadow: courtMeta.shadow[target],
+          gift: courtMeta.gift[target]
+        });
+      }
+    }
+  });
+
+  if (validCount === 0) {
+    return {
+      number: null,
+      majorUid: null,
+      lessonUid: null,
+      reductionChain: [],
+      rawSum: 0,
+      sephirothStage: null,
+      courtShadowToGift,
+      compactPromptLine: '',
+      shortOfflineClause: ''
+    };
+  }
+
+  let number = 0;
+  let reductionChain = [0];
+  if (rawSum > 0) {
+    let reduced = rawSum;
+    while (reduced > 21) {
+      reduced = digitSum(reduced);
+    }
+    number = reduced;
+    reductionChain = [number];
+    let curr = number;
+    while (curr >= 10) {
+      curr = digitSum(curr);
+      reductionChain.push(curr);
+    }
+  }
+
+  const majorUid = `M_${number}`;
+  const lessonNum = number >= 10 ? reductionChain[reductionChain.length - 1] : null;
+  const lessonUid = lessonNum != null ? `M_${lessonNum}` : null;
+
+  const dominantSephirah = sephirothVals.length
+    ? Math.min(10, Math.max(1, Math.round(sephirothVals.reduce((a, b) => a + b, 0) / sephirothVals.length)))
+    : 6;
+  const sephMeta = SEPHIROTH_META[dominantSephirah];
+  const sephirothStage = {
+    dominantSephirah,
+    name: sephMeta.name,
+    tier: sephMeta.tier,
+    label: sephMeta.label[target],
+    meaning: sephMeta.meaning[target]
+  };
+
+  const majorShort = getMajorShortByUid(majorUid, target);
+  const lessonShort = lessonUid ? getMajorShortByUid(lessonUid, target) : '';
+  const sephShort = sephMeta.short[target];
+  const primaryCourt = courtShadowToGift.find((ct) => ct.isShadowActive) || courtShadowToGift[0] || null;
+
+  const lessonPart = lessonShort
+    ? (target === 'en'
+        ? ` -> Lesson=${lessonShort}(${lessonNum})`
+        : target === 'zh'
+          ? ` -> 课题=${lessonShort}(${lessonNum})`
+          : ` -> บทเรียน=${lessonShort}(${lessonNum})`)
+    : '';
+
+  const courtPart = primaryCourt
+    ? (target === 'en'
+        ? ` | ${primaryCourt.shortName}: ${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 34)}`
+        : target === 'zh'
+          ? ` | ${primaryCourt.shortName}:${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 18)}`
+          : ` | ${primaryCourt.shortName}: ${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 34)}`)
+    : '';
+
+  const compactPromptLine = clipText(
+    target === 'en'
+      ? `Quintessence=${majorShort}(${number})${lessonPart} | Sephirah=${sephShort}(${dominantSephirah}/10)${courtPart}`
+      : target === 'zh'
+        ? `牌阵精髓=${majorShort}(${number})${lessonPart} | 生命之树=${sephShort}(${dominantSephirah}/10)${courtPart}`
+        : `แก่นรวมไพ่=${majorShort}(${number})${lessonPart} | ขั้นต้นไม้ชีวิต=${sephShort}(${dominantSephirah}/10)${courtPart}`,
+    160
+  );
+
+  const shortOfflineClause = clipText(
+    lessonShort
+      ? (target === 'en'
+          ? `Quintessence ${majorShort}/${lessonShort}: ${sephirothStage.meaning}`
+          : target === 'zh'
+            ? `牌阵精髓${majorShort}/${lessonShort}：${sephirothStage.meaning}`
+            : `แก่นไพ่คือ${majorShort}/${lessonShort}: ${sephirothStage.meaning}`)
+      : (target === 'en'
+          ? `Spread distills to ${majorShort}: ${sephirothStage.meaning}`
+          : target === 'zh'
+            ? `牌阵归核为${majorShort}：${sephirothStage.meaning}`
+            : `แก่นไพ่รวมตัวที่${majorShort}: ${sephirothStage.meaning}`),
+    85
+  );
+
+  return {
+    number,
+    majorUid,
+    lessonUid,
+    reductionChain,
+    rawSum,
+    sephirothStage,
+    courtShadowToGift,
     compactPromptLine,
     shortOfflineClause
   };

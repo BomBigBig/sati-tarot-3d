@@ -210,8 +210,10 @@ describe('Tier 4 - Scenario 04: Network Offline / Gemini Proxy Failure Fallback'
     assert.ok(goalReply.includes('ธาตุลม'), 'Goal reply must anchor user natal element against the spread');
     assert.ok(goalReply.length < 550, `Upgraded goal reply must stay concise (<550 chars), got ${goalReply.length}`);
     assert.ok(
-      legacy3Breakdown.connectionText.includes('Subtext') && legacy3Breakdown.connectionText.includes('Rainbow Ruse'),
-      'Breakdown Part 2 must include deep subtext and psychological natal contrast'
+      legacy3Breakdown.connectionText.includes('Subtext')
+        && legacy3Breakdown.connectionText.includes('จุดปะทะธาตุกำเนิดกับหน้าไพ่:')
+        && !/Rainbow Ruse|Jacques Statement/i.test(legacy3Breakdown.connectionText),
+      'Breakdown Part 2 must include deep subtext and psychological natal contrast without cold-reading jargon'
     );
 
     const repeatState = createMockState({
@@ -223,7 +225,12 @@ describe('Tier 4 - Scenario 04: Network Offline / Gemini Proxy Failure Fallback'
       ]
     });
     const repeatLoveReply = synthesizeDeepReply(repeatState, 'สรุปเขายังรักเราอยู่ไหมกันแน่', [twoOfCups, eightOfSwords, theSun]);
-    assert.ok(repeatLoveReply.includes('ถามวนเรื่องเดิม'), 'Consecutive question on same topic+intent must trigger repeat-question callout');
+    assert.ok(
+      repeatLoveReply.includes('ใจนึง')
+        && repeatLoveReply.includes('อีกใจนึง')
+        && !repeatLoveReply.includes('ถามวนเรื่องเดิมซ้ำอีกแล้ว'),
+      'Consecutive question on same topic+intent must use compassionate double-sided reflection without shaming'
+    );
     assert.ok(repeatLoveReply.length < 550, `Repeat reply must remain <550 chars, got ${repeatLoveReply.length}`);
 
     [goalReply, dreamReply, repeatLoveReply].forEach((txt) => {
