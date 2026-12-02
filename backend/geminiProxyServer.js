@@ -14,7 +14,11 @@ import cors from 'cors';
 import compression from 'compression';
 import { GoogleGenAI } from '@google/genai';
 import { hydrateDeckCards } from '../src/data/tarot78.js';
-import { getLocalizedCardData } from '../src/data/tarot78I18n.js';
+import {
+  getLocalizedCardData,
+  getSpread3PresetInfo,
+  inferDynamicSpread3Lens
+} from '../src/data/tarot78I18n.js';
 import {
   computeAnnualThaksa,
   computeAstroCardIntersection,
@@ -29,7 +33,8 @@ import {
   selectDomainThaksaFocus,
   computeUpcomingThaksaWindows,
   computeThai7Number9Base,
-  computeTarotQuintessence
+  computeTarotQuintessence,
+  computeSiderealPlanetaryTransits
 } from '../src/engine/divinationScience.js';
 import {
   buildMindfulCommunicationPlan,
@@ -65,7 +70,7 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
   const spreadArr = Array.isArray(safeBody.activeSpread) && safeBody.activeSpread.length > 0
     ? safeBody.activeSpread
     : (Array.isArray(safeBody.cards) ? safeBody.cards : []);
-  const isTenCard = Boolean(safeBody.isNatal10) || spreadArr.length >= 10;
+  const isTenCard = Boolean(safeBody.isNatal10) || Boolean(safeBody.isFuture10) || spreadArr.length >= 10;
   const qText = String(safeBody.question || '').trim();
   const intent = safeBody.questionProfile?.intent || '';
   const isDecision = intent === 'decision'
@@ -810,9 +815,12 @@ function formatCompactNatalBaseline(natalCards, resolvedProfile, qText, isNatal1
     : '';
 }
 
-function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3) {
+function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3, isFuture10 = false) {
   if (isNatal10) {
     return 'กรอบคำตอบบังคับ: สังเคราะห์ภาพรวมพื้นดวง 10 ใบเป็นเรื่องเดียวกัน (จุดแข็งประจำตัว + ปมอุปสรรค + งาน/เงิน/ปลายทาง) ห้ามไล่เรียง 1-10';
+  }
+  if (isFuture10) {
+    return 'กรอบคำตอบบังคับ: อ่านผังใหญ่ Celtic Cross 10 ใบสำหรับการพยากรณ์ระยะยาว 1-2 ปีขึ้นไป (แยกจากพื้นดวงกำเนิด) เชื่อมจุดยืนและแรงปะทะ (#1-#2) -> ช่วง 3-6 เดือน (#5) -> จุดเปลี่ยน 6-12 เดือน (#6) -> ท่าทีและโอกาส (#7-#8) -> ปลายทาง 1-2 ปี (#10) ร่วมกับทักษาหลายปีและดาวจรใหญ่ใน <divination_synthesis> ห้ามไล่ชื่อไพ่ทีละใบเรียง 1-10';
   }
   const sub = profile?.subDomain || profile?.topic || 'general';
   const intent = profile?.intent || 'explain';
@@ -868,6 +876,7 @@ export function buildSatiPromptBundle(body = {}) {
     earlierContextDigest = '',
     calibrationFeedback = [],
     isNatal10,
+    isFuture10 = false,
     celticPositions,
     spreadPositions = null,
     spreadPresetTitle = '',
@@ -932,11 +941,17 @@ export function buildSatiPromptBundle(body = {}) {
   const customPos3 = Array.isArray(spreadPositions) && spreadPositions.length === 3
     ? spreadPositions.map((p) => String(p || '').trim())
     : null;
-  const positions3 = customPos3 || ['สถานการณ์ตอนนี้', 'ตัวแปร/จุดที่ต้องระวัง', 'บทสรุป/ทางออก'];
-  const effectiveIsNatal10 = Boolean(isNatal10) || (Boolean(topicSwitchedFrom) && spreadArr.length === 10);
+  const inferredLens3 = !customPos3 && !isNatal10 && !isFuture10 && spreadArr.length === 3
+    ? inferDynamicSpread3Lens(qText, 'past_present_future')
+    : 'past_present_future';
+  const positions3 = customPos3 || getSpread3PresetInfo(inferredLens3, lang).positions;
+  const effectiveIsNatal10 = Boolean(isNatal10) || (Boolean(topicSwitchedFrom) && spreadArr.length === 10 && !isFuture10);
+  const hasFuture10Spread = Boolean(isFuture10) && !effectiveIsNatal10 && spreadArr.length === 10;
+  const effectiveIsFuture10 = hasFuture10Spread && !bodyIsSameSpread;
+  const isCeltic10 = effectiveIsNatal10 || hasFuture10Spread;
 
   const formattedSpread = spreadArr.map((c, idx) => {
-    const posLabel = effectiveIsNatal10 && Array.isArray(celticPositions)
+    const posLabel = isCeltic10 && Array.isArray(celticPositions)
       ? (celticPositions[idx] || `ตำแหน่งที่ ${idx + 1}`)
       : (spreadArr.length === 1 ? 'คำตอบหลัก' : (positions3[idx] || `ใบที่ ${idx + 1}`));
     const orientationTag = c?.reversed ? ' [กลับหัว / Reversed]' : '';
@@ -993,7 +1008,7 @@ export function buildSatiPromptBundle(body = {}) {
   });
 
   const posDignity = spreadArr.length > 0
-    ? analyzePositionalElementalDignity(spreadArr, { lang, isNatal10: effectiveIsNatal10 })
+    ? analyzePositionalElementalDignity(spreadArr, { lang, isNatal10: isCeltic10 })
     : null;
   const rawDignity = String(elementalDignity || '').trim();
   const posDignityText = posDignity?.promptSummary || '';
@@ -1007,7 +1022,7 @@ export function buildSatiPromptBundle(body = {}) {
     ? analyzeSpreadCausalDynamics(spreadArr, {
         lang,
         questionProfile: profileWithRawQ,
-        spreadPositions: effectiveIsNatal10 ? celticPositions : positions3
+        spreadPositions: isCeltic10 ? celticPositions : positions3
       })
     : null;
   const causalParts = causalDynamics
@@ -1022,14 +1037,14 @@ export function buildSatiPromptBundle(body = {}) {
     ? `พลวัตไพ่และจุดหักเห (Causal Arc): ${causalText}`
     : '';
 
-  const needsTiming = ['timing', 'outcome', 'decision'].includes(resolvedProfile.intent) && spreadArr.length > 0;
+  const needsTiming = effectiveIsFuture10 || (['timing', 'outcome', 'decision'].includes(resolvedProfile.intent) && spreadArr.length > 0);
   const timingProfile = needsTiming
     ? getDecanTimingProfile(spreadArr[spreadArr.length - 1], { lang, referenceDate: refNowDate })
     : null;
   const timingLine = timingProfile?.summary
     ? `กรอบจังหวะเวลาจาก Decan/ธาตุ (Timing Lens): ${timingProfile.summary}`
     : '';
-  const upcomingThaksa = (resolvedProfile.isAgeTiming || resolvedProfile.intent === 'timing')
+  const upcomingThaksa = (effectiveIsFuture10 || resolvedProfile.isAgeTiming || resolvedProfile.intent === 'timing')
     ? computeUpcomingThaksaWindows(userProfile || {}, resolvedAnnualThaksa, profileWithRawQ, {
         lang,
         referenceDate: refNowDate
@@ -1052,12 +1067,18 @@ export function buildSatiPromptBundle(body = {}) {
     ? `จุดตัดดวงชะตากับไพ่ Golden Dawn (Astrological Intersection): ${[primaryInter, includeHl ? hlText : '', spreadCardSignature ? `ไพ่ชุดนี้: ${spreadCardSignature}` : ''].filter(Boolean).join(' | ')}`
     : '';
 
-  const showKalakini = Boolean(thaksaFocus?.includeKalakiniNote && userProfile?.thaksaDetails?.hasKalakini);
+  const hasRealName = Boolean(String(userProfile?.fullname || '').trim())
+    && userProfile?.thaksaDetails?.hasNameThaksa !== false;
+  const showKalakini = Boolean(hasRealName && thaksaFocus?.includeKalakiniNote && userProfile?.thaksaDetails?.hasKalakini);
   const kalLine = showKalakini
-    ? ` | มีอักษรกาลกิณีในชื่อ: ${userProfile.thaksaDetails.kalakiniChars.join(',')} (ใช้เตือนเฉพาะจุดสื่อสาร/เอกสาร)`
+    ? ` | มีอักษรกาลกิณีในชื่อจริง: ${userProfile.thaksaDetails.kalakiniChars.join(',')} (ใช้เตือนเฉพาะจุดสื่อสาร/เอกสาร)`
     : '';
-  const natalThaksaLine = (userProfile?.thaksaStrength || showKalakini || userProfile?.birthCard)
-    ? `จุดแข็งทักษาชื่อและไพ่ประจำตัว: ${userProfile?.thaksaStrength || '-'}${kalLine}${userProfile?.birthCard ? ` | ไพ่ประจำตัว: ${userProfile.birthCard}` : ''}`
+  const nameStrengthText = hasRealName && userProfile?.thaksaStrength ? userProfile.thaksaStrength : '';
+  const natalThaksaLine = (nameStrengthText || showKalakini || userProfile?.birthCard)
+    ? [
+        nameStrengthText ? `จุดแข็งทักษาชื่อจริง: ${nameStrengthText}${kalLine}` : '',
+        userProfile?.birthCard ? `ไพ่ประจำตัว: ${userProfile.birthCard}` : ''
+      ].filter(Boolean).join(' | ')
     : '';
 
   const isExpandFollowUp = Boolean(bodyIsExpand) || /^(ขยายความต่อจากที่ถามไว้ว่า|Please expand further on:|请针对我刚才的问题继续深入讲讲：)/.test(qText);
@@ -1086,8 +1107,9 @@ export function buildSatiPromptBundle(body = {}) {
     resolvedProfile,
     Boolean(isNatal10),
     spreadArr.length,
-    Boolean(customPos3),
-    positions3
+    Boolean(customPos3 || (!effectiveIsNatal10 && !effectiveIsFuture10 && spreadArr.length === 3)),
+    positions3,
+    effectiveIsFuture10
   );
   const switchLine = topicSwitchedFrom
     ? `คำสั่งสำคัญเมื่อเปลี่ยนประเด็น: ไพ่ 3 ใบเดิมบนโต๊ะถูกเปิดไว้สำหรับหัวข้อ "${topicSwitchedFrom}" จึงดึงไพ่พื้นดวง 10 ใบมาใช้อ่านให้แทนในรอบนี้ — ให้บอกผู้ถามสั้นๆ อย่างเป็นมิตรว่ากำลังอ่านจากไพ่พื้นดวงหลัก และแนะนำให้กดจั่วไพ่เพิ่ม 1-3 ใบหากอยากเจาะลึกเรื่องใหม่นี้โดยตรง`
@@ -1134,6 +1156,7 @@ export function buildSatiPromptBundle(body = {}) {
     annualThaksa: resolvedAnnualThaksa,
     cards: spreadArr
   });
+  const siderealTransits = computeSiderealPlanetaryTransits(enrichedUserProfile, refNowDate, { lang });
   const quintessence = computeTarotQuintessence(spreadArr, {
     lang,
     questionProfile: profileWithRawQ
@@ -1156,7 +1179,8 @@ export function buildSatiPromptBundle(body = {}) {
       history: priorHistoryForPsych,
       questionProfile: profileWithRawQ,
       readingMode,
-      isNatal10: effectiveIsNatal10,
+      isNatal10: isCeltic10,
+      isFuture10: effectiveIsFuture10,
       isFirstTurn
     }
   );
@@ -1170,20 +1194,24 @@ export function buildSatiPromptBundle(body = {}) {
   ];
   const openingDirective = isNatal10
     ? 'เป็นรอบเปิดไพ่พื้นดวง 10 ใบแรก ทักทายอย่างอบอุ่นครั้งเดียวได้ แล้วเชื่อมเข้าพื้นดวงและหน้าไพ่ทันที'
-    : (mindfulPlan?.isSelfRoast
+    : (effectiveIsFuture10
+        ? 'เป็นรอบเปิดผังใหญ่ 10 ใบเพื่อดูอนาคตระยะยาว 1-2 ปีขึ้นไป — เปิดประโยคแรกด้วยการสรุปแกนภาพใหญ่และจุดหมาย 1-2 ปีข้างหน้าทันที (ห้ามทักทาย "สวัสดี" และห้ามไล่ชื่อไพ่ทั้ง 10 ใบ)'
+        : (mindfulPlan?.isSelfRoast
         ? 'เปิดประโยคแรกด้วยการทักจี้จุดจริงแบบเพื่อนสนิท 1 ประโยคคมกริบสไตล์ Roast me in one sentence อิงจากหน้าไพ่และธาตุเกิดตรงหน้า (ไม่อวยกลวง ไม่หยาบ) แล้วต่อด้วยหลักฐานไพ่และทางแก้ทันที'
         : (readingMode === 'same_spread_chat'
             ? 'เปิดประโยคแรกด้วยการตอบคำถามเจาะจงตรงประเด็นทันทีแบบคุยแชทสด (ห้ามทักทาย และห้ามเกริ่นสรุปหน้าไพ่ซ้ำ)'
             : (resolvedProfile.isAgeTiming
                 ? 'ประโยคแรกสุดให้ตอบช่วงอายุหรือปีจากเกณฑ์ทักษาใน <divination_synthesis> เป็นคำแรกทันที ควบคู่สัญญาณ Decan/ไพ่ (ห้ามเกริ่นปูอารมณ์ก่อนตอบอายุ)'
-                : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length])));
+                : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length]))));
   const profileLine = !isNatal10
     ? `วิเคราะห์คำถาม: topic=${resolvedProfile.topic}, subDomain=${resolvedProfile.subDomain}, intent=${resolvedProfile.intent}, isBroadOpen=${Boolean(resolvedProfile.isBroadOpen)}${resolvedProfile.isAgeTiming ? ', isAgeTiming=true' : ''}${mindfulPlan?.isSelfRoast ? ', isSelfRoast=true' : ''}`
     : '';
 
   const calibEntries = Array.isArray(calibrationFeedback) ? calibrationFeedback.filter((c) => c && typeof c === 'object') : [];
+  const latestCalib = calibEntries[calibEntries.length - 1] || null;
+  const hasCalibrationReset = latestCalib?.verdict === 'inaccurate';
   const calibrationLine = calibEntries.length > 0
-    ? `ผลปรับจูนความแม่นยำจากผู้ถาม (Calibration Loop Feedback): ${calibEntries.map((c) => {
+    ? `${hasCalibrationReset ? 'คำสั่งปรับฐานความแม่นยำด่วน (Calibration Reset): ทิ้งสมมติฐานเดิมที่ผู้ถามทักว่าไม่ตรง แล้วตั้งมุมอ่านใหม่จากข้อเท็จจริงล่าสุดของผู้ถามร่วมกับหน้าไพ่ทันที | ' : ''}ผลปรับจูนความแม่นยำจากผู้ถาม (Calibration Loop Feedback): ${calibEntries.map((c) => {
         const note = String(c.note || '').trim();
         const qRef = String(c.question || '').trim();
         const cardsRef = String(c.cardsSummary || '').trim();
@@ -1235,10 +1263,13 @@ export function buildSatiPromptBundle(body = {}) {
   ].filter(Boolean);
   const natalBaseLine = natalBaseParts.length ? `พื้นดวงเกิด: ${natalBaseParts.join(', ')}` : '';
   const thai7N9BLine = thai7N9B?.available && thai7N9B?.compactPromptLine ? thai7N9B.compactPromptLine : '';
+  const siderealTransitLine = readingMode !== 'same_spread_chat' && siderealTransits?.available && siderealTransits?.compactPromptLine
+    ? siderealTransits.compactPromptLine
+    : '';
   const quintessenceLine = quintessence?.compactPromptLine || '';
   const divinationExtras = readingMode === 'same_spread_chat'
     ? [[thai7N9BLine, quintessenceLine].filter(Boolean).join(' | '), mindfulPromptBlock].filter(Boolean)
-    : [thai7N9BLine, quintessenceLine, mindfulPromptBlock].filter(Boolean);
+    : [thai7N9BLine, siderealTransitLine, quintessenceLine, mindfulPromptBlock].filter(Boolean);
 
   const synthesisBlock = [
     '<divination_synthesis>',
@@ -1247,7 +1278,7 @@ export function buildSatiPromptBundle(body = {}) {
     timingLine,
     upcomingThaksaLine,
     cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
-    `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ)${(effectiveIsNatal10 || showKalakini) && userProfile?.fullname ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userProfile.fullname}"` : ''}`,
+    `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)${(effectiveIsNatal10 || showKalakini) && hasRealName ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userProfile.fullname}"` : ''}`,
     natalBaseLine,
     extNatalLine,
     natalThaksaLine,
@@ -1278,7 +1309,9 @@ export function buildSatiPromptBundle(body = {}) {
         ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นคมแบบคุยกับเพื่อนเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'}${mindfulPlan?.isSelfRoast ? ' (จี้จุดตรงๆ 1 ประโยคคมๆ แบบเพื่อนสนิทตามหน้าไพ่)' : ''} ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
         : (readingMode === 'expand_draw'
             ? `โหมดขยายไพ่ (expand_draw): ตอบคำถาม "${qText}" สำหรับ${nick} ให้ตรงและจบครบบริบูรณ์ใน 1-2 ย่อหน้าสั้นๆ เจาะตรงจุดใหม่ที่ไพ่ที่เพิ่งจั่ว (${spreadArr.length} ใบ) เปิดเพิ่มทันที${mindfulPlan?.isSelfRoast ? ' เปิดประโยคแรกด้วยสไตล์เพื่อนสนิททักตรงจี้ใจดำ 1 ประโยคคมๆ อิงหน้าไพ่ แล้วค่อยชี้เหตุผลและทางแก้' : ''} ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-            : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงจากหน้าไพ่และธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นตั้งแต่ประโยคแรกสำหรับ${nick} (กระชับ 2-3 ย่อหน้าสั้น ~350-600 ตัวอักษร พูดตรงเหมือนเพื่อนสนิทที่หวังดี ไร้คำเกริ่นกลวงๆ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
+            : effectiveIsFuture10
+                ? `โหมดผังใหญ่ 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยสังเคราะห์เส้นทางเวลาตั้งแต่จุดยืนตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> ปลายทาง 1-2 ปีขึ้นไป คัดเฉพาะไพ่แกนหลัก 3-5 ใบมาเชื่อมกับทักษาหลายปีและดาวจรใหญ่ใน <divination_synthesis> ให้คมชัดภายใน 3-4 ย่อหน้าสั้น (~500-850 ตัวอักษร ห้ามไล่เรียง 1-10) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงจากหน้าไพ่และธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นตั้งแต่ประโยคแรกสำหรับ${nick} (กระชับ 2-3 ย่อหน้าสั้น ~350-600 ตัวอักษร พูดตรงเหมือนเพื่อนสนิทที่หวังดี ไร้คำเกริ่นกลวงๆ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
 
   const answerNowBlock = [
     '<answer_now>',

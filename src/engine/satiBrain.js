@@ -11,6 +11,7 @@ import {
   getLocalizedCardLabelInline,
   getLocalizedCardShortName,
   getLocalizedCelticPositions,
+  getLocalizedFuture10Positions,
   getSpread3PresetInfo,
   formatCardOrientationTag,
   formatCardOrientationBadge,
@@ -28,7 +29,8 @@ import {
   selectDomainThaksaFocus,
   computeUpcomingThaksaWindows,
   computeThai7Number9Base,
-  computeTarotQuintessence
+  computeTarotQuintessence,
+  computeSiderealPlanetaryTransits
 } from './divinationScience.js';
 import { buildMindfulCommunicationPlan } from './satiPsychology.js';
 
@@ -261,27 +263,32 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
   const dayGroup = THAKSA_GROUPS[dow];
 
   const startIdx = THAKSA_RING.indexOf(dow);
-  const fullStr = `${user.fullname || ''}${user.nickname || ''}`;
+  const fullStr = String(user?.fullname || '').trim();
+  const hasNameThaksa = fullStr.length > 0;
   const matchedPositive = [];
   const roleMatches = {};
   let kalakiniChars = [];
 
-  THAKSA_ROLES.forEach((role, offset) => {
-    const grp = THAKSA_GROUPS[THAKSA_RING[(startIdx + offset) % 8]];
-    const foundChars = [...new Set([...fullStr].filter((ch) => grp.chars.includes(ch)))];
-    if (foundChars.length > 0) {
-      roleMatches[role.key] = foundChars;
-      if (role.key === 'กาลกิณี') {
-        kalakiniChars = foundChars;
-      } else {
-        matchedPositive.push(`${role.key} (${role.desc})`);
+  if (hasNameThaksa) {
+    THAKSA_ROLES.forEach((role, offset) => {
+      const grp = THAKSA_GROUPS[THAKSA_RING[(startIdx + offset) % 8]];
+      const foundChars = [...new Set([...fullStr].filter((ch) => grp.chars.includes(ch)))];
+      if (foundChars.length > 0) {
+        roleMatches[role.key] = foundChars;
+        if (role.key === 'กาลกิณี') {
+          kalakiniChars = foundChars;
+        } else {
+          matchedPositive.push(`${role.key} (${role.desc})`);
+        }
       }
-    }
-  });
+    });
+  }
 
-  const topStrengths = matchedPositive.length >= 2
-    ? `${matchedPositive[0]} และ ${matchedPositive[1]}`
-    : matchedPositive[0] || 'อุตสาหะ (แรงลุยสร้างด้วยลำแข้ง) และ เดช (การตัดสินใจเด็ดขาด)';
+  const topStrengths = hasNameThaksa
+    ? (matchedPositive.length >= 2
+        ? `${matchedPositive[0]} และ ${matchedPositive[1]}`
+        : (matchedPositive[0] || ''))
+    : '';
 
   const sumDigits = (n) => String(n).split('').reduce((a, b) => a + (parseInt(b, 10) || 0), 0);
   let lp = sumDigits(safeDay) + sumDigits(safeMonth) + sumDigits(safeGYear);
@@ -298,7 +305,8 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
   user.thaksaDetails = {
     roles: roleMatches,
     kalakiniChars,
-    hasKalakini: kalakiniChars.length > 0
+    hasKalakini: kalakiniChars.length > 0,
+    hasNameThaksa
   };
   user.lifePath = lp;
   user.birthCard = `${birthCard.en} (${birthCard.th})`;
@@ -399,7 +407,8 @@ export function computeExtendedNatalContext(user = {}, referenceDate = new Date(
     lifeStageLabel: lifeStage ? LIFE_STAGE_META[lifeStage] : null,
     zodiacSign: WESTERN_ZODIAC_LIST[zIdx],
     chineseZodiac: CHINESE_ZODIAC_LIST[czIdx],
-    annualThaksa: computeAnnualThaksa(user, ref)
+    annualThaksa: computeAnnualThaksa(user, ref),
+    siderealTransits: computeSiderealPlanetaryTransits(user, ref, { lang: 'th' })
   };
 }
 
@@ -562,12 +571,15 @@ export function buildNatal10Reading(state, rawCards) {
     const dayText = dayI18n?.day || state.user.dayName;
     const elemText = dayI18n?.elem || state.user.elemShort || 'Balanced';
     const traitText = dayI18n?.trait || 'thoughtful and action-oriented';
-    const roleKeys = Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2);
-    const resolvedKeys = roleKeys.length ? roleKeys : ['อุตสาหะ', 'เดช'];
-    const topRoles = resolvedKeys.map((k) => THAKSA_ROLE_I18N[k]?.en || k).join(' and ');
-    const kalShort = hasKal ? ` Also watch your tone when worn out, as ${kalChars} touches a sensitive spot in your chart.` : '';
+    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
+    const roleKeys = hasNameThaksa
+      ? Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2)
+      : [];
+    const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.en || k).join(' and ') : '';
+    const strengthClause = topRoles ? `, with real strength in ${topRoles}` : '';
+    const kalShort = hasNameThaksa && hasKal ? ` Also watch your tone when worn out, as ${kalChars} touches a sensitive spot in your name chart.` : '';
 
-    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText}) with ${resolveLocalizedBirthCard(state.user, 'en')}, you’re naturally ${traitText}, with real strength in ${topRoles}.${kalShort}`;
+    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText}) with ${resolveLocalizedBirthCard(state.user, 'en')}, you’re naturally ${traitText}${strengthClause}.${kalShort}`;
 
     const dPres = getLocalizedCardData(cPresent, 'en');
     const dObs = getLocalizedCardData(cObstacle, 'en');
@@ -595,12 +607,15 @@ export function buildNatal10Reading(state, rawCards) {
     const dayText = dayI18n?.day || state.user.dayName;
     const elemText = dayI18n?.elem || state.user.elemShort || '调和';
     const traitText = dayI18n?.trait || '心思清晰、重在实干';
-    const roleKeys = Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2);
-    const resolvedKeys = roleKeys.length ? roleKeys : ['อุตสาหะ', 'เดช'];
-    const topRoles = resolvedKeys.map((k) => THAKSA_ROLE_I18N[k]?.zh || k).join('和');
-    const kalShort = hasKal ? `另外名字里带着 ${kalChars}，累或心烦时记得多留意语气。` : '';
+    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
+    const roleKeys = hasNameThaksa
+      ? Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2)
+      : [];
+    const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.zh || k).join('和') : '';
+    const strengthClause = topRoles ? `，突出优势在${topRoles}` : '';
+    const kalShort = hasNameThaksa && hasKal ? `另外本名里带着 ${kalChars}，累或心烦时记得多留意语气。` : '';
 
-    const p1 = `${nick}你好，把你的${dayText}（${elemText}）和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}，突出优势在${topRoles}。${kalShort}`;
+    const p1 = `${nick}你好，把你的${dayText}（${elemText}）和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}${strengthClause}。${kalShort}`;
 
     const dPres = getLocalizedCardData(cPresent, 'zh');
     const dObs = getLocalizedCardData(cObstacle, 'zh');
@@ -626,13 +641,17 @@ export function buildNatal10Reading(state, rawCards) {
 
   const dayObj = THAKSA_GROUPS.find((g) => `วัน${g.name}` === state.user.dayName);
   const elemShort = state.user.elemShort || dayObj?.elem || 'พื้นฐาน';
-  const kalShort = hasKal
-    ? ` อีกจุดที่อยากทักเบาๆ คือในชื่อมีอักษร ${kalChars} เวลาเหนื่อยหรือกดดันให้ระวังคำพูดกับอารมณ์ตัวเองหน่อยนะ`
+  const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
+  const kalShort = hasNameThaksa && hasKal
+    ? ` อีกจุดที่อยากทักเบาๆ คือในชื่อจริงมีอักษร ${kalChars} เวลาเหนื่อยหรือกดดันให้ระวังคำพูดกับอารมณ์ตัวเองหน่อยนะ`
     : '';
-  const topRoles = (state.user.thaksaStrength || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+และ\s+/g, 'กับ');
+  const topRoles = hasNameThaksa
+    ? (state.user.thaksaStrength || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+และ\s+/g, 'กับ')
+    : '';
+  const strengthClause = topRoles ? ` และมีจุดแข็งจากทักษาชื่อจริงเรื่อง${topRoles}` : '';
   const shortTrait = dayObj?.trait || 'คิดจริงทำจริง';
 
-  const p1 = `สวัสดี${nick} พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}) เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait} และมีจุดแข็งเด่นเรื่อง${topRoles}${kalShort}`;
+  const p1 = `สวัสดี${nick} พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}) เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait}${strengthClause}${kalShort}`;
 
   const thLbl = (c) => getLocalizedCardLabelInline(c, 'th');
   const workVerb = scoreCardPolarity(cGoal) === 'caution' ? 'เตือนตรงๆ ว่า' : 'ชี้ว่า';
@@ -1076,11 +1095,15 @@ export function analyzeSpreadPatterns(cards, lang = 'th') {
   const revCount = list.filter((c) => Boolean(c.reversed)).length;
   const suitCounts = { Wands: 0, Cups: 0, Swords: 0, Pentacles: 0 };
   const rankCounts = new Map();
+  let courtCount = 0;
+  let aceCount = 0;
 
   list.forEach((c) => {
     if (c.suit && Object.prototype.hasOwnProperty.call(suitCounts, c.suit)) {
       suitCounts[c.suit] += 1;
       const rawRank = String(c.name || '').split(' ')[0];
+      if (['Page', 'Knight', 'Queen', 'King'].includes(rawRank)) courtCount += 1;
+      if (rawRank === 'Ace') aceCount += 1;
       if (RANK_SHORT[rawRank]) {
         rankCounts.set(rawRank, (rankCounts.get(rawRank) || 0) + 1);
       }
@@ -1093,6 +1116,16 @@ export function analyzeSpreadPatterns(cards, lang = 'th') {
     if (target === 'en') parts.push(`Major Arcana ${majorCount}/${total} (pivotal turning point)`);
     else if (target === 'zh') parts.push(`大阿卡纳 ${majorCount}/${total}（关键转折定调）`);
     else parts.push(`ไพ่ใหญ่ ${majorCount}/${total} ใบ (จุดเปลี่ยนสำคัญคุมเกม)`);
+  }
+
+  if (courtCount >= 2) {
+    if (target === 'en') parts.push(`Court cluster ${courtCount}/${total} (real people/stance drive outcome)`);
+    else if (target === 'zh') parts.push(`宫廷牌群 ${courtCount}/${total}（人际角色与态度主导走向）`);
+    else parts.push(`ไพ่บุคคลซ้อน ${courtCount}/${total} ใบ (ตัวแปรอยู่ที่ท่าทีคนจริงและบทบาทที่ต้องคุม)`);
+  } else if (aceCount >= 2) {
+    if (target === 'en') parts.push(`Ace cluster ${aceCount}/${total} (fresh doorway opening)`);
+    else if (target === 'zh') parts.push(`王牌齐现 ${aceCount}/${total}（新契机集中打开）`);
+    else parts.push(`กลุ่ม Ace ${aceCount}/${total} ใบ (เปิดหน้าต่างโอกาสเริ่มต้นใหม่ชัด)`);
   }
 
   const repeated = [...rankCounts.entries()].filter(([, cnt]) => cnt >= 2).slice(0, 2);
@@ -1151,10 +1184,10 @@ export function analyzeSpreadPatterns(cards, lang = 'th') {
   let out = '';
   for (const p of parts) {
     const next = out ? `${out} · ${p}` : p;
-    if (next.length <= 280) out = next;
+    if (next.length <= 320) out = next;
     else break;
   }
-  return out || `${parts[0].slice(0, 277)}...`;
+  return out || `${parts[0].slice(0, 317)}...`;
 }
 
 function cleanChoiceOption(s, isFirst, lang = 'th') {
@@ -2085,6 +2118,38 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   state.lastTopic = topic;
 
   let refCards = cards && cards.length > 0 ? hydrateDeckCards(cards) : (state.natalCards.length > 0 ? hydrateDeckCards(state.natalCards.slice(0, 3)) : []);
+  if (Boolean(options?.isFuture10) && refCards.length === 10) {
+    const fPos = getLocalizedFuture10Positions(lang);
+    const futureThaksa = computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, { lang });
+    const transits10 = computeSiderealPlanetaryTransits(state.user, new Date(), { lang });
+    const cardLbl = (c) => getLocalizedCardLabelInline(c, lang);
+    const cardData = (c) => getLocalizedCardData(c, lang);
+    const cNow = refCards[0];
+    const cCross = refCards[1];
+    const c36 = refCards[4];
+    const c612 = refCards[5];
+    const cStance = refCards[6];
+    const cOut = refCards[9];
+    const futureLine = futureThaksa?.shortOfflineClause || '';
+    const transitNote = transits10?.shortOfflineClause || '';
+    const outTone = scoreCardPolarity(cOut);
+    if (lang === 'en') {
+      const p1 = `Looking 1–2+ years ahead on "${q || 'your path'}", ${nick}, your anchor sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
+      const p2 = `Expect the 3–6 month shift around ${cardLbl(c36)} (${cardData(c36).core}), pivoting into months 6–12 via ${cardLbl(c612)}. Adjusting through ${cardLbl(cStance)} shapes how the long horizon settles.${futureLine ? ` ${futureLine}.` : ''}${transitNote ? ` ${transitNote}.` : ''}`;
+      const p3 = `Your 1–2+ year landing point in ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a clear need for disciplined pacing' : 'toward durable growth'} — ${cardData(cOut).advice}`;
+      return `${p1}\n\n${p2}\n\n${p3}`;
+    }
+    if (lang === 'zh') {
+      const p1 = `放眼未来 1 至 2 年以上来看，${nick}，眼下局面的核心立足于 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面考验。`;
+      const p2 = `第 3–6 个月将由 ${cardLbl(c36)} 带出节奏（${cardData(c36).core}），到第 6–12 个月迎来 ${cardLbl(c612)} 的关键转折；若能以 ${cardLbl(cStance)} 调整姿态，长线盘面会稳步向你倾斜。${futureLine ? ` ${futureLine}。` : ''}${transitNote ? ` ${transitNote}。` : ''}`;
+      const p3 = `1 至 2 年以上的长远落点收在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你早做风险预案' : '长线回馈扎实可期'}，当下关键：${cardData(cOut).advice}`;
+      return `${p1}\n\n${p2}\n\n${p3}`;
+    }
+    const p1 = `มองภาพใหญ่ล่วงหน้า 1–2 ปีขึ้นไปนะ${nick} — จุดตั้งต้นของเรื่องนี้วางอยู่บน ${cardLbl(cNow)} โดยมีแรงปะทะหลักที่ ${cardLbl(cCross)} (${fPos[1]})`;
+    const p2 = `ช่วง 3–6 เดือนข้างหน้าเกมจะเริ่มก่อตัวผ่าน ${cardLbl(c36)} (${cardData(c36).core}) ก่อนเข้าจุดเปลี่ยนในเดือนที่ 6–12 ที่ ${cardLbl(c612)} ขณะที่กุญแจคุมจังหวะระยะยาวคือการปรับท่าทีแบบ ${cardLbl(cStance)}${futureLine ? ` (${futureLine})` : ''}${transitNote ? ` · ${transitNote}` : ''}`;
+    const p3 = `ปลายทาง 1–2 ปีขึ้นไปตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้วางแผนปิดความเสี่ยงแต่เนิ่นๆ' : 'ที่เปิดทางเติบโตได้มั่นคงจริงถ้ายืนระยะถึง'} — ${cardData(cOut).advice}`;
+    return `${p1}\n\n${p2}\n\n${p3}`;
+  }
   if (refCards.length === 10) {
     const pickIdx = selectRelevantNatalIndices(topic, intent, q);
     refCards = pickIdx.map((i) => refCards[i]);
@@ -2969,9 +3034,11 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
   if (state?.user && !state.user.annualThaksa && (state.user.day || state.user.birthdate)) {
     computeNatalProfile(state.user);
   }
+  const isFuture10 = Boolean(extra?.isFuture10) && !isNatal10 && cards.length === 10;
   const fallbackReply = isNatal10
     ? buildNatal10Reading(state, cards)
     : synthesizeDeepReply(state, question, cards, {
+        isFuture10,
         isExpandFollowUp: Boolean(extra?.isExpandFollowUp),
         isSameSpreadFollowUp: Boolean(extra?.isSameSpreadFollowUp),
         sameSpreadFollowUpDepth: Number(extra?.sameSpreadFollowUpDepth) || 0
@@ -2982,18 +3049,19 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
   const qProfileWithRaw = { ...questionProfile, rawQuestion: qText };
   const astroIntersection = computeAstroCardIntersection(state?.user, cards, lang, {
     questionProfile: qProfileWithRaw,
-    isNatal10
+    isNatal10: Boolean(isNatal10 || isFuture10)
   });
   const recentWindow = scopedHist.slice(-14);
   const earlierContextDigest = buildEarlierContextDigest(hist, 14);
   state.earlierContextDigest = earlierContextDigest;
 
-  const spread3Info = !isNatal10 && cards.length === 3
+  const spread3Info = !isNatal10 && !isFuture10 && cards.length === 3
     ? getSpread3PresetInfo(extra?.spread3Preset || state?.activeSpreadPreset, lang)
     : null;
+  const positions10 = isFuture10 ? getLocalizedFuture10Positions(lang) : getLocalizedCelticPositions(lang);
   const spreadPositions = Array.isArray(extra?.spreadPositions) && extra.spreadPositions.length === cards.length
     ? extra.spreadPositions
-    : (spread3Info ? spread3Info.positions : null);
+    : (isFuture10 ? positions10 : (spread3Info ? spread3Info.positions : null));
   const causalDynamics = analyzeSpreadCausalDynamics(cards, {
     lang,
     questionProfile: qProfileWithRaw,
@@ -3008,14 +3076,15 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
     activeSpread: cards,
     cards,
     remainingCount: Array.isArray(state?.remainingDeck) ? state.remainingDeck.length : 0,
-    elementalDignity: computeElementalDignityInsight(cards, lang, { isNatal10 }),
+    elementalDignity: computeElementalDignityInsight(cards, lang, { isNatal10: Boolean(isNatal10 || isFuture10) }),
     astroIntersection: astroIntersection?.summary || '',
     domainThaksa: astroIntersection?.domainThaksa?.compactPromptBlock || '',
     causalDynamics,
     spreadPatterns,
     pastSessionMemory,
     isNatal10,
-    celticPositions: getLocalizedCelticPositions(lang),
+    isFuture10,
+    celticPositions: positions10,
     ...(spreadPositions ? { spreadPositions } : {}),
     ...(spread3Info ? { spreadPresetTitle: spread3Info.title } : {}),
     deckNumber: Number(state.deckNumber) || 1,
@@ -3326,16 +3395,21 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
   const question = (entry?.meta?.question ?? prevUserText ?? '').trim();
   const isNatal10 = Boolean(
     entry?.meta?.isNatal10
-    || /จากไพ่\s*10\s*ใบ|Across the 10 cards|从你选出的这\s*10\s*张牌/i.test(text)
+    || (!entry?.meta?.isFuture10 && /จากไพ่\s*10\s*ใบ|Across the 10 cards|从你选出的这\s*10\s*张牌/i.test(text))
   );
+  const isFuture10 = Boolean(entry?.meta?.isFuture10) && !isNatal10;
 
   const natalHydrated = hydrateDeckCards(state.natalCards || []);
   const metaCards = entry?.meta?.cards?.length ? hydrateDeckCards(entry.meta.cards) : [];
-  const { topic, subDomain, intent } = isNatal10
+  const { topic, subDomain, intent } = (isNatal10 || isFuture10)
     ? { topic: 'general', subDomain: 'general', intent: 'explain' }
     : detectTopicAndIntent(question, state.lastTopic);
 
-  const celticLabels = getLocalizedCelticPositions(lang);
+  const celticLabels = isFuture10
+    ? (Array.isArray(entry?.meta?.spreadPositions) && entry.meta.spreadPositions.length === 10
+        ? entry.meta.spreadPositions
+        : getLocalizedFuture10Positions(lang))
+    : getLocalizedCelticPositions(lang);
   let fullSpreadCards = [];
   let primaryCards = [];
 
@@ -3358,22 +3432,22 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
       title: revBadge ? `${data.title} ${revBadge}` : data.title,
       coreMeaning: data.core,
       topicFocusLabel: BREAKDOWN_COPY.topicLabel[cardTopic]?.[lang] || BREAKDOWN_COPY.topicLabel.general[lang],
-      topicMeaning: getCardMeaningForTopic(card, cardTopic, lang, isNatal10 ? '' : subDomain),
+      topicMeaning: getCardMeaningForTopic(card, cardTopic, lang, (isNatal10 || isFuture10) ? '' : subDomain),
       advice: data.advice,
-      whyReason: buildWhyCardSpeaksReason(card, posLabel, roleIdx, totalCount, isNatal10, cardTopic, polarity, lang),
+      whyReason: buildWhyCardSpeaksReason(card, posLabel, roleIdx, totalCount, Boolean(isNatal10 || isFuture10), cardTopic, polarity, lang),
       isCited
     };
   };
 
-  if (isNatal10) {
+  if (isNatal10 || isFuture10) {
     const source10 = metaCards.length === 10
       ? metaCards
-      : natalHydrated.length === 10
+      : (!isFuture10 && natalHydrated.length === 10)
         ? natalHydrated
         : extractCardsInOrder(text.split(/\n\s*\n/).slice(1).join('\n\n') || text);
     if (!source10.length) return { isReading: false };
 
-    const coreNatalIndices = [0, 1, 4, 5, 9];
+    const core10Indices = isFuture10 ? [0, 1, 4, 5, 6, 9] : [0, 1, 4, 5, 9];
     const bodyAfterP1 = text.split(/\n\s*\n/).slice(1).join('\n\n') || text;
     const textMatched = extractCardsInOrder(bodyAfterP1);
     const textUids = new Set(textMatched.map((c) => c.uid));
@@ -3381,7 +3455,7 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
 
     fullSpreadCards = source10.map((card, idx) => {
       const cited = source10.length === 10
-        ? (coreNatalIndices.includes(idx) || textUids.has(card.uid))
+        ? (core10Indices.includes(idx) || textUids.has(card.uid))
         : true;
       const posLabel = source10.length === 10 && celticLabels[idx]
         ? `${idx + 1}. ${celticLabels[idx]}`
@@ -3436,16 +3510,18 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
     }
   }
 
+  const isTenCard = Boolean(isNatal10 || isFuture10);
   const outcomeCard = primaryCards[primaryCards.length - 1]?.card || fullSpreadCards[fullSpreadCards.length - 1]?.card;
-  const natalCard = isNatal10 ? null : findMatchingNatalCard({ natalCards: natalHydrated }, topic, outcomeCard);
+  const natalCard = isTenCard ? null : findMatchingNatalCard({ natalCards: natalHydrated }, topic, outcomeCard);
   const qProfile = { topic, subDomain, intent, rawQuestion: question };
-  const astroIntersection = computeAstroCardIntersection(state.user, primaryCards.map((item) => item.card), lang, { questionProfile: qProfile, isNatal10 });
+  const astroIntersection = computeAstroCardIntersection(state.user, primaryCards.map((item) => item.card), lang, { questionProfile: qProfile, isNatal10: isTenCard });
   const spreadPositions = primaryCards.map((item) => item.posLabel);
-  const connectionText = buildDetailedConnectionText(primaryCards, isNatal10, question, topic, intent, state.user, natalCard, nick, lang, astroIntersection, subDomain, spreadPositions);
+  const connectionText = buildDetailedConnectionText(primaryCards, isTenCard, question, topic, intent, state.user, natalCard, nick, lang, astroIntersection, subDomain, spreadPositions);
 
   return {
     isReading: true,
     isNatal10,
+    isFuture10,
     question,
     topic,
     intent,

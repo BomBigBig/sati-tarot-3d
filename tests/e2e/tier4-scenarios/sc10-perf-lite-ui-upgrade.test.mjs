@@ -482,11 +482,11 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
     assert.equal(pQ3.activeSessionId, 'abc_123');
     assert.equal(storage.buildStoragePayload({ user: {} }).sessionMode, 'natal10');
 
-    // Quick 3-Card daily mode must hide & guard #btn-draw-10-opt ("เปิดผังใหญ่ 10 ใบ")
+    // #btn-draw-10-opt is restored cleanly on the table dock for 10-card 1-2+ year future spreads (separate from natalCards)
     const mainJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
-    assert.ok(mainJs.includes("const show10Opt = state.sessionMode !== 'quick3'"));
-    assert.ok(mainJs.includes("const canDraw10 = state.sessionMode !== 'quick3'"));
-    assert.ok(mainJs.includes("if (state.sessionMode === 'quick3') return;"));
+    assert.ok(mainJs.includes("const show10Opt = true;"));
+    assert.ok(mainJs.includes("enterPickingPhase(10, 'future10')"));
+    assert.ok(mainJs.includes("state.activeSpreadMode = 'future10'"));
   });
 
   it('SC-10-06: Window resize updates cached viewport after renderer.setSize and transparent HUD containers do not block 3D card clicks', async () => {

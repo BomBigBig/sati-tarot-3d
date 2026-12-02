@@ -50,6 +50,7 @@ export function buildStoragePayload(state) {
     activeSpread: state.activeSpread,
     activeSpreadTopic: state.activeSpreadTopic || '',
     activeSpreadPreset: state.activeSpreadPreset || 'past_present_future',
+    activeSpreadMode: String(state.activeSpreadMode || ''),
     userContextFacts: Array.isArray(state.userContextFacts) ? state.userContextFacts : [],
     calibrationFeedback: Array.isArray(state.calibrationFeedback) ? state.calibrationFeedback : [],
     earlierContextDigest: state.earlierContextDigest || '',
@@ -107,6 +108,7 @@ export function archiveQuick3SessionIfNeeded(rec) {
       natalCards: [],
       activeSpread: [],
       activeSpreadTopic: '',
+      activeSpreadMode: '',
       discardPile: [],
       chatHistory: [],
       userContextFacts: [],
@@ -202,6 +204,7 @@ export async function clearAccountState(email, preserveMeta = null) {
         natalCards: [],
         activeSpread: [],
         activeSpreadTopic: '',
+        activeSpreadMode: '',
         userContextFacts: [],
         calibrationFeedback: [],
         earlierContextDigest: '',
@@ -229,5 +232,70 @@ export async function clearAccountState(email, preserveMeta = null) {
     });
   } catch {
     // ignore
+  }
+}
+
+export function getArchiveDateKey(isoStr) {
+  if (!isoStr) return 'unknown';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return 'unknown';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function groupArchivesByDate(archives = []) {
+  const list = Array.isArray(archives) ? archives : [];
+  const groups = [];
+  const byKey = new Map();
+  for (const sess of list) {
+    if (!sess || typeof sess !== 'object') continue;
+    const dateKey = getArchiveDateKey(sess.endedAt);
+    let grp = byKey.get(dateKey);
+    if (!grp) {
+      grp = { dateKey, sessions: [] };
+      byKey.set(dateKey, grp);
+      groups.push(grp);
+    }
+    grp.sessions.push(sess);
+  }
+  return groups;
+}
+
+export function deleteArchivesByDateKey(archives = [], targetDateKey) {
+  const list = Array.isArray(archives) ? archives : [];
+  const cleanKey = String(targetDateKey || '').trim();
+  if (!cleanKey) return [...list];
+  return list.filter((sess) => getArchiveDateKey(sess?.endedAt) !== cleanKey);
+}
+
+export function deleteArchiveById(archives = [], archiveId) {
+  const list = Array.isArray(archives) ? archives : [];
+  const targetId = String(archiveId || '').trim();
+  if (!targetId) return [...list];
+  return list.filter((sess) => String(sess?.id || '').trim() !== targetId);
+}
+
+export function deleteAllArchives() {
+  return [];
+}
+
+export async function saveRawAccountRecord(email, record) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !record || typeof record !== 'object') return;
+  try {
+    globalThis.localStorage?.setItem(STORAGE_PREFIX + cleanEmail, JSON.stringify(record));
+  } catch {
+    // ignore storage quota error
+  }
+  try {
+    await fetch('/api/sati/state', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, record })
+    });
+  } catch {
+    // ignore offline error
   }
 }

@@ -15,12 +15,14 @@ import {
   normalizeLang,
   getLocalizedCardData,
   getLocalizedCelticPositions,
+  getLocalizedFuture10Positions,
   getLocalizedCardLabelInline,
   getLocalizedCardShortName,
   formatCardOrientationBadge,
   getReversedEnergyNuance,
   normalizeSpread3Preset,
   getSpread3PresetInfo,
+  inferDynamicSpread3Lens,
   listSpread3Presets
 } from './data/tarot78I18n.js';
 import { getTextPack, t } from './i18n/translations.js';
@@ -35,13 +37,20 @@ import {
 import {
   loadAccountState,
   saveAccountState as persistAccountState,
+  buildStoragePayload,
   detectInAppBrowser,
   readSavedGraphicsQuality,
   persistGraphicsQuality,
   normalizeGraphicsQuality,
   normalizeSessionMode,
   shouldResumeSavedSession,
-  archiveQuick3SessionIfNeeded
+  archiveQuick3SessionIfNeeded,
+  getArchiveDateKey,
+  groupArchivesByDate,
+  deleteArchivesByDateKey,
+  deleteArchiveById,
+  deleteAllArchives,
+  saveRawAccountRecord
 } from './engine/storage.js';
 import { generateReadingShareCardDataURL, formatShareTimestamp } from './engine/shareCardCanvas.js';
 import { createSati3DEngine, CAM_POS } from './scene/satiScene3D.js';
@@ -399,6 +408,7 @@ const state = {
   natalCompleted: false,
   activeSpread: [],
   activeSpreadTopic: '',
+  activeSpreadMode: '',
   pendingDrawTopic: '',
   pendingDrawIsExpand: false,
   sameSpreadFollowUpCount: 0,
@@ -704,21 +714,7 @@ function autoResizeChatInput(el = document.getElementById('chat-input')) {
 }
 
 function inferSpread3PresetForQuestion(rawQ = '', fallbackPreset = 'past_present_future') {
-  const text = String(rawQ || '').trim();
-  if (!text) return normalizeSpread3Preset(fallbackPreset);
-  if (/ภายนอก|ภายใน|ทางออก|external|internal|outside|inside|外在|内在/i.test(text)) {
-    return 'external_internal_solution';
-  }
-  if (/วันนี้|ประจำวัน|รายวัน|daily|today|今日|日常/i.test(text)) {
-    return 'daily_mindset_guidance';
-  }
-  if (/อุปสรรค|ติดขัด|ปัญหา|obstacle|advice|阻碍|建议/i.test(text)) {
-    return 'situation_obstacle_advice';
-  }
-  if (/อดีต|ปัจจุบัน|อนาคต|past|present|future|过去|现在|未来/i.test(text)) {
-    return 'past_present_future';
-  }
-  return normalizeSpread3Preset(fallbackPreset);
+  return inferDynamicSpread3Lens(rawQ, normalizeSpread3Preset(fallbackPreset));
 }
 
 function syncQualityModeUI() {
@@ -750,7 +746,7 @@ function updateDrawQuestionGateUI() {
   }
   const btn10 = document.getElementById('btn-draw-10-opt');
   if (btn10) {
-    const canDraw10 = state.sessionMode !== 'quick3' && !busy && (!state.natalCompleted || canDrawWithQ);
+    const canDraw10 = !busy;
     btn10.disabled = !canDraw10;
     btn10.classList.toggle('border-[#f3d266]', canDraw10);
   }
@@ -879,7 +875,7 @@ function updateHUD() {
     streakEl.classList.toggle('hidden', streakCount <= 0);
     streakEl.textContent = streakCount > 0 ? t(lang, 'dailyStreakFmt', streakCount) : '';
   }
-  const show10Opt = state.sessionMode !== 'quick3' && (!state.natalCompleted || state.deckNumber >= 2);
+  const show10Opt = true;
   document.getElementById('btn-draw-10-opt').classList.toggle('hidden', !show10Opt);
   const drawRow = document.getElementById('draw-actions-row');
   if (drawRow) {
@@ -1006,7 +1002,9 @@ function createSatiStreamHandler(moodKey) {
 
 function getSpreadSlotTitle(slotIdx, totalSlots, lang) {
   if (totalSlots === 10) {
-    const pos = getLocalizedCelticPositions(lang);
+    const pos = (state.currentPickMode === 'future10' || state.activeSpreadMode === 'future10')
+      ? getLocalizedFuture10Positions(lang)
+      : getLocalizedCelticPositions(lang);
     return pos[slotIdx] || '';
   }
   if (totalSlots === 3) {
@@ -1189,9 +1187,11 @@ function updatePickInstruction() {
     ? t(state.lang, 'instantTryPickPrompt')
     : state.currentPickMode === 'quick3'
       ? t(state.lang, 'pickQuick3Prompt')
-      : state.currentPickMode === 'followup'
-        ? t(state.lang, 'pickFollowUpPrompt', state.pickTargetCount)
-        : t(state.lang, 'pickInitialPrompt');
+      : state.currentPickMode === 'future10'
+        ? t(state.lang, 'pickFuture10Prompt')
+        : state.currentPickMode === 'followup'
+          ? t(state.lang, 'pickFollowUpPrompt', state.pickTargetCount)
+          : t(state.lang, 'pickInitialPrompt');
   document.getElementById('pick-instruction').textContent = t(
     state.lang,
     'pickInstructionFmt',
@@ -1277,7 +1277,9 @@ function handlePickCard(mesh) {
   state.remainingDeck = state.remainingDeck.filter((c) => c.uid !== cardData.uid);
   state.activeSpread.push(cardData);
   const currentCount = state.activeSpread.length;
-  const positions = getLocalizedCelticPositions(state.lang);
+  const positions = state.currentPickMode === 'future10'
+    ? getLocalizedFuture10Positions(state.lang)
+    : getLocalizedCelticPositions(state.lang);
 
   const posName = t(
     state.lang,
@@ -1305,6 +1307,7 @@ function handlePickCard(mesh) {
 }
 
 async function finishPickingPhase() {
+  const pickModeSnapshot = state.currentPickMode;
   state.isPicking = false;
   if (state.uiHidden) {
     document.getElementById('top-ui-group').classList.remove('hidden');
@@ -1323,11 +1326,12 @@ async function finishPickingPhase() {
   }
   state.isThinking = true;
   renderSmartPromptChips();
-  if (!state.natalCompleted && state.pickTargetCount === 10) {
+  if (!state.natalCompleted && state.pickTargetCount === 10 && pickModeSnapshot !== 'future10') {
     state.sessionMode = 'natal10';
     state.natalCompleted = true;
     state.natalCards = [...state.activeSpread];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = 'natal10';
     state.sameSpreadFollowUpCount = 0;
     state.savedNatalCards = state.natalCards.map((c) => serializeSpreadCardMeta(c));
     setSatiDialogue(t(state.lang, 'loadingNatalDialogue', state.user.fullname || state.user.nickname), 'moodLoadingNatal', false, true);
@@ -1342,6 +1346,9 @@ async function finishPickingPhase() {
     recordDailyReadingStreak();
     trackGrowthEvent('reading_done');
   } else {
+    const isFuture10Flow = pickModeSnapshot === 'future10' && state.activeSpread.length === 10;
+    state.activeSpreadMode = isFuture10Flow ? 'future10' : '';
+    const future10Positions = isFuture10Flow ? getLocalizedFuture10Positions(state.lang) : null;
     const typedQ = document.getElementById('chat-input').value.trim();
     const lastRealUserQ = getLastAskedUserQuestion();
     const q = state.pendingDrawQuestion || typedQ || (lastRealUserQ ? t(state.lang, 'fallbackExpandQ', lastRealUserQ) : t(state.lang, 'fallbackDefaultQ'));
@@ -1364,6 +1371,8 @@ async function finishPickingPhase() {
     setSatiDialogue(t(state.lang, 'loadingCardsDialogue', state.user.nickname), 'moodLoadingCards', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingCards');
     const reply = await requestSatiReading(state, q, state.activeSpread, false, {
+      isFuture10: isFuture10Flow,
+      ...(future10Positions ? { spreadPositions: future10Positions } : {}),
       isExpandFollowUp: isExpandFlow,
       onChunk: streamCtrl.onChunk
     });
@@ -1371,9 +1380,10 @@ async function finishPickingPhase() {
     state.isThinking = false;
     setSatiDialogue(reply, 'moodReply', true, false, {
       isNatal10: false,
+      ...(isFuture10Flow ? { isFuture10: true, spreadPositions: future10Positions } : {}),
       question: lastRealUserQ || q,
       cards: toCardMeta(state.activeSpread),
-      ...(state.activeSpread.length === 3 ? {
+      ...(!isFuture10Flow && state.activeSpread.length === 3 ? {
         spread3Preset: state.activeSpreadPreset,
         spreadPositions: getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions
       } : {})
@@ -1400,6 +1410,8 @@ function triggerFollowUpDraw(count, _freeViaAd = false, expandPrevious = false) 
       document.getElementById('chat-input')?.focus();
       return;
     }
+    const inferredPreset = inferSpread3PresetForQuestion(lastQ, state.activeSpreadPreset);
+    if (count === 3) state.activeSpreadPreset = inferredPreset;
     const pExp = detectTopicAndIntent(lastQ, state.activeSpreadTopic || state.lastTopic);
     state.pendingDrawTopic = pExp.subDomain && pExp.subDomain !== 'general' ? pExp.subDomain : pExp.topic;
     state.pendingDrawIsExpand = true;
@@ -1425,8 +1437,14 @@ function triggerFollowUpDraw(count, _freeViaAd = false, expandPrevious = false) 
   }
 
   state.sameSpreadFollowUpCount = 0;
-  enterPickingPhase(count, 'followup');
-  setSatiDialogue(t(state.lang, 'waitPickFollowUpDialogue', count), 'moodWaitPick', false, false);
+  state.activeSpreadMode = count === 10 ? 'future10' : '';
+  enterPickingPhase(count, count === 10 ? 'future10' : 'followup');
+  setSatiDialogue(
+    count === 10 ? t(state.lang, 'waitPickFuture10Dialogue', state.user.nickname) : t(state.lang, 'waitPickFollowUpDialogue', count),
+    'moodWaitPick',
+    false,
+    false
+  );
 }
 
 // =========================================================================
@@ -1817,8 +1835,11 @@ window.addEventListener('DOMContentLoaded', () => {
     onSpreadProjection: renderSpread3DLabels,
     onSpreadCardInspect: (card, posLabel) => {
       const idx = state.activeSpread.findIndex((c) => c.uid === card.uid);
+      const tenPos = state.activeSpreadMode === 'future10'
+        ? getLocalizedFuture10Positions(state.lang)
+        : getLocalizedCelticPositions(state.lang);
       const label = state.activeSpread.length === 10 && idx >= 0
-        ? t(state.lang, 'pickOrderPos', idx + 1, getLocalizedCelticPositions(state.lang)[idx])
+        ? t(state.lang, 'pickOrderPos', idx + 1, tenPos[idx])
         : (state.activeSpread.length === 3 && idx >= 0
             ? t(state.lang, 'pickOrderPos', idx + 1, getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions[idx])
             : (idx >= 0 ? t(state.lang, 'activeCardLabel', idx) : posLabel));
@@ -1885,6 +1906,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.natalCards = [];
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2014,7 +2036,8 @@ window.addEventListener('DOMContentLoaded', () => {
     syncQualityModeUI();
     engine3D?.setQualityMode?.(state.graphicsQuality);
     state.activeSpreadTopic = pendingSavedRecord.activeSpreadTopic || '';
-    state.activeSpreadPreset = normalizeSpread3Preset(pendingSavedRecord.activeSpreadPreset);
+    state.activeSpreadPreset = getSpread3PresetInfo(pendingSavedRecord.activeSpreadPreset, state.lang).id;
+    state.activeSpreadMode = pendingSavedRecord.activeSpreadMode || '';
     syncEntryModeUI();
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
@@ -2093,6 +2116,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.natalCompleted = true;
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2189,6 +2213,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.natalCards = [];
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2274,6 +2299,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.natalCards = [];
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2308,8 +2334,12 @@ window.addEventListener('DOMContentLoaded', () => {
 
     startShuffleAndFan(() => {
       if (state.entryStartMode === '3') {
-        const presetInfo = getSpread3PresetInfo(state.activeSpreadPreset, state.lang);
         const rawLedgerQ = document.getElementById('input-ledger-question')?.value.trim() || '';
+        const resolvedPreset = rawLedgerQ
+          ? inferSpread3PresetForQuestion(rawLedgerQ, state.activeSpreadPreset)
+          : normalizeSpread3Preset(state.activeSpreadPreset);
+        state.activeSpreadPreset = resolvedPreset;
+        const presetInfo = getSpread3PresetInfo(resolvedPreset, state.lang);
         const cleanQ = rawLedgerQ || presetInfo.defaultQ;
         const prof = detectTopicAndIntent(cleanQ, 'general');
         state.pendingDrawTopic = prof.subDomain && prof.subDomain !== 'general' ? prof.subDomain : prof.topic;
@@ -2463,15 +2493,15 @@ window.addEventListener('DOMContentLoaded', () => {
       document.getElementById('btn-reshuffle')?.classList.remove('hidden');
       return;
     }
-    const preset = normalizeSpread3Preset(presetId);
-    state.activeSpreadPreset = preset;
-    const presetInfo = getSpread3PresetInfo(preset, state.lang);
+    const presetInfo = getSpread3PresetInfo(presetId, state.lang);
+    state.activeSpreadPreset = presetInfo.id;
     const trimmedRawQ = String(rawQ || '').trim();
     const cleanQ = trimmedRawQ || presetInfo.defaultQ;
     const pNew = detectTopicAndIntent(cleanQ, state.lastTopic);
     state.pendingDrawTopic = pNew.subDomain && pNew.subDomain !== 'general' ? pNew.subDomain : pNew.topic;
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
+    state.activeSpreadMode = '';
     state.pendingDrawQuestion = cleanQ;
     appendHistory(state.user.nickname, cleanQ, 'user');
     const chatInputEl = document.getElementById('chat-input');
@@ -2504,19 +2534,41 @@ window.addEventListener('DOMContentLoaded', () => {
     startSpread3DrawWithOptions(inferredPreset, typedQ);
   });
   document.getElementById('btn-draw-10-opt').addEventListener('click', () => {
-    if (state.sessionMode === 'quick3') return;
-    if (!state.natalCompleted) {
+    if (state.isPicking || state.isThinking || state.isAnimatingShuffle || state.isPlayerShuffling) return;
+    if (!state.natalCompleted && state.sessionMode === 'natal10') {
       if (state.remainingDeck.length < 10) {
         showToast(t(state.lang, 'toastLowDeck'));
         document.getElementById('btn-reshuffle')?.classList.remove('hidden');
         return;
       }
       SoundFX.playPick();
+      state.activeSpreadMode = 'natal10';
       enterPickingPhase(10, 'initial');
       setSatiDialogue(t(state.lang, 'welcomeFirstDialogue', state.user.nickname), 'moodWaitPick', false, false);
       return;
     }
-    triggerFollowUpDraw(10, false, false);
+    if (state.remainingDeck.length < 10) {
+      showToast(t(state.lang, 'toastLowDeck'));
+      document.getElementById('btn-reshuffle')?.classList.remove('hidden');
+      return;
+    }
+    const chatInputEl = document.getElementById('chat-input');
+    const typedQ = chatInputEl?.value.trim() || '';
+    const cleanQ = typedQ || t(state.lang, 'defaultFuture10Q');
+    const pNew = detectTopicAndIntent(cleanQ, state.lastTopic);
+    state.pendingDrawTopic = pNew.subDomain && pNew.subDomain !== 'general' ? pNew.subDomain : pNew.topic;
+    state.pendingDrawIsExpand = false;
+    state.sameSpreadFollowUpCount = 0;
+    state.pendingDrawQuestion = cleanQ;
+    appendHistory(state.user.nickname, cleanQ, 'user');
+    if (chatInputEl) {
+      chatInputEl.value = '';
+      autoResizeChatInput(chatInputEl);
+    }
+    SoundFX.playPick();
+    state.activeSpreadMode = 'future10';
+    enterPickingPhase(10, 'future10');
+    setSatiDialogue(t(state.lang, 'waitPickFuture10Dialogue', state.user.nickname), 'moodWaitPick', false, false);
   });
 
   // Expand Previous Question Quick Draw Buttons
@@ -2587,6 +2639,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.discardPile = [];
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2685,6 +2738,7 @@ window.addEventListener('DOMContentLoaded', () => {
     state.isThinking = false;
     state.activeSpread = [];
     state.activeSpreadTopic = '';
+    state.activeSpreadMode = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
@@ -2766,11 +2820,14 @@ window.addEventListener('DOMContentLoaded', () => {
       state.sameSpreadFollowUpCount = 0;
     }
 
+    const isActiveFuture10 = Boolean(state.activeSpreadMode === 'future10' && !sourceWasNatal10 && refCards.length === 10);
     state.isThinking = true;
     renderSmartPromptChips();
     setSatiDialogue(t(state.lang, 'loadingQuestionDialogue', state.user.nickname), 'moodLoadingThink', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingThink');
     const reply = await requestSatiReading(state, q, refCards, false, {
+      isFuture10: isActiveFuture10,
+      ...(isActiveFuture10 ? { spreadPositions: getLocalizedFuture10Positions(state.lang) } : {}),
       topicSwitchedFrom,
       isSameSpreadFollowUp,
       sameSpreadFollowUpDepth: state.sameSpreadFollowUpCount,
@@ -2780,10 +2837,11 @@ window.addEventListener('DOMContentLoaded', () => {
     state.isThinking = false;
     setSatiDialogue(reply, 'moodDeep', true, false, {
       isNatal10: false,
+      ...(isActiveFuture10 ? { isFuture10: true, spreadPositions: getLocalizedFuture10Positions(state.lang) } : {}),
       sourceWasNatal10,
       question: q,
       cards: refCards.map((c) => serializeSpreadCardMeta(c)),
-      ...(!sourceWasNatal10 && refCards.length === 3 ? {
+      ...(!sourceWasNatal10 && !isActiveFuture10 && refCards.length === 3 ? {
         spread3Preset: state.activeSpreadPreset,
         spreadPositions: getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions
       } : {})
@@ -3421,6 +3479,110 @@ window.addEventListener('DOMContentLoaded', () => {
     return detailToggleButtons;
   }
 
+  function formatArchiveDayHeading(dateKey, sampleEndedAt, lang) {
+    if (!dateKey || dateKey === 'unknown') return '-';
+    if (sampleEndedAt) {
+      try {
+        const dt = new Date(sampleEndedAt);
+        if (!Number.isNaN(dt.getTime())) {
+          const locale = lang === 'en' ? 'en-US' : lang === 'zh' ? 'zh-CN' : 'th-TH';
+          return dt.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    return dateKey;
+  }
+
+  function createTwoStepConfirmControl({
+    triggerLabel,
+    confirmLabel,
+    cancelLabel,
+    triggerClass = 'btn-slate border-[#fb7185]/45 text-[#fda4af] hover:bg-[#fb7185]/15 chamfer-sm px-2.5 py-1 text-[11px] cursor-pointer',
+    onConfirm
+  }) {
+    const wrap = document.createElement('div');
+    wrap.className = 'inline-flex items-center gap-1.5 shrink-0';
+
+    const triggerBtn = document.createElement('button');
+    triggerBtn.type = 'button';
+    triggerBtn.className = triggerClass;
+    triggerBtn.textContent = triggerLabel;
+
+    const confirmBox = document.createElement('div');
+    confirmBox.className = 'hidden inline-flex items-center gap-1';
+
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = 'bg-[#be123c] hover:bg-[#e11d48] text-white chamfer-sm px-2.5 py-1 text-[11px] font-semibold cursor-pointer';
+    confirmBtn.textContent = confirmLabel;
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn-slate chamfer-sm px-2 py-1 text-[11px] cursor-pointer';
+    cancelBtn.textContent = cancelLabel;
+
+    triggerBtn.addEventListener('click', () => {
+      SoundFX.playPick();
+      triggerBtn.classList.add('hidden');
+      confirmBox.classList.remove('hidden');
+    });
+    cancelBtn.addEventListener('click', () => {
+      SoundFX.playPick();
+      confirmBox.classList.add('hidden');
+      triggerBtn.classList.remove('hidden');
+    });
+    confirmBtn.addEventListener('click', async () => {
+      SoundFX.playSeal();
+      confirmBtn.disabled = true;
+      await onConfirm();
+    });
+
+    confirmBox.append(confirmBtn, cancelBtn);
+    wrap.append(triggerBtn, confirmBox);
+    return { wrap, triggerBtn, confirmBtn };
+  }
+
+  async function persistUpdatedArchives(nextArchives) {
+    state.sessionArchives = nextArchives;
+    if (pendingSavedRecord) {
+      pendingSavedRecord.sessionArchives = nextArchives;
+    }
+    if (state.screen === 'ledger') {
+      const targetEmail = String(pendingSavedRecord?.user?.email || state.user?.email || '').trim().toLowerCase();
+      if (targetEmail) {
+        const nextRec = {
+          ...(pendingSavedRecord || buildStoragePayload(state)),
+          user: pendingSavedRecord?.user || state.user,
+          sessionArchives: nextArchives
+        };
+        pendingSavedRecord = nextRec;
+        await saveRawAccountRecord(targetEmail, nextRec);
+      }
+      const savedNatal = hydrateDeckCards(pendingSavedRecord?.savedNatalCards || pendingSavedRecord?.natalCards || state.savedNatalCards || []);
+      const returningBox = document.getElementById('returning-natal-box');
+      const infoEl = document.getElementById('returning-natal-info');
+      const ledgerHistBtn = document.getElementById('btn-ledger-history');
+      if (savedNatal.length === 10 && pendingSavedRecord?.user) {
+        const tempUser = { ...pendingSavedRecord.user };
+        computeNatalProfile(tempUser);
+        if (infoEl) infoEl.textContent = t(state.lang, 'returningNatalInfo', pendingSavedRecord.user.nickname || '', tempUser.birthCard, nextArchives.length);
+      } else if (infoEl) {
+        infoEl.textContent = t(state.lang, 'btnLedgerHistory', nextArchives.length);
+      }
+      if (ledgerHistBtn) {
+        ledgerHistBtn.classList.toggle('hidden', nextArchives.length === 0);
+        ledgerHistBtn.textContent = t(state.lang, 'btnLedgerHistory', nextArchives.length);
+      }
+      if (returningBox && savedNatal.length < 10 && nextArchives.length === 0) {
+        returningBox.classList.add('hidden');
+      }
+      return;
+    }
+    await saveAccountState(state);
+  }
+
   function renderArchivesView() {
     const view = document.getElementById('archive-list-view');
     if (!view) return;
@@ -3436,66 +3598,158 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    archives.forEach((sess) => {
-      const card = document.createElement('div');
-      card.className = 'p-3 bg-[#0e1328]/85 border border-[#d4af37]/35 space-y-2';
-      const hdr = document.createElement('div');
-      hdr.className = 'flex flex-wrap items-center justify-between gap-2';
+    const groups = groupArchivesByDate(archives);
 
-      const hdrLeft = document.createElement('div');
-      hdrLeft.className = 'flex flex-wrap items-center gap-1.5 min-w-0';
+    const toolbar = document.createElement('div');
+    toolbar.className = 'flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#d4af37]/25';
 
-      const title = document.createElement('div');
-      title.className = 'text-xs font-semibold text-[#f3d266]';
-      title.textContent = t(
-        lang,
-        'archiveSessionHeaderFmt',
-        formatShareTimestamp(sess.endedAt, lang),
-        sess.user?.nickname || state.user.nickname || '',
-        sess.usedCount ?? 0
-      );
+    const summaryEl = document.createElement('div');
+    summaryEl.className = 'text-xs font-medium text-[#d6cfc2]';
+    summaryEl.textContent = t(lang, 'archiveSummaryFmt', archives.length, groups.length);
 
-      const isQuick3Archive = sess.mode === 'quick3' || !Array.isArray(sess.natalCards) || sess.natalCards.length === 0;
-      const modeBadge = document.createElement('span');
-      modeBadge.className = `text-[10px] px-1.5 py-0.5 chamfer-sm border ${isQuick3Archive ? 'border-[#d4af37]/45 bg-[#1a2040] text-[#fce79c]' : 'border-[#6ee7b7]/40 bg-[#0d2824] text-[#6ee7b7]'}`;
-      modeBadge.textContent = t(lang, isQuick3Archive ? 'archiveModeQuick3Badge' : 'archiveModeNatal10Badge');
-      hdrLeft.append(title, modeBadge);
+    const deleteAllCtrl = createTwoStepConfirmControl({
+      triggerLabel: t(lang, 'btnDeleteAllArchives'),
+      confirmLabel: t(lang, 'btnConfirmDeleteAllArchives'),
+      cancelLabel: t(lang, 'btnCancelDelete'),
+      triggerClass: 'btn-slate border-[#fb7185]/60 text-[#fda4af] hover:bg-[#be123c]/25 chamfer-sm px-2.5 py-1 text-[11px] font-semibold cursor-pointer',
+      onConfirm: async () => {
+        await persistUpdatedArchives(deleteAllArchives());
+        renderArchivesView();
+        showToast(t(state.lang, 'toastDeletedAllArchives'));
+      }
+    });
+    deleteAllCtrl.triggerBtn.id = 'btn-delete-all-archives';
 
-      const openBtn = document.createElement('button');
-      openBtn.type = 'button';
-      openBtn.className = 'btn-gold chamfer-sm px-2.5 py-1 text-[11px] font-semibold cursor-pointer';
-      openBtn.textContent = t(lang, 'btnViewArchiveSession');
-      openBtn.addEventListener('click', () => {
-        view.innerHTML = '';
-        const backBtn = document.createElement('button');
-        backBtn.type = 'button';
-        backBtn.className = 'btn-slate chamfer-sm px-3 py-1.5 text-xs mb-2 cursor-pointer';
-        backBtn.textContent = t(lang, 'btnBackArchiveList');
-        backBtn.addEventListener('click', () => renderArchivesView());
-        view.appendChild(backBtn);
+    toolbar.append(summaryEl, deleteAllCtrl.wrap);
+    view.appendChild(toolbar);
 
-        const sessionInner = document.createElement('div');
-        sessionInner.className = 'space-y-3';
-        const archivedCtx = {
+    groups.forEach((grp) => {
+      const dayLabel = formatArchiveDayHeading(grp.dateKey, grp.sessions[0]?.endedAt, lang);
+      const daySection = document.createElement('div');
+      daySection.className = 'space-y-2';
+      daySection.dataset.archiveDate = grp.dateKey;
+
+      const dayHeader = document.createElement('div');
+      dayHeader.className = 'flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[#240b1a]/85 border border-[#d4af37]/30';
+
+      const dayTitleWrap = document.createElement('div');
+      dayTitleWrap.className = 'flex items-center gap-2 min-w-0';
+
+      const dayTitle = document.createElement('span');
+      dayTitle.className = 'text-xs font-semibold text-[#f3d266]';
+      dayTitle.textContent = dayLabel;
+
+      const dayCount = document.createElement('span');
+      dayCount.className = 'text-[10.5px] text-[#c5c7d4]';
+      dayCount.textContent = `· ${t(lang, 'archiveDayCountFmt', grp.sessions.length)}`;
+      dayTitleWrap.append(dayTitle, dayCount);
+
+      const deleteDayCtrl = createTwoStepConfirmControl({
+        triggerLabel: t(lang, 'btnDeleteDayArchives'),
+        confirmLabel: t(lang, 'btnConfirmDeleteDayArchives'),
+        cancelLabel: t(lang, 'btnCancelDelete'),
+        triggerClass: 'btn-slate border-[#fb7185]/45 text-[#fda4af] hover:bg-[#fb7185]/15 chamfer-sm px-2 py-0.5 text-[10.5px] cursor-pointer',
+        onConfirm: async () => {
+          const next = deleteArchivesByDateKey(state.sessionArchives, grp.dateKey);
+          await persistUpdatedArchives(next);
+          renderArchivesView();
+          showToast(t(state.lang, 'toastDeletedDayArchives', dayLabel));
+        }
+      });
+      deleteDayCtrl.triggerBtn.classList.add('btn-delete-archive-day');
+
+      dayHeader.append(dayTitleWrap, deleteDayCtrl.wrap);
+      daySection.appendChild(dayHeader);
+
+      grp.sessions.forEach((sess) => {
+        const card = document.createElement('div');
+        card.className = 'p-3 bg-[#170712]/90 border border-[#d4af37]/35 space-y-2';
+        const hdr = document.createElement('div');
+        hdr.className = 'flex flex-wrap items-center justify-between gap-2';
+
+        const hdrLeft = document.createElement('div');
+        hdrLeft.className = 'flex flex-wrap items-center gap-1.5 min-w-0';
+
+        const title = document.createElement('div');
+        title.className = 'text-xs font-semibold text-[#f3d266]';
+        title.textContent = t(
           lang,
-          user: sess.user || state.user,
-          natalCards: hydrateDeckCards(sess.natalCards || [])
-        };
-        renderChatEntriesIntoList(sessionInner, sess.chatHistory || [], archivedCtx, sess.endedAt);
-        view.appendChild(sessionInner);
+          'archiveSessionHeaderFmt',
+          formatShareTimestamp(sess.endedAt, lang),
+          sess.user?.nickname || state.user.nickname || '',
+          sess.usedCount ?? 0
+        );
+
+        const hasFuture10Entry = (sess.chatHistory || []).some((h) => Boolean(h?.meta?.isFuture10));
+        const isQuick3Archive = sess.mode === 'quick3' || !Array.isArray(sess.natalCards) || sess.natalCards.length === 0;
+        const modeBadge = document.createElement('span');
+        modeBadge.className = `text-[10px] px-1.5 py-0.5 chamfer-sm border ${isQuick3Archive ? 'border-[#d4af37]/45 bg-[#240b1a] text-[#fce79c]' : 'border-[#6ee7b7]/40 bg-[#0d2824] text-[#6ee7b7]'}`;
+        modeBadge.textContent = t(lang, isQuick3Archive ? 'archiveModeQuick3Badge' : 'archiveModeNatal10Badge');
+        hdrLeft.append(title, modeBadge);
+
+        if (hasFuture10Entry) {
+          const fBadge = document.createElement('span');
+          fBadge.className = 'text-[10px] px-1.5 py-0.5 chamfer-sm border border-[#d4af37]/45 bg-[#2a0c1b] text-[#f3d266]';
+          fBadge.textContent = t(lang, 'archiveModeFuture10Badge');
+          hdrLeft.appendChild(fBadge);
+        }
+
+        const actionsRight = document.createElement('div');
+        actionsRight.className = 'flex flex-wrap items-center gap-1.5 shrink-0';
+
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn-gold chamfer-sm px-2.5 py-1 text-[11px] font-semibold cursor-pointer';
+        openBtn.textContent = t(lang, 'btnViewArchiveSession');
+        openBtn.addEventListener('click', () => {
+          view.innerHTML = '';
+          const backBtn = document.createElement('button');
+          backBtn.type = 'button';
+          backBtn.className = 'btn-slate chamfer-sm px-3 py-1.5 text-xs mb-2 cursor-pointer';
+          backBtn.textContent = t(lang, 'btnBackArchiveList');
+          backBtn.addEventListener('click', () => renderArchivesView());
+          view.appendChild(backBtn);
+
+          const sessionInner = document.createElement('div');
+          sessionInner.className = 'space-y-3';
+          const archivedCtx = {
+            lang,
+            user: sess.user || state.user,
+            natalCards: hydrateDeckCards(sess.natalCards || [])
+          };
+          renderChatEntriesIntoList(sessionInner, sess.chatHistory || [], archivedCtx, sess.endedAt);
+          view.appendChild(sessionInner);
+        });
+
+        const deleteOneCtrl = createTwoStepConfirmControl({
+          triggerLabel: t(lang, 'btnDeleteSingleArchive'),
+          confirmLabel: t(lang, 'btnConfirmDeleteSingleArchive'),
+          cancelLabel: t(lang, 'btnCancelDelete'),
+          triggerClass: 'btn-slate border-[#fb7185]/40 text-[#fda4af] hover:bg-[#fb7185]/15 chamfer-sm px-2 py-1 text-[11px] cursor-pointer',
+          onConfirm: async () => {
+            const next = deleteArchiveById(state.sessionArchives, sess.id);
+            await persistUpdatedArchives(next);
+            renderArchivesView();
+            showToast(t(state.lang, 'toastDeletedSingleArchive'));
+          }
+        });
+        deleteOneCtrl.triggerBtn.classList.add('btn-delete-archive-item');
+
+        actionsRight.append(openBtn, deleteOneCtrl.wrap);
+        hdr.append(hdrLeft, actionsRight);
+        card.appendChild(hdr);
+
+        const previewSati = [...(sess.chatHistory || [])].reverse().find((h) => isSatiEntry(h));
+        if (previewSati?.text) {
+          const snippet = document.createElement('p');
+          snippet.className = 'text-[11px] text-[#c5c7d4] line-clamp-2';
+          snippet.textContent = previewSati.text;
+          card.appendChild(snippet);
+        }
+        daySection.appendChild(card);
       });
 
-      hdr.append(hdrLeft, openBtn);
-      card.appendChild(hdr);
-
-      const previewSati = [...(sess.chatHistory || [])].reverse().find((h) => isSatiEntry(h));
-      if (previewSati?.text) {
-        const snippet = document.createElement('p');
-        snippet.className = 'text-[11px] text-[#c5c7d4] line-clamp-2';
-        snippet.textContent = previewSati.text;
-        card.appendChild(snippet);
-      }
-      view.appendChild(card);
+      view.appendChild(daySection);
     });
   }
 
@@ -3515,6 +3769,28 @@ window.addEventListener('DOMContentLoaded', () => {
 
     if (isCurrent && listEl) {
       const toggles = renderChatEntriesIntoList(listEl, state.chatHistory, state);
+      if (state.chatHistory.length > 0 && state.screen === 'game') {
+        const topBar = document.createElement('div');
+        topBar.className = 'flex items-center justify-end pb-1 border-b border-[#d4af37]/20';
+        const clearCurCtrl = createTwoStepConfirmControl({
+          triggerLabel: t(state.lang, 'btnClearCurrentHistory'),
+          confirmLabel: t(state.lang, 'btnConfirmClearCurrentHistory'),
+          cancelLabel: t(state.lang, 'btnCancelDelete'),
+          triggerClass: 'btn-slate border-[#fb7185]/45 text-[#fda4af] hover:bg-[#fb7185]/15 chamfer-sm px-2.5 py-1 text-[11px] cursor-pointer',
+          onConfirm: async () => {
+            state.chatHistory = [];
+            state.deckResetAtIndex = 0;
+            state.lastLiveShareEntry = null;
+            state.lastLiveShareQuestion = '';
+            await saveAccountState(state);
+            switchHistoryModalTab('current', false);
+            showToast(t(state.lang, 'toastClearedCurrentHistory'));
+          }
+        });
+        clearCurCtrl.triggerBtn.id = 'btn-clear-current-history';
+        topBar.appendChild(clearCurCtrl.wrap);
+        listEl.prepend(topBar);
+      }
       if (expandLatest && toggles.length > 0) {
         const latest = toggles[toggles.length - 1];
         latest.toggleFn(true);

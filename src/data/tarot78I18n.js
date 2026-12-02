@@ -736,6 +736,49 @@ export function getLocalizedCelticPositions(lang = 'th') {
   return CELTIC_POSITIONS_I18N[normalizeLang(lang)] || CELTIC_POSITIONS_I18N.th;
 }
 
+export const CELTIC_FUTURE_10_POSITIONS_I18N = {
+  th: [
+    'จุดยืนปัจจุบันของเรื่องนี้',
+    'แรงปะทะหรือบททดสอบหลัก',
+    'รากฐานที่สั่งสมและแรงขับลึกๆ',
+    'เหตุการณ์ที่ผ่านมาซึ่งส่งผลต่อ',
+    'ทิศทางที่ก่อตัวใน 3-6 เดือน',
+    'จุดเปลี่ยนสำคัญใน 6-12 เดือน',
+    'ท่าทีและกลยุทธ์ที่ต้องปรับ',
+    'โอกาสและคนรอบข้างระยะยาว',
+    'ความหวังหรือความเสี่ยงสูงสุด',
+    'ภาพรวมปลายทาง 1-2 ปีขึ้นไป'
+  ],
+  en: [
+    'Current Anchor of This Chapter',
+    'Primary Crosswind or Test',
+    'Deep Foundation & Underlying Drive',
+    'Recent Past Momentum Carrying Forward',
+    'Horizon Forming in 3–6 Months',
+    'Key Turning Point in 6–12 Months',
+    'Stance & Strategy to Adjust',
+    'Long-Term Allies & Environment',
+    'Highest Hope or Hidden Risk',
+    'Long-Range Trajectory (1–2+ Years)'
+  ],
+  zh: [
+    '当下格局核心',
+    '正面压力与关键考验',
+    '深层根基与潜藏驱动',
+    '延续至今的前期铺垫',
+    '未来3至6个月逐渐成形之势',
+    '未来6至12个月关键转折点',
+    '你应调整的姿态与策略',
+    '长期环境、资源与人际助力',
+    '内心最大期待或潜在风险',
+    '未来1至2年及以上总体落点'
+  ]
+};
+
+export function getLocalizedFuture10Positions(lang = 'th') {
+  return CELTIC_FUTURE_10_POSITIONS_I18N[normalizeLang(lang)] || CELTIC_FUTURE_10_POSITIONS_I18N.th;
+}
+
 export function getLocalizedCardLabelInline(card, lang = 'th') {
   const target = normalizeLang(lang);
   if (!card) return '';
@@ -833,15 +876,113 @@ export const SPREAD_3_PRESETS_I18N = {
   }
 };
 
+export const DYNAMIC_SPREAD_3_LENSES_I18N = {
+  decision_ab_verdict: {
+    th: {
+      title: 'ทางเลือก A · ทางเลือก B · จุดชี้ขาด',
+      desc: 'ชั่งน้ำหนักสองทางเลือกตรงหน้าและจุดตัดที่คุ้มสุด',
+      positions: ['ทางเลือก A', 'ทางเลือก B', 'จุดชี้ขาด'],
+      defaultQ: 'ระหว่างสองทางเลือกนี้ ควรเลือกทางไหนดีและมีจุดชี้ขาดอะไร'
+    },
+    en: {
+      title: 'Option A · Option B · Deciding Factor',
+      desc: 'Compare two clear paths side by side and pinpoint the tiebreaker',
+      positions: ['Option A', 'Option B', 'Deciding Factor'],
+      defaultQ: 'Compare these two choices and show me the deciding factor'
+    },
+    zh: {
+      title: '选项 A · 选项 B · 决断关键',
+      desc: '并列权衡眼前两条路与最关键的破局点',
+      positions: ['选项 A', '选项 B', '决断关键'],
+      defaultQ: '请帮我权衡这两个选择，指出最关键的决断点'
+    }
+  },
+  other_person_bond: {
+    th: {
+      title: 'ใจของอีกฝ่าย · สิ่งที่ซ่อน · ทิศทางสัมพันธ์',
+      desc: 'อ่านความรู้สึกจริง แรงต้านในใจ และทิศทางของความสัมพันธ์',
+      positions: ['ใจของอีกฝ่าย', 'สิ่งที่ซ่อน / แรงต้าน', 'ทิศทางความสัมพันธ์'],
+      defaultQ: 'ช่วงนี้อีกฝ่ายคิดและรู้สึกยังไงกับเรา และความสัมพันธ์จะไปทางไหน'
+    },
+    en: {
+      title: 'Their Mind · Hidden Resistance · Bond Trajectory',
+      desc: 'Read their true feelings, quiet guard, and where things lead',
+      positions: ['Their True Mind', 'Hidden Resistance', 'Relationship Trajectory'],
+      defaultQ: 'What are they truly feeling right now and where is this connection heading'
+    },
+    zh: {
+      title: '对方心意 · 隐藏阻力 · 关系走向',
+      desc: '看清对方真实念头、顾虑阻力与关系后续方向',
+      positions: ['对方心意', '隐藏阻力', '关系走向'],
+      defaultQ: '对方此刻真实想法是什么，这段关系接下来会如何发展'
+    }
+  },
+  self_mirror_growth: {
+    th: {
+      title: 'ภาพที่คนเห็น · จุดบอดข้างใน · ศักยภาพที่ปลดล็อกได้',
+      desc: 'สะท้อนตัวตน จุดอ่อนที่ชอบมองข้าม และพลังที่ต่อยอดได้จริง',
+      positions: ['ภาพที่คนเห็น', 'จุดบอดข้างใน', 'ศักยภาพที่ปลดล็อกได้'],
+      defaultQ: 'นิสัยใจคอ จุดอ่อนที่ต้องระวัง และศักยภาพที่ซ่อนอยู่ของฉันเป็นยังไง'
+    },
+    en: {
+      title: 'Outer Persona · Inner Blind Spot · Unlocked Potential',
+      desc: 'Mirror your outward stance, hidden blind spot, and real strength',
+      positions: ['Outer Persona', 'Inner Blind Spot', 'Unlocked Potential'],
+      defaultQ: 'Reflect my true traits, blind spot, and real untapped potential'
+    },
+    zh: {
+      title: '外在印象 · 内在盲点 · 可解锁潜能',
+      desc: '看清他人眼中的你、自己忽略的盲点与真正潜能',
+      positions: ['外在印象', '内在盲点', '可解锁潜能'],
+      defaultQ: '请照见我的性格盲点以及最值得发挥的潜能'
+    }
+  }
+};
+
 export function normalizeSpread3Preset(presetId) {
   return SPREAD_3_PRESETS_I18N[presetId] ? presetId : 'past_present_future';
 }
 
 export function getSpread3PresetInfo(presetId = 'past_present_future', lang = 'th') {
-  const id = normalizeSpread3Preset(presetId);
   const target = normalizeLang(lang);
+  if (DYNAMIC_SPREAD_3_LENSES_I18N[presetId]) {
+    const dynPack = DYNAMIC_SPREAD_3_LENSES_I18N[presetId]?.[target] || DYNAMIC_SPREAD_3_LENSES_I18N[presetId].th;
+    return { id: presetId, ...dynPack };
+  }
+  const id = normalizeSpread3Preset(presetId);
   const pack = SPREAD_3_PRESETS_I18N[id]?.[target] || SPREAD_3_PRESETS_I18N[id].th;
   return { id, ...pack };
+}
+
+export function inferDynamicSpread3Lens(rawQ = '', fallbackPreset = 'past_present_future') {
+  const text = String(rawQ || '').trim();
+  const safeFallback = DYNAMIC_SPREAD_3_LENSES_I18N[fallbackPreset]
+    ? fallbackPreset
+    : normalizeSpread3Preset(fallbackPreset);
+  if (!text) return safeFallback;
+
+  if (/ภายนอก|ภายใน|ทางออก|external.*internal|outside.*inside|外在.*内在/i.test(text)) {
+    return 'external_internal_solution';
+  }
+  if (/ประจำวัน|รายวัน|ดวงวันนี้|วันนี้เป็นไง|daily check|today's energy|今日能量|日常/i.test(text)) {
+    return 'daily_mindset_guidance';
+  }
+  if (/อดีต.*ปัจจุบัน|ปัจจุบัน.*อนาคต|past.*present.*future|过去.*现在.*未来/i.test(text)) {
+    return 'past_present_future';
+  }
+  if (/หรือ(?:ว่า)?\b|เลือก(?:ทาง)?ไหน|อันไหนดี|ควร.{0,24}(?:หรือ|ดีไหม)|ระหว่าง.{1,36}กับ|\bvs\b|choose between|\bor\b|还是|怎么选/i.test(text)) {
+    return 'decision_ab_verdict';
+  }
+  if (/เขาคิด|เค้าคิด|เธอคิด|แฟนเก่า|คนคุย|รู้สึกยังไง|คิดยังไงกับ|จะกลับมาไหม|รักเราไหม|เค้าโอเคไหม|เขาจริงใจ|how (?:does|do) (?:he|she|they) feel|my ex|他怎么想|她怎么想|对方.*想法|复合/i.test(text)) {
+    return 'other_person_bond';
+  }
+  if (/นิสัย|ตัวตน|จุดอ่อน|จุดแข็ง|ข้อเสีย|ฉันเป็นคนยังไง|ผมเป็นคนยังไง|ตัวเองเป็นคน|roast\s*me|my personality|blind spot|strengths and weaknesses|我的性格|缺点|盲点/i.test(text)) {
+    return 'self_mirror_growth';
+  }
+  if (/อุปสรรค|ติดขัด|ติดอะไร|ปัญหา|แก้ยังไง|ทำยังไงดี|รับมือยังไง|ควรทำยังไง|obstacle|advice|how to fix|stuck|阻碍|卡点|怎么办|如何应对/i.test(text)) {
+    return 'situation_obstacle_advice';
+  }
+  return safeFallback;
 }
 
 export function listSpread3Presets(lang = 'th') {

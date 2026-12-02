@@ -1891,6 +1891,145 @@ function isEnemyPlanet(planetA, planetB) {
   );
 }
 
+const THAI_SYNODIC_MONTH = 29.530588861;
+const THAI_LUNAR_ANCHOR_JDN = gregorianToJdn(2023, 12, 13); // BE 2567 Month 1 Day 1
+const THAI_LUNAR_NAMES = Object.freeze([
+  '', 'เดือนอ้าย', 'เดือนยี่', 'เดือน 3', 'เดือน 4', 'เดือน 5', 'เดือน 6',
+  'เดือน 7', 'เดือน 8', 'เดือน 9', 'เดือน 10', 'เดือน 11', 'เดือน 12'
+]);
+
+function gregorianToJdn(y, m, d) {
+  const a = Math.floor((14 - m) / 12);
+  const y2 = y + 4800 - a;
+  const m2 = m + 12 * a - 3;
+  return d + Math.floor((153 * m2 + 2) / 5) + 365 * y2 + Math.floor(y2 / 4) - Math.floor(y2 / 100) + Math.floor(y2 / 400) - 32045;
+}
+
+function normDeg360(deg) {
+  return ((deg % 360) + 360) % 360;
+}
+
+function approxTrueNewMoonJD(k) {
+  const T = k / 1236.85;
+  const T2 = T * T;
+  const T3 = T2 * T;
+  const T4 = T3 * T;
+  const jde = 2451550.09766 + THAI_SYNODIC_MONTH * k + 0.00015437 * T2 - 0.00000015 * T3 + 0.00000000073 * T4;
+  const rad = Math.PI / 180;
+  const M = (2.5534 + 29.10535670 * k) * rad;
+  const Mp = (201.5643 + 385.81693528 * k + 0.0107582 * T2) * rad;
+  const F = (160.7108 + 390.67050284 * k - 0.0016118 * T2) * rad;
+  const O = (124.7746 - 1.56375588 * k + 0.0020672 * T2) * rad;
+  const E = 1 - 0.002516 * T;
+  const corr = -0.40720 * Math.sin(Mp) + 0.17241 * E * Math.sin(M) + 0.01608 * Math.sin(2 * Mp)
+    + 0.01039 * Math.sin(2 * F) + 0.00739 * E * Math.sin(Mp - M) - 0.00514 * E * Math.sin(Mp + M)
+    - 0.00111 * Math.sin(Mp - 2 * F) - 0.00057 * Math.sin(Mp + 2 * F) + 0.00056 * E * Math.sin(2 * Mp + M)
+    - 0.00042 * Math.sin(3 * Mp) + 0.00042 * E * Math.sin(M + 2 * F) + 0.00038 * E * Math.sin(M - 2 * F)
+    - 0.00024 * E * Math.sin(2 * Mp - M) - 0.00017 * Math.sin(O);
+  return jde + corr;
+}
+
+function approxSunLongitudeJD(jd) {
+  const T = (jd - 2451545.0) / 36525;
+  const L0 = 280.46646 + 36000.76983 * T;
+  const M = (357.52911 + 35999.05029 * T) * (Math.PI / 180);
+  const C = 1.914602 * Math.sin(M) + 0.019993 * Math.sin(2 * M);
+  return normDeg360(L0 + C);
+}
+
+let cachedThaiLunarYears = null;
+
+function buildThaiLunarYearTable() {
+  if (cachedThaiLunarYears) return cachedThaiLunarYears;
+  const minBe = 2472;
+  const maxBe = 2580;
+  let k = Math.round((THAI_LUNAR_ANCHOR_JDN - 2451550.09766) / THAI_SYNODIC_MONTH);
+  for (let be = 2567; be > minBe; be--) {
+    const prevWasAthikamat = approxSunLongitudeJD(approxTrueNewMoonJD(k - 1)) >= 232.6;
+    k -= (prevWasAthikamat ? 13 : 12);
+  }
+  let curStart = Math.floor(2451550.09766 + THAI_SYNODIC_MONTH * k + 0.5 + 7 / 24 + 0.4);
+  const years = [];
+  for (let be = minBe; be <= maxBe; be++) {
+    const isAthikamat = approxSunLongitudeJD(approxTrueNewMoonJD(k + 12)) < 232.6;
+    const monthsInYr = isAthikamat ? 13 : 12;
+    const targetNextStart = Math.floor(2451550.09766 + THAI_SYNODIC_MONTH * (k + monthsInYr) + 0.5 + 7 / 24 + 0.4);
+    const yearType = isAthikamat ? 2 : ((targetNextStart - curStart) >= 355 ? 1 : 0);
+    const yearLen = yearType === 2 ? 384 : (yearType === 1 ? 355 : 354);
+    const specs = [
+      [1, 29], [2, 30], [3, 29], [4, 30], [5, 29], [6, 30],
+      [7, yearType === 1 ? 30 : 29],
+      [8, 30],
+      ...(yearType === 2 ? [[8, 30, true]] : []),
+      [9, 29], [10, 30], [11, 29], [12, 30]
+    ];
+    const months = [];
+    let cursor = curStart;
+    for (const [m, len, is2nd] of specs) {
+      months.push({ m, start: cursor, end: cursor + len - 1, isSecondEighthMonth: Boolean(is2nd) });
+      cursor += len;
+    }
+    years.push({ be, start: curStart, end: curStart + yearLen - 1, yearType, months });
+    curStart += yearLen;
+    k += monthsInYr;
+  }
+  cachedThaiLunarYears = years;
+  return years;
+}
+
+/**
+ * Compute authentic Thai Lunar Date (เดือนไทย 1-12, ข้างขึ้น/ข้างแรม, ปีนักษัตรตัดขึ้น 1 ค่ำ เดือน 5) for CE 1930-2035.
+ */
+export function computeThaiLunarDate(gYear, month, day) {
+  const y = Number(gYear);
+  const m = Number(month);
+  const d = Number(day);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  const targetJdn = gregorianToJdn(y, m, d);
+  const years = buildThaiLunarYearTable();
+  let lo = 0;
+  let hi = years.length - 1;
+  let matchedYr = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const yr = years[mid];
+    if (targetJdn < yr.start) hi = mid - 1;
+    else if (targetJdn > yr.end) lo = mid + 1;
+    else { matchedYr = yr; break; }
+  }
+  if (!matchedYr) {
+    const fallbackMonth = (m % 12) + 1;
+    const fallbackZodiacAD = (m < 4 || (m === 4 && d < 13)) ? y - 1 : y;
+    return {
+      thaiLunarMonth: fallbackMonth,
+      thaiMonthName: THAI_LUNAR_NAMES[fallbackMonth],
+      isSecondEighthMonth: false,
+      phase: 'waxing',
+      lunarDay: 1,
+      thaiLunarBE: y + 543,
+      thaiZodiacYearAD: fallbackZodiacAD,
+      yearType: 0,
+      exactTable: false
+    };
+  }
+  const mo = matchedYr.months.find((item) => targetJdn >= item.start && targetJdn <= item.end) || matchedYr.months[0];
+  const dom = targetJdn - mo.start + 1;
+  const isWaxing = dom <= 15;
+  const lunarDay = isWaxing ? dom : dom - 15;
+  const thaiZodiacYearBE = mo.m >= 5 ? matchedYr.be : matchedYr.be - 1;
+  return {
+    thaiLunarMonth: mo.m,
+    thaiMonthName: mo.isSecondEighthMonth ? 'เดือน 8 หลัง' : THAI_LUNAR_NAMES[mo.m],
+    isSecondEighthMonth: Boolean(mo.isSecondEighthMonth),
+    phase: isWaxing ? 'waxing' : 'waning',
+    lunarDay,
+    thaiLunarBE: matchedYr.be,
+    thaiZodiacYearAD: thaiZodiacYearBE - 543,
+    yearType: matchedYr.yearType,
+    exactTable: true
+  };
+}
+
 /**
  * Compute authentic Thai 7-Number 9-Base Astrology (เลข 7 ตัว 9 ฐาน / มหาสัตตเลข).
  */
@@ -1917,6 +2056,8 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
       yearBase: null,
       thaiLunarMonth: null,
       thaiZodiacIndex: null,
+      thaiLunarDate: null,
+      lunarCalendarSource: 'none',
       rows: [],
       fourthRow: [],
       ninthBase: null,
@@ -1929,15 +2070,20 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
   }
 
   const { dayBase, isRahuBirth, birthPlanet } = resolveThaiDayAndRahu(userProfile, birth);
+  const thaiLunarDate = computeThaiLunarDate(birth.gYear, birth.month, birth.day);
   const explicitLunar = Number(options?.thaiLunarMonth ?? userProfile?.thaiLunarMonth);
-  const thaiLunarMonth = Number.isInteger(explicitLunar) && explicitLunar >= 1 && explicitLunar <= 12
+  const hasExplicitLunar = Number.isInteger(explicitLunar) && explicitLunar >= 1 && explicitLunar <= 12;
+  const thaiLunarMonth = hasExplicitLunar
     ? explicitLunar
-    : (birth.month % 12) + 1;
+    : (thaiLunarDate?.thaiLunarMonth || ((birth.month % 12) + 1));
   const monthBase = mod7OneBased(thaiLunarMonth);
 
-  const thaiZodiacYearAD = (birth.month < 4 || (birth.month === 4 && birth.day < 13))
-    ? birth.gYear - 1
-    : birth.gYear;
+  const thaiZodiacYearAD = (!hasExplicitLunar && thaiLunarDate)
+    ? thaiLunarDate.thaiZodiacYearAD
+    : ((birth.month < 4 || (birth.month === 4 && birth.day < 13)) ? birth.gYear - 1 : birth.gYear);
+  const lunarCalendarSource = hasExplicitLunar
+    ? 'explicit_override'
+    : (thaiLunarDate?.exactTable ? 'thai_lunar_exact' : 'fallback_approx');
   const thaiZodiacIndex = ((((thaiZodiacYearAD - 4) % 12) + 12) % 12) + 1;
   const yearBase = mod7OneBased(thaiZodiacIndex);
 
@@ -2164,6 +2310,8 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
     yearBase,
     thaiLunarMonth,
     thaiZodiacIndex,
+    thaiLunarDate,
+    lunarCalendarSource,
     rows,
     fourthRow,
     ninthBase,
@@ -2602,6 +2750,219 @@ export function computeTarotQuintessence(cards = [], options = {}) {
     rawSum,
     sephirothStage,
     courtShadowToGift,
+    compactPromptLine,
+    shortOfflineClause
+  };
+}
+
+// =============================================================================
+// Section 8: Real-Time Sidereal Planetary Transits (Lahiri Ayanamsa, No Birth Time)
+// =============================================================================
+
+const SIDEREAL_SIGNS = Object.freeze([
+  { idx: 0, key: 'aries', th: 'ราศีเมษ', shortTh: 'เมษ', en: 'Aries', zh: '白羊宫' },
+  { idx: 1, key: 'taurus', th: 'ราศีพฤษภ', shortTh: 'พฤษภ', en: 'Taurus', zh: '金牛宫' },
+  { idx: 2, key: 'gemini', th: 'ราศีเมถุน', shortTh: 'เมถุน', en: 'Gemini', zh: '双子宫' },
+  { idx: 3, key: 'cancer', th: 'ราศีกรกฎ', shortTh: 'กรกฎ', en: 'Cancer', zh: '巨蟹宫' },
+  { idx: 4, key: 'leo', th: 'ราศีสิงห์', shortTh: 'สิงห์', en: 'Leo', zh: '狮子宫' },
+  { idx: 5, key: 'virgo', th: 'ราศีกันย์', shortTh: 'กันย์', en: 'Virgo', zh: '室女宫' },
+  { idx: 6, key: 'libra', th: 'ราศีตุลย์', shortTh: 'ตุลย์', en: 'Libra', zh: '天秤宫' },
+  { idx: 7, key: 'scorpio', th: 'ราศีพิจิก', shortTh: 'พิจิก', en: 'Scorpio', zh: '天蝎宫' },
+  { idx: 8, key: 'sagittarius', th: 'ราศีธนู', shortTh: 'ธนู', en: 'Sagittarius', zh: '射手宫' },
+  { idx: 9, key: 'capricorn', th: 'ราศีมังกร', shortTh: 'มังกร', en: 'Capricorn', zh: '摩羯宫' },
+  { idx: 10, key: 'aquarius', th: 'ราศีกุมภ์', shortTh: 'กุมภ์', en: 'Aquarius', zh: '水瓶宫' },
+  { idx: 11, key: 'pisces', th: 'ราศีมีน', shortTh: 'มีน', en: 'Pisces', zh: '双鱼宫' }
+]);
+
+const RELATIVE_HOUSE_MEANINGS = Object.freeze({
+  1: { th: 'ทับราศีเกิด (จุดโฟกัสชีวิต)', en: '1st house (direct trigger)', zh: '命宫叠合(直接聚焦)' },
+  2: { th: 'การเงินและรายได้', en: '2nd house (income & resources)', zh: '财帛宫(收入与资源)' },
+  3: { th: 'การติดต่อ สังคม และขยับขยาย', en: '3rd house (outreach & peers)', zh: '迁移沟通(人脉拓展)' },
+  4: { th: 'พันธุ บ้าน ครอบครัว และรากฐาน', en: '4th house (home & foundation)', zh: '田宅宫(家业根基)' },
+  5: { th: 'ปุตตะ โปรเจกต์ใหม่และการริเริ่ม', en: '5th house (new ventures)', zh: '新创与机遇宫' },
+  6: { th: 'อริ อุปสรรคที่ต้องแก้ให้ขาด', en: '6th house (friction to solve)', zh: '磨砺与排障宫' },
+  7: { th: 'ปัตนิ เล็งราศีเกิด (คู่ค้า/คู่ครอง)', en: '7th house (opposition / partners)', zh: '对宫关系与合作' },
+  8: { th: 'มรณะ จุดเปลี่ยนผ่านและปรับโครงสร้าง', en: '8th house (deep restructuring)', zh: '蜕变与重整宫' },
+  9: { th: 'ศุภะ เป้าหมายใหญ่และผู้ใหญ่หนุน', en: '9th house (growth & mentors)', zh: '迁移与贵人远见' },
+  10: { th: 'กัมมะ การงานและความรับผิดชอบหลัก', en: '10th house (career & duty)', zh: '事业与责任核心' },
+  11: { th: 'ลาภะ โชคลาภและผลตอบแทน', en: '11th house (gains & allies)', zh: '福德与收获宫' },
+  12: { th: 'วินาศ เรื่องซ่อนเร้นและเตรียมการเบื้องหลัง', en: '12th house (behind-the-scenes prep)', zh: '隐秘沉淀与蓄力' }
+});
+
+const J2000_EL = Object.freeze({
+  earth: { a: 1.00000261, e: 0.01671123, de: -0.00004392, I: 0, L: 100.46457166, dL: 35999.37244981, wbar: 102.93768193, dwbar: 0.32327364, node: 0, dnode: 0 },
+  jupiter: { a: 5.20288700, e: 0.04838624, de: -0.00013253, I: 1.30439695, L: 34.39644051, dL: 3034.74612775, wbar: 14.72847983, dwbar: 0.21252668, node: 100.47390909, dnode: 0.20469106 },
+  saturn: { a: 9.53667594, e: 0.05386179, de: -0.00050991, I: 2.48599187, L: 49.95424423, dL: 1222.49362201, wbar: 92.59887831, dwbar: -0.41897216, node: 113.66242448, dnode: -0.28867794 }
+});
+
+const THAI_SIGN_DIGNITY_RULES = Object.freeze({
+  jupiter: { own: [8, 11], exalt: [3], detriment: [2, 5], fall: [9] },
+  saturn: { own: [9], exalt: [6], detriment: [3], fall: [0] },
+  rahu: { own: [10], exalt: [], detriment: [4], fall: [] }
+});
+
+function dateToJD(gYear, month, day, hourUtc = 5) {
+  return gregorianToJdn(gYear, month, day) - 0.5 + hourUtc / 24;
+}
+
+function lahiriAyanamsaDeg(jd) {
+  const T = (jd - 2451545.0) / 36525;
+  return 23.853055 + 1.39697128 * T;
+}
+
+function solveKeplerRad(Mdeg, ecc) {
+  const M = normDeg360(Mdeg) * (Math.PI / 180);
+  let E = M;
+  for (let i = 0; i < 6; i++) {
+    E = E - (E - ecc * Math.sin(E) - M) / (1 - ecc * Math.cos(E));
+  }
+  return E;
+}
+
+function helioXY(el, T) {
+  const rad = Math.PI / 180;
+  const e = el.e + (el.de || 0) * T;
+  const I = el.I * rad;
+  const L = normDeg360(el.L + el.dL * T);
+  const wbar = el.wbar + (el.dwbar || 0) * T;
+  const nodeDeg = el.node + (el.dnode || 0) * T;
+  const node = nodeDeg * rad;
+  const omega = (wbar - nodeDeg) * rad;
+  const E = solveKeplerRad(L - wbar, e);
+  const xp = el.a * (Math.cos(E) - e);
+  const yp = el.a * Math.sqrt(1 - e * e) * Math.sin(E);
+  const cosO = Math.cos(node), sinO = Math.sin(node);
+  const cosW = Math.cos(omega), sinW = Math.sin(omega);
+  const cosI = Math.cos(I), sinI = Math.sin(I);
+  return {
+    x: (cosW * cosO - sinW * sinO * cosI) * xp + (-sinW * cosO - cosW * sinO * cosI) * yp,
+    y: (cosW * sinO + sinW * cosO * cosI) * xp + (-sinW * sinO + cosW * cosO * cosI) * yp
+  };
+}
+
+function getDignityLabel(planetKey, signIdx, lang) {
+  const rule = THAI_SIGN_DIGNITY_RULES[planetKey];
+  if (!rule) return '';
+  if (rule.own.includes(signIdx)) return lang === 'en' ? 'Own Sign' : lang === 'zh' ? '入庙' : 'เกษตร';
+  if (rule.exalt.includes(signIdx)) return lang === 'en' ? 'Exalted' : lang === 'zh' ? '旺相' : 'อุจจ์';
+  if (rule.detriment.includes(signIdx)) return lang === 'en' ? 'Detriment' : lang === 'zh' ? '弱势' : 'ประ';
+  if (rule.fall.includes(signIdx)) return lang === 'en' ? 'Fall' : lang === 'zh' ? '陷位' : 'นิจ';
+  return '';
+}
+
+function coerceTransitRefDate(ref) {
+  if (ref instanceof Date && !Number.isNaN(ref.getTime())) return ref;
+  if (typeof ref === 'string') {
+    const m = ref.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
+  }
+  const d = ref != null ? new Date(ref) : new Date();
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+/**
+ * Compute Birth Sidereal Sun Sign and Real-Time Slow Planetary Transits (Jupiter, Saturn, Rahu) in Lahiri Sidereal Zodiac.
+ * Requires only birth date (no birth time needed).
+ */
+export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate = new Date(), options = {}) {
+  const target = normalizeLang(options?.lang);
+  const birth = resolveBirthDateComponents(userProfile);
+  const ref = coerceTransitRefDate(referenceDate);
+  const refY = ref.getFullYear();
+  const refM = ref.getMonth() + 1;
+  const refD = ref.getDate();
+  const referenceDateISO = `${refY}-${String(refM).padStart(2, '0')}-${String(refD).padStart(2, '0')}`;
+
+  const refJd = dateToJD(refY, refM, refD, 5); // 12:00 BKK = 05:00 UTC
+  const refT = (refJd - 2451545.0) / 36525;
+  const refAy = lahiriAyanamsaDeg(refJd);
+  const refEarth = helioXY(J2000_EL.earth, refT);
+
+  const calcPlanet = (planetKey, lonDeg) => {
+    const signIdx = Math.floor(normDeg360(lonDeg) / 30);
+    const sign = SIDEREAL_SIGNS[signIdx];
+    const degInSign = Number((normDeg360(lonDeg) % 30).toFixed(1));
+    const dignity = getDignityLabel(planetKey, signIdx, target);
+    return { planetKey, longitude: Number(normDeg360(lonDeg).toFixed(2)), signIdx, sign, degInSign, dignity };
+  };
+
+  const jupXY = helioXY(J2000_EL.jupiter, refT);
+  const satXY = helioXY(J2000_EL.saturn, refT);
+  const jupLon = Math.atan2(jupXY.y - refEarth.y, jupXY.x - refEarth.x) * (180 / Math.PI) - refAy;
+  const satLon = Math.atan2(satXY.y - refEarth.y, satXY.x - refEarth.x) * (180 / Math.PI) - refAy;
+  const rahuLon = (125.04452 - 1934.136261 * refT + 0.0020708 * refT * refT) - refAy;
+
+  const jupiter = calcPlanet('jupiter', jupLon);
+  const saturn = calcPlanet('saturn', satLon);
+  const rahu = calcPlanet('rahu', rahuLon);
+
+  let birthSunSign = null;
+  if (birth) {
+    const bJd = dateToJD(birth.gYear, birth.month, birth.day, 5);
+    const bT = (bJd - 2451545.0) / 36525;
+    const bAy = lahiriAyanamsaDeg(bJd);
+    const bEarth = helioXY(J2000_EL.earth, bT);
+    const bSunLon = Math.atan2(-bEarth.y, -bEarth.x) * (180 / Math.PI) - bAy;
+    const bIdx = Math.floor(normDeg360(bSunLon) / 30);
+    birthSunSign = {
+      signIdx: bIdx,
+      longitude: Number(normDeg360(bSunLon).toFixed(2)),
+      ...SIDEREAL_SIGNS[bIdx]
+    };
+  }
+
+  const attachHouse = (tr) => {
+    if (!birthSunSign) return { ...tr, relativeHouse: null, houseMeaning: '' };
+    const h = ((tr.signIdx - birthSunSign.signIdx + 12) % 12) + 1;
+    const meaning = RELATIVE_HOUSE_MEANINGS[h]?.[target] || '';
+    return { ...tr, relativeHouse: h, houseMeaning: meaning };
+  };
+
+  const transits = {
+    jupiter: attachHouse(jupiter),
+    saturn: attachHouse(saturn),
+    rahu: attachHouse(rahu)
+  };
+
+  const fmtItem = (lbl, tr) => {
+    const signNm = target === 'en' ? tr.sign.en : target === 'zh' ? tr.sign.zh : tr.sign.shortTh;
+    const digTag = tr.dignity ? `[${tr.dignity}]` : '';
+    const houseTag = tr.relativeHouse ? `->ภพ${tr.relativeHouse}(${tr.houseMeaning})` : '';
+    const houseEn = tr.relativeHouse ? `->H${tr.relativeHouse}(${tr.houseMeaning})` : '';
+    const houseZh = tr.relativeHouse ? `->第${tr.relativeHouse}宫(${tr.houseMeaning})` : '';
+    if (target === 'en') return `${lbl} in ${signNm}${digTag}${houseEn}`;
+    if (target === 'zh') return `${lbl}在${signNm}${digTag}${houseZh}`;
+    return `${lbl}จร${signNm}${digTag}${houseTag}`;
+  };
+
+  const compactPromptLine = clipText(
+    target === 'en'
+      ? `Sidereal Transits (${referenceDateISO}${birthSunSign ? `, Birth Sun=${birthSunSign.en}` : ''}): ${fmtItem('Jupiter', transits.jupiter)} | ${fmtItem('Saturn', transits.saturn)} | ${fmtItem('Rahu', transits.rahu)}`
+      : target === 'zh'
+        ? `实时恒星行运(${referenceDateISO}${birthSunSign ? `, 本命太阳=${birthSunSign.zh}` : ''}): ${fmtItem('木星', transits.jupiter)} | ${fmtItem('土星', transits.saturn)} | ${fmtItem('罗睺', transits.rahu)}`
+        : `ดาวจรใหญ่จริงวันนี้ (${referenceDateISO}${birthSunSign ? `, ลัคนาอาทิตย์กำเนิด=${birthSunSign.th}` : ''}): ${fmtItem('พฤหัส', transits.jupiter)} | ${fmtItem('เสาร์', transits.saturn)} | ${fmtItem('ราหู', transits.rahu)}`,
+    280
+  );
+
+  const jupHouse = transits.jupiter;
+  const satHouse = transits.saturn;
+  const shortOfflineClause = birthSunSign
+    ? clipText(
+        target === 'en'
+          ? `Current Jupiter transit illuminates your H${jupHouse.relativeHouse} while Saturn tests H${satHouse.relativeHouse}`
+          : target === 'zh'
+            ? `当下木星行运照亮第${jupHouse.relativeHouse}宫，土星则在考验第${satHouse.relativeHouse}宫的定力`
+            : `ดาวพฤหัสจรหนุน${jupHouse.houseMeaning} ขณะที่เสาร์จรเค้นความนิ่งใน${satHouse.houseMeaning}`,
+        115
+      )
+    : '';
+
+  return {
+    available: true,
+    referenceDateISO,
+    ayanamsaDeg: Number(refAy.toFixed(2)),
+    birthSunSign,
+    transits,
     compactPromptLine,
     shortOfflineClause
   };
