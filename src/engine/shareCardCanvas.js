@@ -362,18 +362,18 @@ function renderStory9x16ShareCard({
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Deep Obsidian & Midnight Velvet Background Gradient
+  // 1. Deep Obsidian & Crimson Velvet Background Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#090b16');
-  bgGrad.addColorStop(0.45, '#13172e');
-  bgGrad.addColorStop(1, '#0b0d19');
+  bgGrad.addColorStop(0, '#09040a');
+  bgGrad.addColorStop(0.45, '#230a18');
+  bgGrad.addColorStop(1, '#0d050c');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
   const radGlow = ctx.createRadialGradient(W / 2, 540, 40, W / 2, 540, 620);
-  radGlow.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
-  radGlow.addColorStop(0.55, 'rgba(110, 72, 196, 0.10)');
-  radGlow.addColorStop(1, 'rgba(9, 11, 22, 0)');
+  radGlow.addColorStop(0, 'rgba(217, 164, 65, 0.18)');
+  radGlow.addColorStop(0.55, 'rgba(142, 27, 44, 0.14)');
+  radGlow.addColorStop(1, 'rgba(9, 4, 10, 0)');
   ctx.fillStyle = radGlow;
   ctx.fillRect(0, 0, W, H);
 
@@ -725,19 +725,19 @@ export async function generateReadingShareCardDataURL({
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Deep Obsidian & Midnight Velvet Background Gradient
+  // 1. Deep Obsidian & Crimson Velvet Background Gradient
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#090b16');
-  bgGrad.addColorStop(0.45, '#13172e');
-  bgGrad.addColorStop(1, '#0b0d19');
+  bgGrad.addColorStop(0, '#09040a');
+  bgGrad.addColorStop(0.45, '#230a18');
+  bgGrad.addColorStop(1, '#0d050c');
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle Radial Candlelight / Arcane Glow behind cards
+  // Subtle Radial Candlelight / Sacred Glow behind cards
   const radGlow = ctx.createRadialGradient(W / 2, 340, 40, W / 2, 340, 560);
-  radGlow.addColorStop(0, 'rgba(212, 175, 55, 0.14)');
-  radGlow.addColorStop(0.6, 'rgba(110, 72, 196, 0.08)');
-  radGlow.addColorStop(1, 'rgba(9, 11, 22, 0)');
+  radGlow.addColorStop(0, 'rgba(217, 164, 65, 0.16)');
+  radGlow.addColorStop(0.6, 'rgba(142, 27, 44, 0.12)');
+  radGlow.addColorStop(1, 'rgba(9, 4, 10, 0)');
   ctx.fillStyle = radGlow;
   ctx.fillRect(0, 0, W, H);
 

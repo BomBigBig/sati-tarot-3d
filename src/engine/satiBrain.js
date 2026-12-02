@@ -1748,6 +1748,38 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
   return { short: '', deep: '' };
 }
 
+export function trimToCompleteClause(text, maxLen) {
+  const limit = Number(maxLen) || 400;
+  let clean = String(text || '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  if (!clean) return '';
+
+  // Strip trailing unclosed parenthetical fragment if present at input end
+  clean = clean.replace(/\s*[\(\[（【][^)\]）】]*$/, '').replace(/[\s,;·•—\-]+$/, '').trim();
+  if (clean.length <= limit) return clean;
+
+  let slice = clean.slice(0, limit).replace(/\s*[\(\[（【][^)\]）】]*$/, '').trimEnd();
+  if (!slice) return clean.slice(0, Math.max(0, limit)).trimEnd();
+
+  const minFloor = Math.floor(slice.length * 0.45);
+  let bestCut = -1;
+  for (const delim of ['\n\n', '。', '！', '？', '. ', '! ', '? ', ')', '）', ' — ', '\n', ' ']) {
+    const idx = slice.lastIndexOf(delim);
+    if (idx >= minFloor) {
+      const endPos = delim === ')' || delim === '）' || delim === '。' || delim === '！' || delim === '？'
+        ? idx + delim.length
+        : idx;
+      if (endPos > bestCut) bestCut = endPos;
+    }
+  }
+  const out = (bestCut > 0 ? slice.slice(0, bestCut) : slice)
+    .replace(/[\s,;·•—\-]+$/, '')
+    .trim();
+  return out || slice.slice(0, Math.max(0, limit - 1)).trimEnd();
+}
+
 function sanitizeOfflineReply(rawText, lang = 'th') {
   if (!rawText) return '';
   const selfName = lang === 'en' ? 'Sati' : lang === 'zh' ? '思谛' : 'สติ';
@@ -1756,7 +1788,7 @@ function sanitizeOfflineReply(rawText, lang = 'th') {
     .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
     .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, '$1')
     .replace(/\*+/g, '')
-    .replace(/\b(AI|เอไอ|บอท|Bot|chatbot)\b/gi, selfName)
+    .replace(/\b(?:AI|Artificial\s+Intelligence|LLM|Gemini|ChatGPT|GPT|Bot|chatbot)\b|ปัญญาประดิษฐ์|เอไอ|บอท/gi, selfName)
     .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
     .replace(/\b(?:MI|ACT|OARS)\b/g, '')
     .replace(/\(\s*[,;/|·•\-]*\s*\)/g, '')
@@ -1873,9 +1905,9 @@ function assembleBalancedReply(verdict, cardStory, actionAdvice, subtext, psychM
   }
 
   const avail = Math.max(60, 545 - verdict.length - actionAdvice.length - 4);
-  const clippedStory = cardStory.length > avail ? `${cardStory.slice(0, Math.max(0, avail - 3)).trimEnd()}...` : cardStory;
+  const clippedStory = cardStory.length > avail ? trimToCompleteClause(cardStory, avail) : cardStory;
   const finalStr = sanitizeOfflineReply(`${verdict}\n\n${clippedStory}\n\n${actionAdvice}`, lang);
-  return finalStr.length < 550 ? finalStr : `${finalStr.slice(0, 546).trimEnd()}...`;
+  return finalStr.length < 550 ? finalStr : trimToCompleteClause(finalStr, 548);
 }
 
 function stripCardPhrasesForChat(text) {
@@ -1957,7 +1989,7 @@ function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, re
         const trimmedCore = formatOnePara([parts[0], nudgePart]);
         if (trimmedCore.length <= 315) return trimmedCore;
       }
-      onePara = `${onePara.slice(0, 312).trimEnd()}...`;
+      onePara = trimToCompleteClause(onePara, 315);
     }
     return onePara;
   }
@@ -1984,12 +2016,61 @@ function assembleFollowUpReply(verdict, cardStory, actionAdvice, keyWarnCard, re
   }
 
   let twoPara = sanitizeOfflineReply(bodyP2Base ? `${cleanVerdict}\n\n${bodyP2Base}` : cleanVerdict, lang);
-  if (twoPara.length > 415) {
-    const budget = Math.max(80, 412 - cleanVerdict.length - 4);
-    const trimmedStory = cleanStory.length > budget ? `${cleanStory.slice(0, Math.max(0, budget - 3)).trimEnd()}...` : cleanStory;
-    twoPara = sanitizeOfflineReply(`${cleanVerdict}\n\n${trimmedStory}`, lang);
+  if (twoPara.length > 418) {
+    const budget = Math.max(80, 414 - cleanVerdict.length - 4);
+    const trimmedStory = cleanStory.length > budget ? trimToCompleteClause(cleanStory, budget) : cleanStory;
+    twoPara = sanitizeOfflineReply(trimmedStory ? `${cleanVerdict}\n\n${trimmedStory}` : cleanVerdict, lang);
   }
-  return twoPara.length <= 418 ? twoPara : `${twoPara.slice(0, 415).trimEnd()}...`;
+  return twoPara.length <= 418 ? twoPara : trimToCompleteClause(twoPara, 418);
+}
+
+function buildOfflineSelfRoastVerdict(lang, nick, outcomeCard, refCards, userProfile = {}, turnSeed = 0) {
+  const revCount = (Array.isArray(refCards) ? refCards : []).filter((c) => Boolean(c?.reversed)).length;
+  const suits = (Array.isArray(refCards) ? refCards : []).map((c) => c?.suit).filter(Boolean);
+  const hasCups = suits.includes('Cups');
+  const hasWands = suits.includes('Wands');
+  const hasSwords = suits.includes('Swords');
+  const hasPent = suits.includes('Pentacles');
+  const elem = String(userProfile?.elemShort || '').trim();
+  const isRevOutcome = Boolean(outcomeCard?.reversed);
+
+  if (lang === 'en') {
+    if (isRevOutcome || revCount >= 2) {
+      return `Honestly, ${nick}, you act like you have everything handled on the outside, while stubbornly avoiding the one messy truth these cards keep pointing at.`;
+    }
+    if (hasSwords && hasWands) {
+      return `Between your sharp tongue and restless impatience, ${nick}, half your stress comes from trying to prove you’re right instead of choosing peace.`;
+    }
+    return `You’re plenty capable, ${nick}, but your biggest blind spot is talking yourself into overthinking instead of owning what you actually want.`;
+  }
+  if (lang === 'zh') {
+    if (isRevOutcome || revCount >= 2) {
+      return `说句扎心的实话，${nick}——你嘴上总说没事还能扛，其实最擅长把真正卡心里的委屈死死咽回去。`;
+    }
+    if (hasSwords && hasWands) {
+      return `直白讲一句，${nick}——你一半的内耗都来自嘴硬心急，明明自己也在意却偏要装作看得很开。`;
+    }
+    return `你能力不差，${nick}，但最明显的盲点就是想得太精、行动前自己先设一堆限制，反倒耽误了自己。`;
+  }
+  if ((hasCups && hasWands && revCount >= 1) || (isRevOutcome && hasCups)) {
+    return `พูดตรงๆ แบบเพื่อนเลยนะ${nick} — ภายนอกดูใจเย็นและยอมเข้าใจทุกคนเก่ง แต่พอเหนื่อยสะสมทีไรมักเก็บเงียบจนปรี๊ดหรือปิดประตูใส่คนรอบตัวแบบไม่บอกเหตุผล`;
+  }
+  if (revCount >= 2 || isRevOutcome) {
+    return elem
+      ? `เอาตรงๆ ไม่อ้อมเลยนะ${nick} — จุดบอดของคนธาตุ${elem}หน้าไพ่ชุดนี้คือมั่นใจในมาตรฐานตัวเองสูงเกินไปจนบางทีเผลอดื้อเงียบและปฏิเสธคำเตือนที่หวังดี`
+      : `เอาตรงๆ เลยนะ${nick} — ปากบอกอยากเดินหน้าและคุมทุกอย่างได้ แต่ในใจยังแอบผูกปมเก่าไว้แน่นจนทำตัวเองเหนื่อยซ้ำจุดเดิม`;
+  }
+  if (hasSwords && hasWands) {
+    return `ทักตรงๆ แบบเพื่อนเลยนะ${nick} — คิดไวพูดตรงแถมใจร้อนจนบางครั้งชนะเหตุผลได้หมด แต่แพ้ตรงที่เก็บคำพูดตัวเองไม่ทันก่อนคนข้างๆ จะเหนื่อยตาม`;
+  }
+  if (hasPent) {
+    return `พูดแบบแทงใจเลยนะ${nick} — เก่งเรื่องคิดคำนวณความคุ้มค่าและวางแผนยาว แต่ข้อเสียคือคิดนานจนเสียจังหวะและหวงพื้นที่ปลอดภัยเกินพอดี`;
+  }
+  const pool = [
+    `บอกตรงๆ แบบเพื่อนสนิทเลยนะ${nick} — ดูเหมือนคนนิ่งคุมเกมเก่ง แต่ความจริงแคร์สายตาและคำตัดสินคนอื่นมากกว่าที่ปากตัวเองยอมรับเยอะ`,
+    `พูดตรงๆ เลยนะ${nick} — ความเก่งของตัวเองมีอยู่แล้ว แต่ชอบเอาเวลาครึ่งหนึ่งไปลังเลกับเรื่องที่ยังมาไม่ถึงแทนที่จะลงมือให้จบๆ`
+  ];
+  return pool[Math.abs(Math.trunc(Number(turnSeed) || 0)) % pool.length];
 }
 
 export function synthesizeDeepReply(state, question, cards, options = {}) {
@@ -2099,6 +2180,7 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   if (mindfulPlan.crisisFlag) {
     return buildOfflineCrisisReply(lang, nick, mindfulPlan, options);
   }
+  const isSelfRoast = Boolean(mindfulPlan?.isSelfRoast);
 
   const upcomingThaksa = (isAgeTiming || intent === 'timing')
     ? computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, { lang })
@@ -2115,7 +2197,9 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     const pair = intent === 'decision' ? extractGenuineBinaryChoices(q, lang) : null;
 
     let verdict = '';
-    if (pair) {
+    if (isSelfRoast) {
+      verdict = buildOfflineSelfRoastVerdict(lang, nick, outcomeCard, refCards, state.user, turnSeed);
+    } else if (pair) {
       const [optA, optB] = pair;
       const warnCount = refCards.filter((c) => scoreCardPolarity(c) === 'caution').length;
       if (spreadTone === 'favorable' && warnCount === 0 && outcomeTone !== 'caution') {
@@ -2391,7 +2475,9 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   let verdict = '';
   const pairTh = intent === 'decision' ? extractGenuineBinaryChoices(q, 'th') : null;
 
-  if (pairTh) {
+  if (isSelfRoast) {
+    verdict = buildOfflineSelfRoastVerdict('th', nick, outcomeCard, refCards, state.user, turnSeed);
+  } else if (pairTh) {
     const [optA, optB] = pairTh;
     const warnCount = refCards.filter((c) => scoreCardPolarity(c) === 'caution').length;
 
@@ -2567,20 +2653,22 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
       },
       general: {
         favorable: pickFreshVariant([
-          `จากหน้าไพ่ชุดนี้ภาพรวมกำลังเปิดทางให้เดินหน้าได้ชัดเลยนะ${nick}`,
-          `หน้าไพ่รอบนี้ส่งสัญญาณบวกให้${nick}ขยับตัวต่อได้มั่นใจขึ้นเลย`
+          `บอกตรงๆ จากไพ่ชุดนี้เลยนะ${nick} จังหวะเปิดทางให้ลงมือจริงแล้ว ไม่ต้องมัวรอ`,
+          `หน้าไพ่ส่งสัญญาณเปิดชัดให้${nick}ลุยต่อได้เลย ถ้าทำจริงตอนนี้เห็นผลไว`
         ], turnSeed, recentTexts),
         caution: pickFreshVariant([
-          `จากหน้าไพ่ชุดนี้มีสัญญาณเตือนให้ชะลอและตั้งหลักดูความจริงก่อนจะฝืนไปต่อนะ${nick}`,
-          `หน้าไพ่รอบนี้ทักตรงๆ ให้${nick}หยุดเช็กจุดเสี่ยงก่อนรีบตัดสินใจนะ`
+          `ทักกันตรงๆ นะ${nick} หน้าไพ่เตือนให้เบรกและเช็กจุดเสี่ยงก่อนฝืนไปต่อ`,
+          `บอกตรงๆ แบบเพื่อนเลย${nick} รอบนี้ต้องหยุดเช็กจุดพลาดก่อนรีบตัดสินใจ`
         ], turnSeed, recentTexts),
         balanced: pickFreshVariant([
-          `จากหน้าไพ่ชุดนี้สถานการณ์กำลังอยู่ในช่วงเปลี่ยนจังหวะนะ${nick} ค่อยๆ ประคองให้พอดี`,
-          `จังหวะตรงหน้านี้กำลังหมุนปรับเข้าที่นะ${nick} แค่คุมสติและค่อยๆ เดินทีละขั้น`
+          `ตรงหน้านี้กำลังเปลี่ยนจังหวะนะ${nick} อย่าเพิ่งเร่งเกินพอดี เอาทีละขั้นที่ชัวร์`,
+          `ไพ่ชี้ว่าเรื่องนี้กำลังปรับสมดุลนะ${nick} คุมสติแล้วเลือกเดินเฉพาะจุดที่คุ้ม`
         ], turnSeed, recentTexts)
       }
     };
-    verdict = (explainTh[subDomain] || explainTh[topic] || explainTh.general)[explainTone];
+    verdict = isSelfRoast
+      ? buildOfflineSelfRoastVerdict('th', nick, outcomeCard, refCards, state.user, turnSeed)
+      : (explainTh[subDomain] || explainTh[topic] || explainTh.general)[explainTone];
     if (isBroadOpen) {
       verdict += ` บอกเพิ่มได้นะว่าโฟกัสงาน เงิน หรือรัก`;
     }
@@ -2850,7 +2938,12 @@ async function consumeSatiSseStream(res, onChunk) {
     }
   }
 
-  return (!sawFallback && finalReply) ? finalReply : null;
+  if (!sawFallback && finalReply) return finalReply;
+  const cleanPartial = accumulatedText.trim();
+  if (!sawFallback && cleanPartial.length >= 120) {
+    return { partialReply: cleanPartial, model: currentModel || '' };
+  }
+  return null;
 }
 
 /**
@@ -2946,6 +3039,8 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
     ...(extra?.signal ? { signal: extra.signal } : {})
   };
 
+  let partialStreamReply = '';
+  let partialStreamModel = '';
   if (typeof extra?.onChunk === 'function' && typeof ReadableStream !== 'undefined') {
     try {
       const streamRes = await fetch('/api/sati/read/stream', fetchInit);
@@ -2955,14 +3050,23 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
         state.lastReadingModel = streamed.model || '';
         return streamed.reply;
       }
+      if (streamed?.partialReply) {
+        partialStreamReply = streamed.partialReply;
+        partialStreamModel = streamed.model || '';
+      }
     } catch {
-      // Network/stream failure falls back seamlessly to /api/sati/read -> offline
+      // Network/stream failure falls back seamlessly to /api/sati/read -> partial -> offline
     }
   }
 
   try {
     const res = await fetch('/api/sati/read', fetchInit);
     if (!res.ok) {
+      if (partialStreamReply) {
+        state.lastReadingOffline = false;
+        state.lastReadingModel = partialStreamModel;
+        return sanitizeOfflineReply(trimToCompleteClause(partialStreamReply, 900), lang);
+      }
       state.lastReadingOffline = true;
       state.lastReadingModel = 'offline-thaksa';
       return fallbackReply;
@@ -2974,7 +3078,12 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
       return data.reply;
     }
   } catch {
-    // Offline or local static preview -> use local Thaksa synthesis seamlessly
+    // Offline or local static preview -> preserve substantial partial stream if available before local fallback
+  }
+  if (partialStreamReply) {
+    state.lastReadingOffline = false;
+    state.lastReadingModel = partialStreamModel;
+    return sanitizeOfflineReply(trimToCompleteClause(partialStreamReply, 900), lang);
   }
   state.lastReadingOffline = true;
   state.lastReadingModel = 'offline-thaksa';

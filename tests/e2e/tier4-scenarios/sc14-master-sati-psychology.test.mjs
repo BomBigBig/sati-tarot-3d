@@ -11,6 +11,7 @@ import * as divScience from '../../../src/engine/divinationScience.js';
 import * as satiPsych from '../../../src/engine/satiPsychology.js';
 import * as satiBrain from '../../../src/engine/satiBrain.js';
 import * as geminiProxy from '../../../backend/geminiProxyServer.js';
+import { UI_TEXT } from '../../../src/i18n/translations.js';
 
 setupHeadlessEnv();
 
@@ -679,5 +680,150 @@ describe('Tier 4 - Scenario 14: Master Sati Counseling Psychology, Thai 7-Number
     const petEmotion = satiPsych.detectUserEmotionalState(petQ, [], [], petTopic, { lang: 'th' });
     assert.equal(petEmotion.archetype, 'anxious_overthinking',
       `Expected anxious_overthinking for worried sick pet, got ${petEmotion.archetype}`);
+  });
+
+  it('SC-14-08: Prevents mid-word cutoffs (trimToCompleteClause) and recovers cleanly when SSE stream drops mid-generation', async () => {
+    // 1. Clause trimmer strips trailing unclosed parenthesis fragments & cuts cleanly
+    const brokenSample = 'ความมั่นคงระยะยาว ครอบครัว ทรัพย์สิน และรากฐานชีวิตที่แน่นหนา (แร';
+    assert.equal(satiBrain.trimToCompleteClause(brokenSample, 120), 'ความมั่นคงระยะยาว ครอบครัว ทรัพย์สิน และรากฐานชีวิตที่แน่นหนา');
+    assert.equal(satiBrain.trimToCompleteClause('เปิดประโยคแรกให้จบสมบูรณ์ ประโยคสองที่ยาวเกินความจำเป็นมาก', 30), 'เปิดประโยคแรกให้จบสมบูรณ์');
+
+    const bom = createBomUser();
+    const expandCards = [cardByUid('Cups_Queen', true), cardByUid('Wands_Five'), cardByUid('Pentacles_Ten', true)];
+    const expandReply = satiBrain.synthesizeDeepReply(
+      createMockState({ lang: 'th', user: bom, natalCards: deck.slice(0, 10) }),
+      'นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่',
+      expandCards,
+      { isExpandFollowUp: true }
+    );
+    assert.ok(expandReply.length > 40 && expandReply.length <= 420);
+    assert.equal(/\([^\)]*$/.test(expandReply), false, `expand_draw must never leave unclosed '(': ${expandReply}`);
+    assert.equal(expandReply.includes('(แร...'), false);
+
+    // 2. Mid-stream failure on candidate #1 recovers via candidate #2 generateContent -> event:done (zero fallback wipeout)
+    geminiProxy.resetModelCooldownForTest();
+    geminiProxy.resetReadRateLimitForTest();
+    const prevKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'test-key-sc14-stream-recovery';
+    const recoveredFull = 'บอกตรงๆ แบบเพื่อนเลยนะบอม เหนื่อยแค่ไหนก็อย่าเงียบจนตัดช่องสื่อสาร ลองพูดตรงจุดหนึ่งเรื่องวันนี้';
+    const app = geminiProxy.createSatiExpressApp({
+      createAiClient: () => ({
+        models: {
+          async generateContentStream({ model }) {
+            assert.equal(model, 'gemini-3.5-flash');
+            async function* partialFail() {
+              yield { text: 'เปิดประโยคแรกค้างไว้... ' };
+              throw new Error('503 UNAVAILABLE upstream dropped mid-stream');
+            }
+            return partialFail();
+          },
+          async generateContent({ model }) {
+            assert.equal(model, 'gemini-3.5-flash-lite');
+            return { text: recoveredFull };
+          }
+        }
+      })
+    });
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const { port } = server.address();
+      const res = await fetch(`http://127.0.0.1:${port}/api/sati/read/stream`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lang: 'th',
+          question: 'นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่',
+          userProfile: bom,
+          cards: expandCards
+        })
+      });
+      assert.equal(res.status, 200);
+      const rawSse = await res.text();
+      assert.ok(rawSse.includes('event: done'), `Expected done event after mid-stream recovery, got: ${rawSse}`);
+      assert.equal(rawSse.includes('event: fallback'), false, 'Recovered stream must not emit fallback');
+      assert.ok(rawSse.includes(recoveredFull), 'Recovered full reply must be delivered in done event');
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+    }
+  });
+
+  it('SC-14-09: Strips all user-facing AI/tech mentions, applies Sacred Crimson-Obsidian-Gold theme & iOS Safari dvh/safe-area CSS invariants', () => {
+    const html = fs.readFileSync(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+    const manifest = fs.readFileSync(path.join(PROJECT_ROOT, 'public/manifest.webmanifest'), 'utf8');
+
+    // 1. Sacred theme tokens & manifest colors
+    assert.ok(html.includes('<meta name="theme-color" content="#09040a"'), 'Meta theme-color must use #09040a sacred obsidian');
+    assert.ok(html.includes('--crimson-sacred: #8e1b2c'), 'Missing sacred crimson CSS custom property');
+    assert.ok(manifest.includes('"#09040a"'), 'manifest.webmanifest must match #09040a theme');
+    assert.equal(html.includes('#0b0d19'), false, 'Old cold navy #0b0d19 must be replaced in index.html');
+
+    // 2. iOS Safari dynamic viewport, safe-area insets & touch input zoom prevention
+    assert.ok(html.includes('--app-dvh: 100dvh') && html.includes('var(--app-dvh, 100dvh)'));
+    assert.ok(html.includes('env(safe-area-inset-top') && html.includes('env(safe-area-inset-bottom'));
+    assert.ok(html.includes('font-size: 16px !important'), 'Mobile input font-size 16px rule prevents iOS Safari focus auto-zoom');
+    assert.ok(html.includes('-webkit-overflow-scrolling: touch') && html.includes('overscroll-behavior: contain'));
+
+    // 3. Zero user-facing AI / server-API strings in HTML visible text, meta tags, JSON-LD, or TH/EN/ZH translations
+    const userCopyBan = /\b(?:AI|Artificial\s+Intelligence|Gemini|ChatGPT|chatbot)\b|ปัญญาประดิษฐ์|เอไอ|ค่า\s*API|เซิร์ฟเวอร์|server|服务器/i;
+    const htmlWithoutStyleAndScripts = html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script(?![^>]*ld\+json)[\s\S]*?<\/script>/gi, ' ');
+    const visibleHtmlText = htmlWithoutStyleAndScripts.replace(/<[^>]+>/g, ' ');
+    const metaContents = [...html.matchAll(/<(?:meta|link)[^>]*\bcontent="([^"]*)"/gi)].map((m) => m[1]).join(' ');
+    assert.equal(userCopyBan.test(visibleHtmlText), false, 'Visible text in index.html still contains banned AI/tech string');
+    assert.equal(userCopyBan.test(metaContents), false, `Meta content in index.html contains banned AI/tech string: ${metaContents}`);
+    assert.equal(userCopyBan.test(manifest), false, 'manifest.webmanifest contains banned user-facing AI/tech string');
+    for (const langKey of ['th', 'en', 'zh']) {
+      for (const copyKey of ['supportHonestBody', 'supportGentleLink', 'serverWarmupPending', 'offlineBadgeLabel']) {
+        const val = String(UI_TEXT[langKey]?.[copyKey] || '');
+        assert.ok(val.length > 0, `Missing ${langKey}.${copyKey}`);
+        assert.equal(userCopyBan.test(val), false, `User-facing ${langKey}.${copyKey} leaked AI/server text: ${val}`);
+      }
+    }
+  });
+
+  it('SC-14-10: Enables candid Roast-Me-in-One-Sentence friend mode for personality/flattery queries while shielding crisis and leaking zero jargon', () => {
+    assert.equal(satiPsych.detectSelfRoastIntent('นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่'), true);
+    assert.equal(satiPsych.detectSelfRoastIntent('ชมเราหน่อยสิว่านิสัยดีไหม'), true);
+    assert.equal(satiPsych.detectSelfRoastIntent('Roast me in one sentence based on these cards'), true);
+    assert.equal(satiPsych.detectSelfRoastIntent('ไม่ไหวแล้ว ไม่อยากอยู่แล้ว'), false);
+
+    const bom = createBomUser();
+    const cards = [cardByUid('Cups_Queen', true), cardByUid('Wands_Five'), cardByUid('Pentacles_Ten', true)];
+    const plan = satiPsych.buildMindfulCommunicationPlan(
+      'นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่',
+      cards,
+      bom,
+      {},
+      { lang: 'th', isFirstTurn: true, readingMode: 'main_spread' }
+    );
+    assert.equal(plan.isSelfRoast, true);
+    const block = satiPsych.formatMindfulPromptBlock(plan, 'th');
+    assert.ok(block.includes('Roast me in one sentence'));
+    assert.equal(block.includes('ประคองสองมุม:'), false, 'Direct self-roast should not be padded with double-sided cliché');
+
+    const bundle = geminiProxy.buildSatiPromptBundle({
+      lang: 'th',
+      userProfile: bom,
+      question: 'นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่',
+      cards
+    });
+    assert.ok(bundle.userContext.includes('isSelfRoast=true'));
+    assert.equal(geminiProxy.sanitizeSatiText('Roast me in one sentence อย่าเพิ่งดื้อเลยนะบอม', 'th').includes('Roast me'), false);
+
+    const offlineRoast = satiBrain.synthesizeDeepReply(
+      createMockState({ lang: 'th', user: bom, natalCards: deck.slice(0, 10) }),
+      'นิสัยใจคอของบอมเป็นยังไง จากหน้าไพ่',
+      cards
+    );
+    assert.ok(offlineRoast.length > 50 && offlineRoast.length < 550);
+    assert.equal(offlineRoast.includes('ส่งสัญญาณบวกให้บอมขยับตัวต่อได้มั่นใจขึ้นเลย'), false, 'Should deliver sharp candid truth-bomb rather than vague fluff');
+    assert.equal(EMOJI_RE.test(offlineRoast), false);
+    assert.equal(JARGON_OR_AI_RE.test(offlineRoast), false);
   });
 });

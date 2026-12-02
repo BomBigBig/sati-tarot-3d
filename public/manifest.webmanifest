@@ -4,8 +4,8 @@
   "description": "ดูดวงกับหมอดูสติ 3D ทาโรต์และทักษาพยากรณ์แบบตรงไปตรงมา",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0b0d19",
-  "theme_color": "#0b0d19",
+  "background_color": "#09040a",
+  "theme_color": "#09040a",
   "orientation": "portrait",
   "icons": [
     {

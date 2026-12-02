@@ -51,8 +51,8 @@ export function createSati3DEngine(options = {}) {
     ? directOnSpreadProjection
     : (typeof callbacks?.onSpreadProjection === 'function' ? callbacks.onSpreadProjection : null);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#130b16');
-  scene.fog = new THREE.FogExp2('#130b16', 0.032);
+  scene.background = new THREE.Color('#0c030a');
+  scene.fog = new THREE.FogExp2('#0c030a', 0.032);
 
   const isCompactDevice = () =>
     (typeof window !== 'undefined' && window.innerWidth < 820) ||
@@ -258,9 +258,9 @@ export function createSati3DEngine(options = {}) {
   const crystalMaterials = [];
   let crystalTapBoostUntil = 0;
   let tabletopCrystalLight = null;
-  const CORE_COLOR_VIOLET = new THREE.Color('#7b2cbf');
-  const CORE_COLOR_CYAN = new THREE.Color('#00f5d4');
-  const TABLE_CRYSTAL_LIGHT_COLOR = new THREE.Color('#b388ff');
+  const CORE_COLOR_VIOLET = new THREE.Color('#8e1b4d');
+  const CORE_COLOR_CYAN = new THREE.Color('#f2b949');
+  const TABLE_CRYSTAL_LIGHT_COLOR = new THREE.Color('#c95b8f');
 
   // Pre-allocated zero-GC scratch objects for 60 FPS animate3D loop
   const _restLeftPos = new THREE.Vector3();
@@ -291,7 +291,7 @@ export function createSati3DEngine(options = {}) {
     const mat = new THREE.MeshPhysicalMaterial({
       name: 'CrystalOrbIridescent',
       color: 0xffffff,
-      emissive: new THREE.Color('#6a48c4'),
+      emissive: new THREE.Color('#7b1e48'),
       emissiveIntensity: useTransmissionCrystal ? 0.14 : 0.24,
       transmission: useTransmissionCrystal ? 0.92 : 0,
       ior: 1.52,
@@ -318,7 +318,7 @@ export function createSati3DEngine(options = {}) {
     return new THREE.MeshStandardMaterial({
       name: 'CrystalOrbCore',
       color: 0x000000,
-      emissive: new THREE.Color('#7b2cbf'),
+      emissive: new THREE.Color('#8e1b4d'),
       emissiveIntensity: 1.6,
       roughness: 0.12,
       metalness: 0.08,
@@ -350,11 +350,11 @@ export function createSati3DEngine(options = {}) {
     composer.setPixelRatio(dpr);
   }
 
-  // Warm Fortune-Teller Tent Lighting (<= 4 Active Real-Time Lights: hemiLight, keyLight, warmTableSpot, tabletopCrystalLight)
-  const hemiLight = new THREE.HemisphereLight('#ffd8b0', '#1a0816', 0.82);
+  // Warm Sacred Fortune-Teller Tent Lighting (<= 4 Active Real-Time Lights: hemiLight, keyLight, warmTableSpot, tabletopCrystalLight)
+  const hemiLight = new THREE.HemisphereLight('#ffd4a8', '#2a0715', 0.84);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#ffe4c4', 1.48);
+  const keyLight = new THREE.DirectionalLight('#ffe0b8', 1.48);
   keyLight.position.set(2.4, 6.2, 4.6);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(initialQualityCfg.shadowMapSize, initialQualityCfg.shadowMapSize);
@@ -368,7 +368,7 @@ export function createSati3DEngine(options = {}) {
   keyLight.shadow.normalBias = 0.02;
   scene.add(keyLight);
 
-  const warmTableSpot = new THREE.SpotLight('#ffb866', 6.2, 11, Math.PI / 3.4, 0.58, 1.4);
+  const warmTableSpot = new THREE.SpotLight('#ffa447', 6.4, 11, Math.PI / 3.4, 0.58, 1.4);
   warmTableSpot.position.set(0, 4.2, 1.4);
   warmTableSpot.target.position.set(0, 0.95, 0.2);
   scene.add(warmTableSpot, warmTableSpot.target);
@@ -580,7 +580,7 @@ export function createSati3DEngine(options = {}) {
       });
     }
     // Center Tabletop Crystal Ball PointLight with gentle breathing pulsation (F5)
-    tabletopCrystalLight = new THREE.PointLight('#b388ff', 1.8, 3.8, 1.5);
+    tabletopCrystalLight = new THREE.PointLight('#c95b8f', 1.85, 3.8, 1.5);
     tabletopCrystalLight.position.set(0, 1.28, -0.92);
     tabletopCrystalLight.castShadow = false;
     scene.add(tabletopCrystalLight);

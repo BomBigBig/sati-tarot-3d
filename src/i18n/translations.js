@@ -225,13 +225,13 @@ export const UI_TEXT = {
     modalHistoryTitle: 'ประวัติการสนทนากับสติ',
     modalSupportTitle: 'เลี้ยงกาแฟ / สนับสนุนผู้พัฒนา',
     supportHonestTitle: 'SATI เปิดให้ดูดวงฟรีเต็มระบบ 100%',
-    supportHonestBody: 'หมอดูสติใช้ปัญญาประดิษฐ์ผสานโหราศาสตร์ทักษาและไพ่ 78 ใบ ไม่มีค่าใช้จ่ายหรือการล็อกเหรียญใดๆ หากหน้าเว็บหรือคำแนะนำวันนี้ช่วยให้คุณสบายใจขึ้น สามารถสแกนโดเนทช่วยค่ากาแฟและค่า API เซิร์ฟเวอร์ได้ตามศรัทธาเลยครับ',
+    supportHonestBody: 'หมอดูสติผสานศาสตร์โหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน และไพ่ทาโรต์ 78 ใบ เปิดให้ดูดวงฟรีไม่มีค่าใช้จ่ายหรือการล็อกเหรียญใดๆ หากหน้าเว็บหรือคำแนะนำวันนี้ช่วยให้คุณสบายใจขึ้น สามารถสแกนร่วมสนับสนุนค่ากาแฟและค่าดูแลห้องดูดวงให้เปิดบริการฟรีต่อไปได้ตามศรัทธาเลยครับ',
     supportQrCaption: 'สแกนหรือบันทึกรูปเพื่อสนับสนุนตามอัธยาศัย',
     supportQrPendingTitle: 'พื้นที่สำหรับ QR Code พร้อมเพย์ของผู้พัฒนา',
     supportQrPendingHint: 'ผู้พัฒนากำลังเพิ่มรูป QR Code จริงในเร็วๆ นี้ — เพียงแค่แวะมาเล่นและส่งฟีดแบ็กก็เป็นกำลังใจให้มากแล้วครับ',
     btnSaveSupportQr: 'บันทึกรูป QR ไว้สแกนในแอปธนาคาร',
     supportFooterNote: 'ดูดวงต่อได้ฟรีไม่อั้น ไม่ต้องโดเนทก็ใช้งานได้ครบทุกฟีเจอร์ครับ',
-    supportGentleLink: 'เลี้ยงกาแฟ / สนับสนุนค่าเซิร์ฟเวอร์ผู้พัฒนา (ตามอัธยาศัย)',
+    supportGentleLink: 'เลี้ยงกาแฟ / ร่วมสนับสนุนผู้ดูแลห้องดูดวง (ตามอัธยาศัย)',
     supportExitGentleCta: 'ชอบคำทำนายวันนี้ไหม? สนับสนุนผู้พัฒนา (ไม่บังคับ)',
 
     activeCardLabel: (idx) => `ไพ่ใบที่ ${idx + 1}`,
@@ -279,7 +279,7 @@ export const UI_TEXT = {
     btnExpandPrev1: 'ขยาย 1 ใบ',
     btnExpandPrev3: 'ขยาย 3 ใบ',
     expandPrevActionLogFmt: (count, q) => `ขอจั่วไพ่เพิ่ม ${count} ใบ เพื่อขยายคำถามเดิม: "${q}"`,
-    offlineBadgeLabel: 'โหมดออฟไลน์ · ทักษาสำรอง',
+    offlineBadgeLabel: 'ไพ่และทักษาสำรอง',
 
     smartPromptsByTopic: {
       work: [
@@ -396,7 +396,7 @@ export const UI_TEXT = {
     toastFeedbackError: 'ส่งฟีดแบ็กไม่สำเร็จ กรุณาลองใหม่อีกครั้งนะ',
     feedbackNeedInputToast: 'พิมพ์ข้อความหรือเลือกแท็กสักข้อก่อนส่งฟีดแบ็กนะ',
 
-    serverWarmupPending: 'กำลังปลุกห้องดูดวงบนเซิร์ฟเวอร์ (ครั้งแรกอาจรอ 15–40 วินาที)...',
+    serverWarmupPending: 'กำลังจุดเทียนและจัดโต๊ะไพ่เตรียมเปิดสำรับ (ครั้งแรกอาจรอสักครู่)...',
     btnQuickDaily3Now: 'เปิดไพ่รายวัน 3 ใบวันนี้ทันที',
     btnShareFmtStandard: 'การ์ดเต็มฉบับ',
     btnShareFmtStory9x16: 'สตอรี่ 9:16 (IG / TikTok)',
@@ -642,13 +642,13 @@ export const UI_TEXT = {
     modalHistoryTitle: 'Conversation Log with Sati',
     modalSupportTitle: 'Support the Developer',
     supportHonestTitle: 'SATI is 100% Free to Play',
-    supportHonestBody: 'Sati combines AI reasoning with Thai Thaksa astrology and 78 Rider-Waite cards completely free — no coins or paywalls. If today’s space or insights helped you, feel free to chip in for coffee and server API costs via Thai PromptPay below.',
+    supportHonestBody: 'Sati blends authentic Thai Thaksa astrology, 7-Number 9-Base lore, and 78 Rider-Waite cards completely free — no coins or paywalls. If today’s space or guidance helped you gain clarity, feel free to chip in a coffee for the caretaker via Thai PromptPay below.',
     supportQrCaption: 'Scan or save the QR image to tip voluntarily',
     supportQrPendingTitle: 'Developer PromptPay QR Space',
     supportQrPendingHint: 'The developer’s PromptPay QR will be added here shortly — playing and sharing honest feedback already means the world!',
     btnSaveSupportQr: 'Save QR Image for Banking App',
     supportFooterNote: 'All readings and features stay completely free regardless of tipping.',
-    supportGentleLink: 'Buy the developer a coffee / server tip (optional)',
+    supportGentleLink: 'Buy the caretaker a coffee (optional)',
     supportExitGentleCta: 'Enjoyed today’s reading? Support the developer (optional)',
 
     activeCardLabel: (idx) => `Card ${idx + 1}`,
@@ -696,7 +696,7 @@ export const UI_TEXT = {
     btnExpandPrev1: 'Expand 1 Card',
     btnExpandPrev3: 'Expand 3 Cards',
     expandPrevActionLogFmt: (count, q) => `Drew ${count} card(s) to expand on: "${q}"`,
-    offlineBadgeLabel: 'Offline · Thaksa Engine',
+    offlineBadgeLabel: 'Direct Deck · Thaksa',
 
     smartPromptsByTopic: {
       work: [
@@ -812,7 +812,7 @@ export const UI_TEXT = {
     toastFeedbackError: 'Could not send feedback right now. Please try again.',
     feedbackNeedInputToast: 'Please select a tag or write a short note before submitting.',
 
-    serverWarmupPending: 'Waking up the reading server (first visit may take 15-40s)...',
+    serverWarmupPending: 'Lighting the table candles and preparing the 78-card deck (first visit may take a moment)...',
     btnQuickDaily3Now: 'Draw Daily 3-Card Check-In Now',
     btnShareFmtStandard: 'Full Reading Card',
     btnShareFmtStory9x16: '9:16 Story (IG / TikTok)',
@@ -1058,13 +1058,13 @@ export const UI_TEXT = {
     modalHistoryTitle: '与思谛的完整对话记录',
     modalSupportTitle: '支持开发者 / 请喝咖啡',
     supportHonestTitle: '思谛（SATI）全程 100% 免费开放',
-    supportHonestBody: '本应用融合 AI 推理、传统推演与 78 张韦特塔罗牌，全功能无门槛免费使用。如果今天的界面或指引让你有所启发，欢迎随心扫码请开发者喝杯咖啡，分担服务器与 API 费用。',
+    supportHonestBody: '本应用融合传统七星九基八宫推演与 78 张韦特塔罗牌，全功能无门槛免费使用。如果今天的界面或指引让你有所启发，欢迎随心扫码请守护人喝杯咖啡，维持占卜空间长期免费开放。',
     supportQrCaption: '随心扫码或保存二维码支持开发',
     supportQrPendingTitle: '开发者赞赏二维码位置',
     supportQrPendingHint: '开发者稍后会补充真实收款二维码——你来体验并留下反馈就已经是最好的鼓励！',
     btnSaveSupportQr: '保存赞赏二维码图片',
     supportFooterNote: '无论是否打赏，所有占卜与牌阵功能都可无限免费使用。',
-    supportGentleLink: '请开发者喝杯咖啡 / 支持服务器费用（自愿）',
+    supportGentleLink: '请守护人喝杯咖啡（自愿）',
     supportExitGentleCta: '今天的解牌有帮到你吗？可随心支持开发者（自愿）',
 
     activeCardLabel: (idx) => `第 ${idx + 1} 张牌`,
@@ -1112,7 +1112,7 @@ export const UI_TEXT = {
     btnExpandPrev1: '加抽 1 张',
     btnExpandPrev3: '加抽 3 张',
     expandPrevActionLogFmt: (count, q) => `加抽 ${count} 张牌深入追问：“${q}”`,
-    offlineBadgeLabel: '离线 · 八宫推演',
+    offlineBadgeLabel: '牌阵与八宫推演',
 
     smartPromptsByTopic: {
       work: [
@@ -1228,7 +1228,7 @@ export const UI_TEXT = {
     toastFeedbackError: '反馈发送失败，请稍后再试一次。',
     feedbackNeedInputToast: '请至少选择一个标签或填写几句反馈后再提交。',
 
-    serverWarmupPending: '正在唤醒占卜服务器（首次连接可能需要 15–40 秒）...',
+    serverWarmupPending: '正在点亮桌灯并备好整副塔罗牌（首次进入请稍候）...',
     btnQuickDaily3Now: '立即抽今日 3 张运势牌',
     btnShareFmtStandard: '完整解读长图',
     btnShareFmtStory9x16: '9:16 竖屏分享图',

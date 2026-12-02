@@ -607,7 +607,7 @@ function setDialogueTall(tall) {
   const box = document.getElementById('dialogue-content');
   const btn = document.getElementById('btn-expand-dialogue');
   if (box) {
-    box.classList.toggle('max-h-[58vh]', state.dialogueTall);
+    box.classList.toggle('max-h-[58dvh]', state.dialogueTall);
     box.classList.toggle('max-h-40', !state.dialogueTall);
     box.classList.toggle('sm:max-h-60', !state.dialogueTall);
   }
@@ -1760,7 +1760,24 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
   }
 }
 
+function syncVisualViewportHeight() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const applyHeight = () => {
+    const vv = window.visualViewport;
+    const h = vv && Number.isFinite(vv.height) && vv.height > 0 ? vv.height : window.innerHeight;
+    if (h > 0 && document.documentElement?.style?.setProperty) {
+      document.documentElement.style.setProperty('--app-dvh', `${Math.round(h)}px`);
+    }
+  };
+  applyHeight();
+  window.addEventListener('resize', applyHeight, { passive: true });
+  window.addEventListener('orientationchange', () => setTimeout(applyHeight, 120), { passive: true });
+  window.visualViewport?.addEventListener('resize', applyHeight, { passive: true });
+  window.visualViewport?.addEventListener('scroll', applyHeight, { passive: true });
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+  syncVisualViewportHeight();
   setupDialogLightDismissFallback();
   populateBirthdateSelectors();
   initInAppBrowserBanner();

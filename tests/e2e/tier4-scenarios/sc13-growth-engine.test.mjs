@@ -1076,9 +1076,10 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
 
     const previewImgTag = shareModalHtml.match(/<img\s+[^>]*id="share-preview-img"[^>]*>/)?.[0] || '';
     assert.ok(previewImgTag, '#share-preview-img must exist inside #modal-share-preview');
-    for (const cls of ['w-auto', 'h-auto', 'max-w-full', 'max-h-[52vh]', 'object-contain', 'mx-auto']) {
+    for (const cls of ['w-auto', 'h-auto', 'max-w-full', 'object-contain', 'mx-auto']) {
       assert.ok(previewImgTag.includes(cls), `#share-preview-img missing aspect-preservation class: ${cls}`);
     }
+    assert.match(previewImgTag, /max-h-\[(?:48|52)d?vh\]/, '#share-preview-img missing viewport height cap');
     const previewWrapperMatch = shareModalHtml.match(/<div\s+class="[^"]*items-start[^"]*">\s*<img\s+[^>]*id="share-preview-img"/);
     assert.ok(previewWrapperMatch, '#share-preview-img parent flex container must include items-start');
 

@@ -16,6 +16,18 @@ const ARCHETYPE_IDS = Object.freeze([
   'grieving_or_scared'
 ]);
 
+const SELF_ROAST_RE = /นิสัยใจคอ|นิสัยของ(?:ฉัน|เรา|ผม|หนู|ตัวเอง|[\u0E00-\u0E7Fa-zA-Z]{1,20})|นิสัย(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|ตัวตน(?:ฉัน|เรา|ผม|หนู|จริง)|จุดอ่อน(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|ข้อเสีย(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|(?:ฉัน|เรา|ผม|หนู)เป็นคน(?:ยังไง|อย่างไร|แบบไหน|ดีไหม)|ดูนิสัย|ชม(?:ฉัน|เรา|ผม|หนู)?หน่อย|ฉันเก่งไหม|เราเก่งไหม|ผมเก่งไหม|สวยไหม|หล่อไหม|ด่า(?:เรา|ฉัน|ผม)?มาเลย|แทงใจดำ|\broast me\b|what kind of person am i|judge my personality|tell me honestly about my flaws|be brutally honest about me|我是什么性格|我这人怎么样|吐槽我|我的缺点|夸夸我/i;
+
+/**
+ * Detects whether a querent is asking for personality reflection, honest flaws,
+ * or flattery ("Roast me in one sentence" candid friend mode).
+ */
+export function detectSelfRoastIntent(qText = '') {
+  const raw = cleanInlineText(qText);
+  if (!raw || CRISIS_REGEX.test(raw)) return false;
+  return SELF_ROAST_RE.test(raw);
+}
+
 /**
  * Frozen catalog of all 7 emotional archetypes and their localized pacing cues.
  */
@@ -1013,7 +1025,8 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
     userProfile
   });
 
-  const { archetype, isFirstTurn, crisisFlag, cognitiveTrap } = state;
+  const { archetype, isFirstTurn, isRepeatPattern, crisisFlag, cognitiveTrap } = state;
+  const isSelfRoast = !crisisFlag && archetype !== 'grieving_or_scared' && detectSelfRoastIntent(rawQ);
   const pacingTone = EMOTION_ARCHETYPES[archetype].pacingTone[lang];
   const mirrorMechanism = cleanInlineText(
     buildMirrorMechanism(rawQ, qProf, cards, userProfile, astroContext, archetype, lang)
@@ -1031,7 +1044,13 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
     : AGENCY_TEMPLATES[archetype][lang];
 
   const firstTurnWowHook = buildFirstTurnWowHook(isFirstTurn, mirrorMechanism, lang);
-  const offlineCompassClause = selectOfflineCompassClause(archetype, crisisFlag, lang, opts);
+  const offlineCompassClause = isSelfRoast
+    ? (lang === 'en'
+        ? 'Catch that exact habit today and break the pattern on purpose.'
+        : lang === 'zh'
+          ? '今天刻意逆着这个老习惯改掉一件小事，你会立刻看到突破。'
+          : 'รู้ทันนิสัยเดิมจุดนี้แล้ว ลองฝืนความเคยชินตัวเองสักหนึ่งอย่างในวันนี้นะ')
+    : selectOfflineCompassClause(archetype, crisisFlag, lang, opts);
 
   const mirrorShort = truncateAtBoundary(mirrorMechanism, lang === 'en' ? 92 : 84);
   const actionShort = truncateAtBoundary(agencyStepHint, lang === 'en' ? 88 : 78);
@@ -1041,11 +1060,17 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
         : lang === 'zh'
           ? `安全优先：先温和安抚，点明${mirrorShort}，不对健康安全做玄学保证，优先提醒立刻联系信任亲友或心理援助热线。`
           : `เน้นความปลอดภัยใจก่อน: ประคองอย่างอ่อนโยน เชื่อม${mirrorShort} ไม่ทำนายชี้ขาดเรื่องสุขภาพ และชวนติดต่อคนไว้ใจหรือสายด่วน 1323 ทันที`)
-    : (lang === 'en'
-        ? `${isFirstTurn ? 'Answer first, zero small-talk. ' : ''}${readingMode === 'same_spread_chat' ? 'Brief 1-3 lines. ' : ''}Mirror: ${mirrorShort}. Close with choice: ${actionShort}.`
-        : lang === 'zh'
-          ? `${isFirstTurn ? '首句直答不寒暄。' : ''}${readingMode === 'same_spread_chat' ? '精简1-3句。' : ''}共情落点：${mirrorShort}。收尾给自主小步：${actionShort}`
-          : `${isFirstTurn ? 'ตอบตรงคำถามทันทีไม่ทักอ้อม ' : ''}${readingMode === 'same_spread_chat' ? 'กระชับ 1-3 ประโยค ' : ''}สะท้อนตรงจุด: ${mirrorShort} ปิดด้วยก้าวที่เลือกเองได้: ${actionShort}`);
+    : (isSelfRoast
+        ? (lang === 'en'
+            ? `Candid friend mode (Roast me in one sentence): open sentence 1 with 1 sharp, affectionate truth-bomb about their real blind spot from these cards + birth element (zero cruelty), back with 2 crisp card facts, end with 1 wake-up action.`
+            : lang === 'zh'
+              ? `挚友直球模式（一句话犀利点醒）：首句结合牌面和本命特质一针见血点破真实盲点（直爽不刻薄），接着用两句摆出牌面依据，结尾给一句落地改掉惯性的小行动。`
+              : `โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงจากหน้าไพ่และธาตุเกิด (ไม่หยาบไม่ด่า) ตามด้วยหลักฐานไพ่สั้นๆ 2 ประโยค แล้วปิดด้วย 1 ก้าวเตือนสติวันนี้`)
+        : (lang === 'en'
+            ? `${isFirstTurn ? 'Answer first, zero small-talk. ' : ''}${readingMode === 'same_spread_chat' ? 'Brief 1-3 lines. ' : ''}Mirror: ${mirrorShort}. Close with choice: ${actionShort}.`
+            : lang === 'zh'
+              ? `${isFirstTurn ? '首句直答不寒暄。' : ''}${readingMode === 'same_spread_chat' ? '精简1-3句。' : ''}共情落点：${mirrorShort}。收尾给自主小步：${actionShort}`
+              : `${isFirstTurn ? 'ตอบตรงคำถามทันทีไม่ทักอ้อม ' : ''}${readingMode === 'same_spread_chat' ? 'กระชับ 1-3 ประโยค ' : ''}สะท้อนตรงจุด: ${mirrorShort} ปิดด้วยก้าวที่เลือกเองได้: ${actionShort}`));
 
   const promptLine = truncateAtBoundary(rawPromptLine, 260);
 
@@ -1053,6 +1078,8 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
     lang,
     archetype,
     isFirstTurn,
+    isRepeatPattern,
+    isSelfRoast,
     crisisFlag,
     readingMode,
     pacingTone,
@@ -1083,7 +1110,15 @@ export function formatMindfulPromptBlock(plan, lang = 'th') {
   if (!line1Raw) return '';
 
   const line1 = truncateAtBoundary(line1Raw, 260);
-  if (plan.readingMode === 'same_spread_chat') {
+  if (plan.readingMode === 'same_spread_chat' || plan.isSelfRoast) {
+    return line1;
+  }
+
+  const needsDoubleSidedBalance = Boolean(
+    plan.isRepeatPattern
+    || ['ambivalent_crossroads', 'heartbroken_attached', 'anxious_overthinking', 'burned_out_trapped'].includes(plan.archetype)
+  );
+  if (!needsDoubleSidedBalance) {
     return line1;
   }
 
