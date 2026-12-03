@@ -13,6 +13,7 @@ import {
   getLocalizedCelticPositions,
   getLocalizedFuture10Positions,
   getSpread3PresetInfo,
+  inferDynamicSpread3Lens,
   formatCardOrientationTag,
   formatCardOrientationBadge,
   getReversedEnergyNuance,
@@ -20,6 +21,8 @@ import {
   getLocalizedThaksaRole
 } from '../data/tarot78I18n.js';
 import {
+  getBangkokCalendarParts,
+  computeThaiLunarDate,
   normalizeThaiPlanetKey,
   analyzePositionalElementalDignity,
   getDecanTimingProfile,
@@ -130,24 +133,19 @@ function isLeapYearCE(y) {
 }
 
 function coerceReferenceDate(referenceDate) {
-  if (referenceDate == null) return new Date();
-  if (typeof referenceDate === 'string') {
-    const m = referenceDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  }
-  const d = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
-  return isNaN(d.getTime()) ? new Date() : d;
+  return getBangkokCalendarParts(referenceDate ?? new Date()).utcMiddayDate;
 }
 
 function resolveBirthComponents(user = {}) {
   if (!user || typeof user !== 'object') return null;
-  let day = parseInt(user.day, 10);
-  let month = parseInt(user.month, 10);
-  let rawYear = parseInt(user.year, 10);
-  if ((!day || !month || !rawYear) && user.birthdate) {
-    const bd = String(user.birthdate).trim();
-    const ymd = bd.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-    const dmy = !ymd ? bd.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/) : null;
+  let day = parseInt(user.day ?? user.birthDay, 10);
+  let month = parseInt(user.month ?? user.birthMonth, 10);
+  let rawYear = parseInt(user.year ?? user.birthYear, 10);
+  const rawBirthDate = user.birthdate ?? user.birthDate;
+  if ((!day || !month || !rawYear) && rawBirthDate) {
+    const bd = String(rawBirthDate).trim();
+    const ymd = bd.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+    const dmy = !ymd ? bd.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})(?:[T\s].*)?$/) : null;
     if (ymd) {
       rawYear = parseInt(ymd[1], 10);
       month = parseInt(ymd[2], 10);
@@ -163,34 +161,54 @@ function resolveBirthComponents(user = {}) {
   if (day < 1 || day > 31 || month < 1 || month > 12 || gYear < 1800 || gYear > 2200) {
     return null;
   }
-  return { day, month, rawYear, gYear };
+  const dt = new Date(Date.UTC(gYear, month - 1, day));
+  if (Number.isNaN(dt.getTime()) || dt.getUTCFullYear() !== gYear || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) {
+    return null;
+  }
+  return { day, month, rawYear, gYear, dowUTC: dt.getUTCDay() };
 }
 
-function parseBirthHour(birthTime) {
-  if (birthTime === undefined || birthTime === null || birthTime === '') return null;
-  const m = String(birthTime).trim().match(/^(\d{1,2})(?:[:.](\d{1,2}))?(?:\s*(am|pm))?$/i);
-  if (!m) return null;
+function parseBirthTimeDetails(birthTime) {
+  if (birthTime === undefined || birthTime === null || birthTime === '') {
+    return { hour: null, isNightKeyword: false };
+  }
+  const raw = String(birthTime).trim().toLowerCase();
+  const isNightKeyword = raw === 'night' || /กลางคืน|rahu|ราหู/.test(raw);
+  const m = raw.match(/^(\d{1,2})(?:[:.](\d{1,2}))?(?:\s*(am|pm))?$/i);
+  if (!m) return { hour: null, isNightKeyword };
   let hour = parseInt(m[1], 10);
   const ampm = m[3] ? m[3].toLowerCase() : '';
   if (ampm === 'pm' && hour < 12) hour += 12;
   else if (ampm === 'am' && hour === 12) hour = 0;
-  return hour >= 0 && hour <= 23 ? hour : null;
+  return { hour: (hour >= 0 && hour <= 23) ? hour : null, isNightKeyword };
 }
 
-function resolveThaksaBirthGroupIdx(birth, birthTime) {
-  const dt = new Date(birth.gYear, birth.month - 1, birth.day);
-  const dow = isNaN(dt.getTime()) ? ((birth.day + birth.month) % 7) : dt.getDay();
-  const hour = parseBirthHour(birthTime);
-  return dow === 3 && hour !== null && (hour >= 18 || hour < 6) ? 7 : dow;
+function resolveThaksaBirthGroupIdx(birth, birthTime, user = null) {
+  const gregDow = Number.isInteger(birth?.dowUTC)
+    ? birth.dowUTC
+    : new Date(Date.UTC(birth.gYear, birth.month - 1, birth.day)).getUTCDay();
+  const { hour, isNightKeyword } = parseBirthTimeDetails(birthTime);
+  const wedPeriod = String(user?.wednesdayPeriod || '').trim().toLowerCase();
+  const rawDayName = String(user?.dayName || '').trim();
+  const explicitRahuName = /ราหู|พุธกลางคืน|rahu|night/i.test(rawDayName);
+
+  // Thai day starts at 06:00; 00:00..05:59 belongs to the previous Thai weekday (so Thu 00:00..05:59 is Wed Night Rahu).
+  let thaiDow = gregDow;
+  if (hour !== null && hour < 6) {
+    thaiDow = (gregDow + 6) % 7;
+  }
+  const isWedNight = explicitRahuName
+    || (thaiDow === 3 && (isNightKeyword || wedPeriod === 'night' || (hour !== null && (hour >= 18 || hour < 6))));
+  return isWedNight ? 7 : thaiDow;
 }
 
 export function computeAnnualThaksa(user = {}, referenceDate = new Date()) {
   const birth = resolveBirthComponents(user);
   if (!birth) return null;
-  const ref = coerceReferenceDate(referenceDate);
-  const refYear = ref.getFullYear();
-  const refMonth = ref.getMonth() + 1;
-  const refDay = ref.getDate();
+  const bkk = getBangkokCalendarParts(referenceDate ?? new Date());
+  const refYear = bkk.year;
+  const refMonth = bkk.month;
+  const refDay = bkk.day;
 
   const isFeb29 = birth.month === 2 && birth.day === 29;
   const effMonth = isFeb29 && !isLeapYearCE(refYear) ? 3 : birth.month;
@@ -203,7 +221,7 @@ export function computeAnnualThaksa(user = {}, referenceDate = new Date()) {
   ageCompleted = Math.max(0, ageCompleted);
   const ageYung = Math.max(1, ageCompleted + 1);
 
-  const birthGroupIdx = resolveThaksaBirthGroupIdx(birth, user?.birthTime);
+  const birthGroupIdx = resolveThaksaBirthGroupIdx(birth, user?.birthTime, user);
   const natalStartRingIdx = THAKSA_RING.indexOf(birthGroupIdx);
   const walkOffset = (ageYung - 1) % 8;
   const annualStartRingIdx = (natalStartRingIdx + walkOffset) % 8;
@@ -258,12 +276,12 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
   const rawY = parseInt(user?.year, 10);
   const safeGYear = birth ? birth.gYear : ((rawY > 2400 ? rawY - 543 : rawY) || 1996);
   const dow = birth
-    ? resolveThaksaBirthGroupIdx(birth, user?.birthTime)
+    ? resolveThaksaBirthGroupIdx(birth, user?.birthTime, user)
     : ((safeDay + safeMonth) % 7);
   const dayGroup = THAKSA_GROUPS[dow];
 
   const startIdx = THAKSA_RING.indexOf(dow);
-  const fullStr = String(user?.fullname || '').trim();
+  const fullStr = String(user?.fullname || user?.fullName || '').trim();
   const hasNameThaksa = fullStr.length > 0;
   const matchedPositive = [];
   const roleMatches = {};
@@ -299,6 +317,8 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
 
   user.planet = dayGroup.planet;
   user.dayName = `วัน${dayGroup.name}`;
+  user.dayElement = dayGroup.elem;
+  user.birthDaySystem = 'thai_thaksa';
   user.elemShort = dayGroup.elem;
   user.element = `ธาตุ${dayGroup.elem} (${dayGroup.trait})`;
   user.thaksaStrength = topStrengths;
@@ -359,22 +379,13 @@ const LIFE_STAGE_META = {
 export function computeExtendedNatalContext(user = {}, referenceDate = new Date()) {
   const birth = resolveBirthComponents(user);
   if (!birth) {
-    return { age: null, lifeStage: '', lifeStageLabel: null, zodiacSign: null, chineseZodiac: null, annualThaksa: null };
+    return { age: null, lifeStage: '', lifeStageLabel: null, zodiacSign: null, chineseZodiac: null, thaiAnimalZodiac: null, annualThaksa: null };
   }
   const { day, month, gYear } = birth;
-  const ref = coerceReferenceDate(referenceDate);
-  const refYear = ref.getFullYear();
-  const curMonth = ref.getMonth() + 1;
-  const curDay = ref.getDate();
-  const isFeb29 = month === 2 && day === 29;
-  const effMonth = isFeb29 && !isLeapYearCE(refYear) ? 3 : month;
-  const effDay = isFeb29 && !isLeapYearCE(refYear) ? 1 : day;
-
-  let age = refYear - gYear;
-  if (curMonth < effMonth || (curMonth === effMonth && curDay < effDay)) {
-    age -= 1;
-  }
-  if (age < 0 || age > 120) age = null;
+  const bkk = getBangkokCalendarParts(referenceDate ?? new Date());
+  const annualThaksa = computeAnnualThaksa(user, bkk.isoDate);
+  let age = typeof annualThaksa?.ageCompleted === 'number' ? annualThaksa.ageCompleted : null;
+  if (age !== null && (age < 0 || age > 120)) age = null;
 
   let lifeStage = '';
   if (typeof age === 'number') {
@@ -400,15 +411,26 @@ export function computeExtendedNatalContext(user = {}, referenceDate = new Date(
 
   const czYear = (month === 1 || (month === 2 && day < 5)) ? gYear - 1 : gYear;
   const czIdx = ((czYear % 12) + 12) % 12;
+  const thaiLunar = computeThaiLunarDate(gYear, month, day);
+  const thaiZodiacYearAD = thaiLunar?.thaiZodiacYearAD ?? ((month < 4 || (month === 4 && day < 13)) ? gYear - 1 : gYear);
+  const thaiAnimalIdx = ((thaiZodiacYearAD % 12) + 12) % 12;
 
   return {
     age,
     lifeStage,
     lifeStageLabel: lifeStage ? LIFE_STAGE_META[lifeStage] : null,
-    zodiacSign: WESTERN_ZODIAC_LIST[zIdx],
-    chineseZodiac: CHINESE_ZODIAC_LIST[czIdx],
-    annualThaksa: computeAnnualThaksa(user, ref),
-    siderealTransits: computeSiderealPlanetaryTransits(user, ref, { lang: 'th' })
+    zodiacSign: { ...WESTERN_ZODIAC_LIST[zIdx], system: 'western_tropical' },
+    chineseZodiac: { ...CHINESE_ZODIAC_LIST[czIdx], system: 'chinese_solar' },
+    thaiAnimalZodiac: {
+      ...CHINESE_ZODIAC_LIST[thaiAnimalIdx],
+      system: 'thai_lunar_month5',
+      thaiLunarMonth: thaiLunar?.thaiLunarMonth ?? null,
+      lunarDay: thaiLunar?.lunarDay ?? null,
+      phase: thaiLunar?.phase ?? null,
+      yearAD: thaiZodiacYearAD
+    },
+    annualThaksa,
+    siderealTransits: computeSiderealPlanetaryTransits(user, bkk.isoDate, { lang: 'th' })
   };
 }
 
@@ -444,29 +466,35 @@ export function extractUserContextFacts(chatHistory = [], prevFacts = [], calibr
     const text = String(h.text || '').replace(/\s+/g, ' ').trim();
     if (!text) return;
 
+    const wantsPartner = /อยากมีแฟน|จะมีแฟน|หาแฟน|ยังไม่มีแฟน/.test(text);
+    const negatedRelation = /ไม่ได้มีแฟน|ไม่มีแฟน|ไม่ได้แต่งงาน/.test(text);
     if (/เพิ่งเลิก|เลิกกับแฟน|อกหัก|just broke up|刚分手/i.test(text)) {
       addFact('สถานะความสัมพันธ์', 'สถานะความสัมพันธ์: เพิ่งผ่านช่วงเลิกรา/กำลังฮีลใจ');
     } else if (/โสดอยู่|ยังโสด|เป็นโสด|คนโสด|i.?m single|单身/i.test(text)) {
       addFact('สถานะความสัมพันธ์', 'สถานะความสัมพันธ์: โสด');
     } else if (/มีคนคุย|กำลังคุยกับ|แอบชอบ|situationship|talking stage|暧昧|暗恋/i.test(text)) {
       addFact('สถานะความสัมพันธ์', 'สถานะความสัมพันธ์: มีคนคุย/กำลังดูใจ');
-    } else if (/แต่งงานแล้ว|สามี|ภรรยา|มีแฟนแล้ว|คบกับแฟน|อยู่ด้วยกัน|married|my partner|my wife|my husband|结婚|另一半/i.test(text)) {
+    } else if (!wantsPartner && !negatedRelation && (/แต่งงานแล้ว|สามี|ภรรยา|มีแฟนแล้ว|คบกับแฟน|อยู่ด้วยกัน|married|my partner|my wife|my husband|结婚|另一半/i.test(text))) {
       addFact('สถานะความสัมพันธ์', 'สถานะความสัมพันธ์: มีคู่/กำลังคบหา');
     }
 
-    if (/พนักงานประจำ|ออฟฟิศ|บริษัท|ข้าราชการ|มนุษย์เงินเดือน|Product Manager|office worker|employee|上班族|打工/i.test(text)) {
+    const negatedEmployee = /(?:ไม่ได้เป็น|ไม่ใช่)พนักงานประจำ/.test(text);
+    const hypotheticalJobless = /(?:ถ้าลาออก|จะว่างงานไหม|จะตกงานไหม|กลัวตกงาน|if i quit)/i.test(text);
+    if (!negatedEmployee && /พนักงานประจำ|ออฟฟิศ|บริษัท|ข้าราชการ|มนุษย์เงินเดือน|Product Manager|office worker|employee|上班族|打工/i.test(text)) {
       addFact('บทบาทหลัก', 'บทบาทหลัก: ทำงานประจำ/องค์กร');
     } else if (/เจ้าของกิจการ|ธุรกิจส่วนตัว|เปิดร้าน|ขายของออนไลน์|ค้าขาย|ทำแบรนด์|startup|business owner|self-employed|创业|开店|自己做生意/i.test(text)) {
       addFact('บทบาทหลัก', 'บทบาทหลัก: เจ้าของธุรกิจ/ค้าขายส่วนตัว');
     } else if (/ฟรีแลนซ์|รับงานนอก|อาชีพอิสระ|freelance|contractor|自由职业/i.test(text)) {
       addFact('บทบาทหลัก', 'บทบาทหลัก: ฟรีแลนซ์/อาชีพอิสระ');
-    } else if (/ว่างงาน|ตกงาน|กำลังหางาน|เพิ่งลาออก|unemployed|job hunting|待业|找工作/i.test(text)) {
+    } else if (!hypotheticalJobless && /ว่างงาน|ตกงาน|กำลังหางาน|เพิ่งลาออก|unemployed|job hunting|待业|找工作/i.test(text)) {
       addFact('บทบาทหลัก', 'บทบาทหลัก: กำลังหางาน/เปลี่ยนผ่านอาชีพ');
     } else if (/เรียนอยู่|นักศึกษา|นักเรียน|มหาลัย|เตรียมสอบ|ทำวิทยานิพนธ์|ป\.ตรี|ป\.โท|university student|grad school|备考|学生/i.test(text)) {
       addFact('บทบาทหลัก', 'บทบาทหลัก: กำลังเรียน/เตรียมสอบ');
     }
 
-    if (/ปลดหนี้|มีหนี้|ผ่อนหนี้|หมุนเงิน|ผ่อนรถ|ผ่อนบ้าน|debt|pay off loan|负债|还债/i.test(text)) {
+    const negatedDebt = /ไม่ได้มีหนี้|ไม่มีหนี้|ปลดหนี้(?:หมด)?แล้ว/.test(text);
+    const hypotheticalHousingDebt = /(?:ถ้าซื้อ|อยากซื้อ|วางแผน|อนาคต).*?(?:ผ่อนบ้าน|ผ่อนรถ|ผ่อนคอนโด)/.test(text);
+    if (!negatedDebt && !hypotheticalHousingDebt && /ปลดหนี้|มีหนี้|ผ่อนหนี้|หมุนเงิน|ผ่อนรถ|ผ่อนบ้าน|debt|pay off loan|负债|还债/i.test(text)) {
       addFact('การเงินสำคัญ', 'การเงินสำคัญ: มีภาระหนี้/ต้องจัดการสภาพคล่อง');
     }
     if (/ซื้อบ้าน|ซื้อคอนโด|ซื้อรถ|ย้ายหอ|ย้ายบ้าน|ย้ายคอนโด|ออมเงินเก็บ|buy a house|mortgage|买房/i.test(text)) {
@@ -499,6 +527,9 @@ export function extractUserContextFacts(chatHistory = [], prevFacts = [], calibr
     const note = String(cal.note || '').replace(/\s+/g, ' ').trim();
     if (!note) return;
     if (cal.verdict === 'inaccurate') {
+      if (/โสด|เลิก|แฟน|แต่งงาน|single|married/i.test(note)) factMap.delete('สถานะความสัมพันธ์');
+      if (/งาน|ธุรกิจ|ฟรีแลนซ์|เรียน|employee|freelance/i.test(note)) factMap.delete('บทบาทหลัก');
+      if (/ไม่มีหนี้|ไม่ได้มีหนี้|ปลดหนี้แล้ว/.test(note)) factMap.delete('การเงินสำคัญ');
       addFact(`calib_fix_${idx}`, `ข้อมูลที่ผู้ถามแก้ให้ตรงความจริง: ${note}`);
     } else if (cal.verdict === 'accurate') {
       addFact(`calib_ok_${idx}`, `ประเด็นที่ผู้ถามยืนยันว่าตรง: ${note}`);
@@ -560,6 +591,11 @@ export function buildNatal10Reading(state, rawCards) {
   const dayI18n = THAKSA_DAY_I18N[state.user.dayName]?.[lang];
   const kalChars = (state.user.thaksaDetails?.kalakiniChars || []).join(',');
   const outcomeTone = scoreCardPolarity(cOutcome);
+  const rawAgeCompleted = state.user?.age ?? state.user?.annualThaksa?.ageCompleted;
+  const ageCompleted = Number.isFinite(Number(rawAgeCompleted)) && Number(rawAgeCompleted) >= 0
+    ? Math.trunc(Number(rawAgeCompleted))
+    : null;
+  const quint = computeTarotQuintessence(cards, { lang });
 
   const revCards = cards.filter((c) => Boolean(c?.reversed));
   const revTitle = (c, d, lng) => {
@@ -578,8 +614,9 @@ export function buildNatal10Reading(state, rawCards) {
     const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.en || k).join(' and ') : '';
     const strengthClause = topRoles ? `, with real strength in ${topRoles}` : '';
     const kalShort = hasNameThaksa && hasKal ? ` Also watch your tone when worn out, as ${kalChars} touches a sensitive spot in your name chart.` : '';
+    const ageClauseEn = ageCompleted !== null ? ` at age ${ageCompleted}` : '';
 
-    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText}) with ${resolveLocalizedBirthCard(state.user, 'en')}, you’re naturally ${traitText}${strengthClause}.${kalShort}`;
+    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText} birth-day element) with ${resolveLocalizedBirthCard(state.user, 'en')}${ageClauseEn}, you’re naturally ${traitText}${strengthClause}.${kalShort}`;
 
     const dPres = getLocalizedCardData(cPresent, 'en');
     const dObs = getLocalizedCardData(cObstacle, 'en');
@@ -598,7 +635,8 @@ export function buildNatal10Reading(state, rawCards) {
       : outcomeTone === 'favorable'
         ? `Momentum is genuinely opening up for you, ${nick}`
         : `How this lands comes down to steady balance, ${nick}`;
-    const p3 = `All of this lands at ${revTitle(cOutcome, dOut, 'en')} — ${dOut.core} ${outcomeLine} — ${advice}`;
+    const quintClauseEn = quint?.shortOfflineClause ? ` (${quint.shortOfflineClause})` : '';
+    const p3 = `All of this lands at ${revTitle(cOutcome, dOut, 'en')} — ${dOut.core} ${outcomeLine} — ${advice}${quintClauseEn}`;
 
     return `${p1}\n\n${p2}\n\n${p3}`;
   }
@@ -614,8 +652,9 @@ export function buildNatal10Reading(state, rawCards) {
     const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.zh || k).join('和') : '';
     const strengthClause = topRoles ? `，突出优势在${topRoles}` : '';
     const kalShort = hasNameThaksa && hasKal ? `另外本名里带着 ${kalChars}，累或心烦时记得多留意语气。` : '';
+    const ageClauseZh = ageCompleted !== null ? `在 ${ageCompleted} 周岁的当下，` : '';
 
-    const p1 = `${nick}你好，把你的${dayText}（${elemText}）和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}${strengthClause}。${kalShort}`;
+    const p1 = `${nick}你好，${ageClauseZh}把你的${dayText}（泰历生辰${elemText}元素）和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}${strengthClause}。${kalShort}`;
 
     const dPres = getLocalizedCardData(cPresent, 'zh');
     const dObs = getLocalizedCardData(cObstacle, 'zh');
@@ -634,7 +673,8 @@ export function buildNatal10Reading(state, rawCards) {
       : outcomeTone === 'favorable'
         ? `眼下顺势已经打开，${nick}`
         : `这段走势关键看你如何拿捏分寸，${nick}`;
-    const p3 = `整体走向收在 ${revTitle(cOutcome, dOut, 'zh')}，${dOut.core} ${outcomeLine}——${advice}`;
+    const quintClauseZh = quint?.shortOfflineClause ? `（${quint.shortOfflineClause}）` : '';
+    const p3 = `整体走向收在 ${revTitle(cOutcome, dOut, 'zh')}，${dOut.core} ${outcomeLine}——${advice}${quintClauseZh}`;
 
     return `${p1}\n\n${p2}\n\n${p3}`;
   }
@@ -650,8 +690,9 @@ export function buildNatal10Reading(state, rawCards) {
     : '';
   const strengthClause = topRoles ? ` และมีจุดแข็งจากทักษาชื่อจริงเรื่อง${topRoles}` : '';
   const shortTrait = dayObj?.trait || 'คิดจริงทำจริง';
+  const ageClauseTh = ageCompleted !== null ? `ในวัย ${ageCompleted} ปีบริบูรณ์นี้ ` : '';
 
-  const p1 = `สวัสดี${nick} พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}) เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait}${strengthClause}${kalShort}`;
+  const p1 = `สวัสดี${nick} ${ageClauseTh}พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}ตามวันเกิด) เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait}${strengthClause}${kalShort}`;
 
   const thLbl = (c) => getLocalizedCardLabelInline(c, 'th');
   const workVerb = scoreCardPolarity(cGoal) === 'caution' ? 'เตือนตรงๆ ว่า' : 'ชี้ว่า';
@@ -662,11 +703,12 @@ export function buildNatal10Reading(state, rawCards) {
   const p2 = `จากไพ่ 10 ใบที่${nick}เลือกขึ้นมา ตอนนี้เรื่องหลักอยู่ที่ ${thLbl(cPresent)} คือ${cPresent.core} โดยมีโจทย์ตรงหน้าผ่าน ${thLbl(cObstacle)} ตรงที่${cObstacle.core} ส่วนเรื่องงานมี ${thLbl(cGoal)} ${workVerb}${getCardMeaningForTopic(cGoal, 'work')} ขณะที่เรื่องเงินมากับ ${thLbl(cNear)} ${moneyVerb}${getCardMeaningForTopic(cNear, 'money')}${revNoteTh}`;
 
   const advice = cOutcome.advice || cObstacle.advice || cGoal.advice;
+  const quintClauseTh = quint?.shortOfflineClause ? ` (${quint.shortOfflineClause})` : '';
   const p3 = outcomeTone === 'caution'
-    ? `ภาพรวมปลายทางไปจบที่ ${thLbl(cOutcome)} ที่เตือนให้ระวังว่า${cOutcome.core} จังหวะนี้${nick}อย่าเพิ่งรีบฝืนดันนะ — ${advice}`
+    ? `ภาพรวมปลายทางไปจบที่ ${thLbl(cOutcome)} ที่เตือนให้ระวังว่า${cOutcome.core} จังหวะนี้${nick}อย่าเพิ่งรีบฝืนดันนะ — ${advice}${quintClauseTh}`
     : outcomeTone === 'favorable'
-      ? `ภาพรวมปลายทางเปิดรับสวยที่ ${thLbl(cOutcome)} ชี้ว่า${cOutcome.core} ทิศทางรอบนี้เป็นใจให้ค่อยๆ ไปต่อได้เลย — ${advice}`
-      : `ภาพรวมปลายทางมาตกที่ ${thLbl(cOutcome)} ซึ่งสะท้อนว่า${cOutcome.core} จุดชี้ขาดรอบนี้อยู่ที่การปรับสมดุลให้พอดี — ${advice}`;
+      ? `ภาพรวมปลายทางมาตกในจังหวะเกื้อหนุนที่ ${thLbl(cOutcome)} ชี้ว่า${cOutcome.core} ทิศทางรอบนี้เป็นใจให้ค่อยๆ ไปต่อได้เลย — ${advice}${quintClauseTh}`
+      : `ภาพรวมปลายทางมาตกที่ ${thLbl(cOutcome)} ซึ่งสะท้อนว่า${cOutcome.core} จุดชี้ขาดรอบนี้อยู่ที่การปรับสมดุลให้พอดี — ${advice}${quintClauseTh}`;
 
   return `${p1}\n\n${p2}\n\n${p3}`;
 }
@@ -731,7 +773,18 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
   );
   const u = userProfile && typeof userProfile === 'object' ? userProfile : null;
   const birth = u ? resolveBirthComponents(u) : null;
-  const ext = (!u?.zodiacSign || !u?.annualThaksa) && birth ? computeExtendedNatalContext(u) : null;
+  const hasExplicitRef = options?.referenceDate != null;
+  const targetRefIso = hasExplicitRef ? getBangkokCalendarParts(options.referenceDate).isoDate : null;
+  const needsFreshNatal = Boolean(
+    birth && (
+      !u?.zodiacSign
+      || !u?.annualThaksa
+      || !u?.annualThaksa?.referenceDateISO
+      || typeof u?.age !== 'number'
+      || (targetRefIso && u.annualThaksa.referenceDateISO !== targetRefIso)
+    )
+  );
+  const ext = needsFreshNatal ? computeExtendedNatalContext(u, options?.referenceDate) : null;
 
   let userZodiac = null;
   if (u?.zodiacSign) {
@@ -745,13 +798,13 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
   const userZodiacIdx = userZodiac ? WESTERN_ZODIAC_LIST.findIndex((z) => z.key === userZodiac.key) : -1;
   const userZodiacGdElem = userZodiac?.elem ? (ELEM_TH_TO_GD[userZodiac.elem] || '') : '';
 
-  const annual = u?.annualThaksa?.roles ? u.annualThaksa : (ext?.annualThaksa || null);
+  const annual = ext?.annualThaksa || (u?.annualThaksa?.roles ? u.annualThaksa : null);
   let birthGroupIdx = -1;
   if (u?.dayName) {
     birthGroupIdx = THAKSA_GROUPS.findIndex((g) => `วัน${g.name}` === u.dayName || g.name === u.dayName);
   }
   if (birthGroupIdx < 0 && birth) {
-    birthGroupIdx = resolveThaksaBirthGroupIdx(birth, u?.birthTime);
+    birthGroupIdx = resolveThaksaBirthGroupIdx(birth, u?.birthTime, u);
   }
   const birthPlanet = birthGroupIdx >= 0
     ? THAKSA_GROUPS[birthGroupIdx].planet
@@ -884,6 +937,13 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
         ? gd.courtPersonality
         : (gd.courtPersonality?.[target] || gd.courtPersonality?.en || gd.courtPersonality?.th || '');
       const elementResonance = Boolean(cElem && (cElem === userZodiacGdElem || cElem === userDayGdElem));
+      const elementSource = (cElem && cElem === userZodiacGdElem && cElem === userDayGdElem)
+        ? 'both'
+        : (cElem && cElem === userDayGdElem)
+          ? 'birth_day_thaksa'
+          : (cElem && cElem === userZodiacGdElem)
+            ? 'western_tropical'
+            : null;
       const spanVal = gd.zodiacSpan;
       const zodiacSpanMatch = Boolean(
         userZodiac?.key && (
@@ -906,6 +966,7 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
         zodiacSpan: gd.zodiacSpan || null,
         personality,
         elementResonance,
+        elementSource,
         zodiacSpanMatch,
         label
       };
@@ -983,7 +1044,7 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
         ? '星象呼应：'
         : 'จุดเชื่อมดวงกับหน้าไพ่: ';
     const joined = `${prefix}${highlights.join(' · ')}`;
-    summary = joined.length > 280 ? `${joined.slice(0, 277)}...` : joined;
+    summary = joined.length > 280 ? trimToCompleteClause(joined, 280) : joined;
   }
 
   return {
@@ -992,6 +1053,9 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
       zodiac: userZodiac ? userZodiac.key : null,
       birthPlanet: birthPlanet || null,
       birthDayName,
+      birthDayElement: u?.elemShort || (birthGroupIdx >= 0 ? THAKSA_GROUPS[birthGroupIdx].elem : null),
+      tropicalZodiacElement: userZodiac?.elem || null,
+      ageCompleted: annual?.ageCompleted ?? ext?.age ?? (typeof u?.age === 'number' ? u.age : null),
       annualThaksaAgeYung: annual?.ageYung ?? null,
       fallingHousePlanet: annual?.fallingHouse?.planet || null
     },
@@ -1254,15 +1318,15 @@ export function extractGenuineBinaryChoices(q, lang = 'th') {
   return [optA, optB];
 }
 
-const LOVE_STRONG_RE = /ความรัก|แฟนเก่า|แฟน|คนคุย|คนเก่า|จีบ|นอกใจ|ง้อ|เลิกกัน|ขอคืนดี|คืนดี|คบกัน|คบต่อ|แต่งงาน|เนื้อคู่|คู่รัก|โสด|อกหัก|แอบชอบ|แอบปลื้ม|มูฟออน|ตัดใจ|อันฟอล|บล็อก|ทักกลับ|ทักมาหา|รักสามเส้า|มือที่สาม|มีคนอื่น|สามี|ภรรยา|ความสัมพันธ์(?!(?:ใน|กับ)?(?:ครอบครัว|ที่บ้าน|พ่อแม่|พี่น้อง|ญาติ|เพื่อน|เพื่อนร่วมงาน|ทีม|หัวหน้า|เจ้านาย|ลูกค้า))|love|romance|relationship|partner|crush|dating|marriage|his heart|her heart|ex\b|感情|爱情|恋爱|对象|另一半|暗恋|前任|分手|复合|喜欢我|在乎|婚姻/i;
-const WORK_DOMAIN_RE = /งาน|โปรเจกต์จบ|โปรเจกต์|เจ้านาย|หัวหน้า|ลูกน้อง|ทีม|ลูกค้า|ธุรกิจ|บริษัท|ออฟฟิศ|เรียน|สอบ|ข้อสอบ|ติว|ยื่นพอร์ต|ใบประกอบ|ธีสิส|TCAS|IELTS|TOEIC|ก\.พ\.|สมัครงาน|สัมภาษณ์|ลาออก|ย้ายงาน|เปลี่ยนงาน|ตกงาน|ว่างงาน|หางาน|เลื่อนขั้น|เลื่อนตำแหน่ง|โปรโมต|ทำแอป|ออกแบบ|เขียนโค้ด|รับเหมา|อาชีพ|พาร์ทเนอร์|พรีเซนต์|work|job|career|project|boss|manager|team|client|business|company|office|study|exam|interview|resign|quit|promotion|startup|coding|工作|事业|项目|老板|上司|团队|客户|生意|公司|办公室|学习|考试|面试|辞职|跳槽|转行|升职|创业/i;
-const MONEY_DOMAIN_RE = /การเงิน|เงินก้อน|เงินหมุน|เงินเก็บ|คืนเงิน|ยืมเงิน|เงิน|รายได้|รายรับ|รายจ่าย|ลงทุน|หนี้|ค้าขาย|ขายของ|ยอดขาย|ขายได้|ขายดี|ขายออก|กำไร|ต้นทุน|เงินทุน|ขาดทุน|ค่าใช้จ่าย|ร่ำรวย|จะรวย|ซื้อ|ผ่อน|เทรด|ทองคำ|ราคาทอง|เล่นหุ้น|หุ้น|เหรียญ|คริปโต|บิทคอยน์|ฟอเร็กซ์|โบนัส|เงินเดือน|ค่าคอม|ปันผล|ช็อต|ตึงมือ|สภาพคล่อง|ออม|กู้|สินเชื่อ|รีไฟแนนซ์|บัตรเครดิต|ค่างวด|โชคลาภ|ลาภลอย|ถูกหวย|หวย|ดีล|money|income|salary|revenue|expense|invest|debt|sales|profit|cost|capital|loss|wealth|rich|trade|gold|stock|crypto|bonus|cash|finance|budget|lottery|钱|财运|收入|工资|支出|花销|投资|负债|债务|销量|利润|成本|本金|亏损|发财|暴富|贷款|交易|黄金|股票|资金/i;
-const SELF_DOMAIN_RE = /ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ญาติ|เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|เพื่อน|สุขภาพ|ป่วย|โรค|หมอ|หมา|แมว|สัตว์เลี้ยง|หายดี|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|หลับยาก|เหนื่อย|ท้อ|เครียด|พักผ่อน|นอนไม่หลับ|หมดไฟ|สับสน|กดดัน|ตัวเอง|ชีวิต|ความฝัน|เป้าหมาย|health|family|friend|pet|dog|cat|tired|stressed|rest|insomnia|burnout|confused|pressure|myself|life\b|dream|goal|健康|家庭|朋友|宠物|累|疲惫|焦虑|压力|休息|失眠|迷茫|内耗|人生|梦想|目标/i;
-const LOVE_SOFT_RE = /จริงใจ|จริงจัง|มีใจ|คิดถึง|เขารู้สึก|เขาคิด|เธอรู|เค้าคิด|เค้ายัง|เขายัง|รัก|(?<![\u0E00-\u0E7F])เขา(?!ใจ|มา|หา|ถึง|ออก|ร่วม|เรียน|งาน|รอบ|ข้าง|คิว|ตา|ทาง|ท่า|พวก|โหมด|กับ|ไป|ไว้)|เธอ|feelings/i;
+const LOVE_STRONG_RE = /ความรัก|แฟนเก่า|แฟน|คนคุย|คนเก่า|จีบ|นอกใจ|ง้อ|เลิกกัน|ขอคืนดี|คืนดี|คบกัน|คบต่อ|แต่งงาน|เนื้อคู่|คู่รัก|โสด|อกหัก|แอบชอบ|แอบปลื้ม|มูฟออน|ตัดใจ|อันฟอล|บล็อก|ทักกลับ|ทักมาหา|รักสามเส้า|มือที่สาม|มีคนอื่น|สามี|ภรรยา|ความสัมพันธ์(?!(?:ใน|กับ)?(?:ครอบครัว|ที่บ้าน|พ่อแม่|พี่น้อง|ญาติ|เพื่อน|เพื่อนร่วมงาน|ทีม|หัวหน้า|เจ้านาย|ลูกค้า))|\blove\b|\bromance\b|\brelationship\b|\bpartner\b|\bcrush\b|\bdating\b|\bmarriage\b|\bhis heart\b|\bher heart\b|\bex\b|\bboyfriend\b|\bgirlfriend\b|\bhusband\b|\bwife\b|感情|爱情|恋爱|对象|另一半|暗恋|前任|分手|复合|喜欢我|在乎|婚姻/i;
+const WORK_DOMAIN_RE = /งาน|โปรเจกต์จบ|โปรเจกต์|เจ้านาย|หัวหน้า|ลูกน้อง|ทีม|ลูกค้า|ธุรกิจ|บริษัท|ออฟฟิศ|เรียน|สอบ|ข้อสอบ|ติว|ยื่นพอร์ต|ใบประกอบ|ธีสิส|TCAS|IELTS|TOEIC|ก\.พ\.|สมัครงาน|สัมภาษณ์|ลาออก|ย้ายงาน|เปลี่ยนงาน|ตกงาน|ว่างงาน|หางาน|เลื่อนขั้น|เลื่อนตำแหน่ง|โปรโมต|ทำแอป|ออกแบบ|เขียนโค้ด|รับเหมา|อาชีพ|พาร์ทเนอร์|พรีเซนต์|\bwork\b|\bjob\b|\bcareer\b|\bproject\b|\bboss\b|\bmanager\b|\bteam\b|\bclient\b|\bbusiness\b|\bcompany\b|\boffice\b|\bstudy\b|\bexam\b|\binterview\b|\bresign\b|\bquit\b|\bpromotion\b|\bstartup\b|\bcoding\b|工作|事业|项目|老板|上司|团队|客户|生意|公司|办公室|学习|考试|面试|辞职|跳槽|转行|升职|创业/i;
+const MONEY_DOMAIN_RE = /การเงิน|เงินก้อน|เงินหมุน|เงินเก็บ|คืนเงิน|ยืมเงิน|เงิน|รายได้|รายรับ|รายจ่าย|ลงทุน|หนี้|ค้าขาย|ขายของ|ยอดขาย|ขายได้|ขายดี|ขายออก|กำไร|ต้นทุน|เงินทุน|ขาดทุน|ค่าใช้จ่าย|ร่ำรวย|จะรวย|ซื้อ|ผ่อน|เทรด|ทองคำ|ราคาทอง|เล่นหุ้น|หุ้น|เหรียญ|คริปโต|บิทคอยน์|ฟอเร็กซ์|โบนัส|เงินเดือน|ค่าคอม|ปันผล|ช็อต|ตึงมือ|สภาพคล่อง|ออม|กู้|สินเชื่อ|รีไฟแนนซ์|บัตรเครดิต|ค่างวด|โชคลาภ|ลาภลอย|ถูกหวย|หวย|ดีล|\bmoney\b|\bincome\b|\bsalary\b|\brevenue\b|\bexpense\b|\binvest\b|\bdebt\b|\bsales\b|\bprofit\b|\bcost\b|\bcapital\b|\bloss\b|\bwealth\b|\brich\b|\btrade\b|\bgold\b|\bstock\b|\bcrypto\b|\bbonus\b|\bcash\b|\bfinance\b|\bbudget\b|\blottery\b|钱|财运|收入|工资|支出|花销|投资|负债|债务|销量|利润|成本|本金|亏损|发财|暴富|贷款|交易|黄金|股票|资金/i;
+const SELF_DOMAIN_RE = /ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ญาติ|เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|เพื่อน|สุขภาพ|ป่วย|โรค|หมอ|หมา|แมว|สัตว์เลี้ยง|หายดี|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|หลับยาก|เหนื่อย|ท้อ|เครียด|พักผ่อน|นอนไม่หลับ|หมดไฟ|สับสน|กดดัน|ตัวเอง|ชีวิต|ความฝัน|เป้าหมาย|\bhealth\b|\bfamily\b|\bfriend(?:ship)?\b|\bpet\b|\bdog\b|\bcat\b|\btired\b|\bstressed\b|\brest\b|\binsomnia\b|\bburnout\b|\bconfused\b|\bpressure\b|\bmyself\b|\blife\b|\bdream\b|\bgoal\b|健康|家庭|朋友|宠物|累|疲惫|焦虑|压力|休息|失眠|迷茫|内耗|人生|梦想|目标/i;
+const LOVE_SOFT_RE = /จริงใจ|จริงจัง|มีใจ|คิดถึง|เขารู้สึก|เขาคิด|เธอรู|เค้าคิด|เค้ายัง|เขายัง|(?<!อนุ|น่า)รัก(?!ษา|ษ์|แร้)|(?<![\u0E00-\u0E7F])เขา(?!ใจ|มา|หา|ถึง|ออก|ร่วม|เรียน|งาน|รอบ|ข้าง|คิว|ตา|ทาง|ท่า|พวก|โหมด|กับ|ไป|ไว้)|เธอ|\bfeelings\b/i;
 
 export function detectTopicAndIntent(q, prevTopic) {
   const rawQ = String(q || '').trim();
-  const isEllipticalFollowUp = rawQ.length > 0 && rawQ.length < 28 && /^(แล้ว|ส่วน|ต่อ|ขยาย|เรื่องนั้น|เรื่องเขา|แล้วถ้า|and what|what about|then|那|还有)/i.test(rawQ);
+  const isEllipticalFollowUp = rawQ.length > 0 && rawQ.length < 32 && /^(แล้ว|ส่วน|ต่อ|ขยาย|เรื่องนั้น|เรื่องเขา|แล้วถ้า|and what|what about|then|那|还有)/i.test(rawQ);
   let topic = isEllipticalFollowUp && prevTopic ? prevTopic : 'general';
 
   if (LOVE_STRONG_RE.test(rawQ)) {
@@ -1280,36 +1344,39 @@ export function detectTopicAndIntent(q, prevTopic) {
   let subDomain = topic;
   if (/สี(?:รถ|เสื้อ|บ้าน|กระเป๋า|อะไร)?\s*(?:ที่)?(?:ถูกโฉลก|มงคล|กาลกิณี|นำโชค|เหมาะ|ควรใช้)|(?:เลี่ยง|ห้ามใช้|ไม่ถูกโฉลก).*สี|สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|เลขมงคล|เลขนำโชค|ทิศมงคล|เสริมดวง|ถูกโฉลก|lucky color|auspicious color|幸运色/i.test(rawQ)) {
     subDomain = 'lucky';
-  } else if (/ซื้อบ้าน|เช่าบ้าน|คอนโด|ที่ดิน|ย้ายบ้าน|ย้ายหอ|ซื้อรถ|ออกรถ|ต่อเติม|ขายบ้าน|ขายที่|อสังหา|house|condo|apartment|land|move out|relocate|buy a car|property|real estate|买房|租房|公寓|土地|搬家|买车|房产/i.test(rawQ)) {
+  } else if (/ซื้อบ้าน|เช่าบ้าน|คอนโด|ที่ดิน|ย้ายบ้าน|ย้ายหอ|ซื้อรถ|ออกรถ|ต่อเติม|ขายบ้าน|ขายที่|อสังหา|\bhouse\b|\bcondo\b|\bapartment\b|\bland\b|move out|relocate|buy a car|\bproperty\b|real estate|买房|租房|公寓|土地|搬家|买车|房产/i.test(rawQ)) {
     subDomain = 'property';
-  } else if (/คดีความ|ฟ้องร้อง|ขึ้นศาล|ทนาย|กฎหมาย|ข้อพิพาท|เอกสารราชการ|สัญญาจ้าง|สัญญาเช่า|lawsuit|legal|court|官司|法律/i.test(rawQ)) {
+  } else if (/คดีความ|ฟ้องร้อง|ขึ้นศาล|ทนาย|กฎหมาย|ข้อพิพาท|เอกสารราชการ|สัญญาจ้าง|สัญญาเช่า|\blawsuit\b|\blegal\b|\bcourt\b|官司|法律/i.test(rawQ)) {
     subDomain = 'legal';
-  } else if (/ต่างประเทศ|เที่ยวต่างประเทศ|ไปเที่ยว|เดินทางไกล|ทริป|วีซ่า|ย้ายประเทศ|เรียนต่อนอก|travel|trip|abroad|visa|出国|旅游|签证/i.test(rawQ)) {
+  } else if (/ต่างประเทศ|เที่ยวต่างประเทศ|ไปเที่ยว|เดินทางไกล|ทริป|วีซ่า|ย้ายประเทศ|เรียนต่อนอก|\btravel\b|\btrip\b|\babroad\b|\bvisa\b|出国|旅游|签证/i.test(rawQ)) {
     subDomain = 'travel';
-  } else if (!/สัมภาษณ์งาน|สมัครงาน/.test(rawQ) && /เรียน|สอบ|ข้อสอบ|ติว|อ่านหนังสือ|เกรด|มหาลัย|คณะ|จบการศึกษา|วิทยานิพนธ์|ธีสิส|โปรเจกต์จบ|ใบประกอบ|ก\.พ\.|TCAS|IELTS|TOEIC|(?<!ลง|เงิน|ต้น|ระดม|เพิ่ม|ตั้ง)ทุน|สมัครเรียน|วิชา|study|exam|grade|university|major|thesis|scholarship|学习|考试|大学|专业|成绩|留学/i.test(rawQ)) {
+  } else if (!/สัมภาษณ์งาน|สมัครงาน/.test(rawQ) && /เรียน|สอบ|ข้อสอบ|ติว|อ่านหนังสือ|เกรด|มหาลัย|คณะ|จบการศึกษา|วิทยานิพนธ์|ธีสิส|โปรเจกต์จบ|ใบประกอบ|ก\.พ\.|TCAS|IELTS|TOEIC|(?<!ลง|เงิน|ต้น|ระดม|เพิ่ม|ตั้ง)ทุน|สมัครเรียน|วิชา|\bstudy\b|\bexam\b|\bgrade\b|\buniversity\b|\bmajor\b|\bthesis\b|\bscholarship\b|学习|考试|大学|专业|成绩|留学/i.test(rawQ)) {
     subDomain = 'study';
-  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|(?:น้อง)?(?:หมา|แมว|กระต่าย|นก|เต่า|สัตว์).{0,25}(?:ป่วย|ซึม|ไม่กินข้าว|เบื่ออาหาร|อาเจียน|ท้องเสีย|เจ็บ|อาการ|รักษา|คลินิก|สัตวแพทย์)|สัตว์เลี้ยง|สัตวแพทย์|หายดีไหม|จะหายไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|health|sick|illness|doctor|hospital|surgery|recover|insomnia|anxiety|mental health|pet|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
+  } else if (/สุขภาพ|ป่วย|โรค|หมอ|โรงพยาบาล|ผ่าตัด|รักษา|(?:น้อง)?(?:หมา|แมว|กระต่าย|นก|เต่า|สัตว์).{0,25}(?:ป่วย|ซึม|ไม่กินข้าว|เบื่ออาหาร|อาเจียน|ท้องเสีย|เจ็บ|อาการ|รักษา|คลินิก|สัตวแพทย์)|สัตว์เลี้ยง|สัตวแพทย์|หายดีไหม|จะหายไหม|นอนไม่หลับ|หลับยาก|ปวดหัว|ไมเกรน|ภูมิแพ้|ตรวจสุขภาพ|พักฟื้น|ออฟฟิศซินโดรม|แพนิก|ซึมเศร้า|พักผ่อน|ร่างกาย|หมดไฟ|\bhealth\b|\bsick\b|\billness\b|\bdoctor\b|\bhospital\b|\bsurgery\b|\brecover\b|\binsomnia\b|\banxiety\b|mental health|\bpet\b|健康|生病|医生|医院|手术|恢复|失眠|焦虑/i.test(rawQ)) {
     subDomain = 'health';
-  } else if (/ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|ญาติ|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ผู้ใหญ่ในบ้าน|คนในบ้าน|ลูกชาย|ลูกสาว|คุณแม่|คุณพ่อ|family|parents|mom|dad|mother|father|sibling|relative|家庭|父母|爸妈|兄弟姐妹|亲戚/i.test(rawQ)) {
+  } else if (/ครอบครัว|ที่บ้าน|ทางบ้าน|คนทางบ้าน|พ่อแม่|ญาติ|พี่น้อง|พี่ชาย|พี่สาว|น้องชาย|น้องสาว|ปู่ย่า|ตายาย|คุณตา|คุณยาย|คุณปู่|คุณย่า|ผู้ใหญ่ในบ้าน|คนในบ้าน|ลูกชาย|ลูกสาว|คุณแม่|คุณพ่อ|\bfamily\b|\bparents\b|\bmom\b|\bdad\b|\bmother\b|\bfather\b|\bsibling\b|\brelative\b|家庭|父母|爸妈|兄弟姐妹|亲戚/i.test(rawQ)) {
     subDomain = 'family';
-  } else if (topic !== 'love' && topic !== 'work' && /เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|มิตรแท้|best friend|close friend|friend(?:ship)?|朋友|闺蜜/i.test(rawQ)) {
+  } else if (topic !== 'love' && topic !== 'work' && /เพื่อนสนิท|กลุ่มเพื่อน|เพื่อนร่วมห้อง|เพื่อนบ้าน|มิตรแท้|best friend|close friend|\bfriend(?:ship)?\b|朋友|闺蜜/i.test(rawQ)) {
     subDomain = 'social';
   }
 
   let intent = 'explain';
   const isAgeTiming = /อายุเท่าไร|อายุเท่าไหร่|ตอนอายุ|กี่ขวบ|ปีไหน|พ\.ศ\.ไหน|ค\.ศ\.ไหน|กี่ปีข้างหน้า|what age|at what age|how old|which year|几岁|多大年龄|哪一年/i.test(rawQ);
   const isDebtRepayOutcome = /คืน(?:เงิน|ของ)?|ยืมเงิน|หนี้สิน/.test(rawQ) && /(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)/.test(rawQ);
-  if (!isDebtRepayOutcome && /คิดยังไง|รู้สึกยังไง|จริงใจ|จริงจัง|มองเรา|เขารู้สึก|กลับมาไหม|มีคนอื่นไหม|รักเรา|ชอบเรา|คิดถึง|มีใจ|นอกใจ|ซื่อสัตย์|ยังรัก.*?(?:ไหม|มั้ย|เปล่า|ป่าว)|ต้องการอะไร|หวังอะไร|คาดหวังอะไร|อยากได้อะไร|มองหาอะไร|(?:รัก|แคร์|คิด|หวัง|ต้องการ).{0,16}(?:จริง(?:ไหม|ป่าว|เปล่า|มั้ย)|อะไร)|ในใจเขา|ในสายตาเขา|how does he feel|how does she feel|feel about me|still love|come back|someone else|sincere|what does (?:he|she|they) want|怎么看我|他怎么想|她怎么想|喜欢我吗|还爱我吗|真心吗|想要什么|会不会回来|有别人吗/i.test(rawQ)) intent = 'other_person';
-  else if (extractGenuineBinaryChoices(rawQ, /[\u4E00-\u9FFF]/.test(rawQ) ? 'zh' : /[a-zA-Z]{4}/.test(rawQ) ? 'en' : 'th')) intent = 'decision';
-  else if (isAgeTiming || /เมื่อไหร่|นานไหม|อีกนาน|นานแค่ไหน|นานมั้ย|กี่เดือน|กี่วัน|กี่สัปดาห์|กี่ปี|ช่วงไหน|เร็วๆ|ตอนไหน|เดือนไหน|วันไหน|จะมาตอนไหน|จังหวะไหน|when\b|how long|how soon|which month|which week|什么时候|多久|几个月|几天|几周|哪个月/i.test(rawQ)) intent = 'timing';
-  else if (/(?<!หาย|จะ|ขึ้น|ทำใจ|คุยกัน)ดี(?:ไหม|มั้ย|ป่าว)|ดีหรือเปล่า|ควรไหม|เอาไง|(?<!สีอะไร|อาชีพ)เลือก|ระหว่าง.*กับ|ลาออก|คุ้มไหม|คุ้มมั้ย|น่าทำไหม|น่าลองไหม|(?:ควร|จะ).*?ไปต่อ.*?(?:ดี|หรือ)|should i|worth it|choose|stay or go|quit|还是选|应该|好不好|值不值得|怎么选|要继续吗/i.test(rawQ)) intent = 'decision';
-  else if (/ทำยังไง|ทำไง|แก้ยังไง|เริ่มยังไง|ควรทำ|แนะนำ|ทางออก|รับมือ|ต้องระวังอะไร|แก้ตรงไหน|ยังไงดี|วางตัว(?:ยังไง|อย่างไร)|เตรียมตัว|ปรับตรงไหน|ปรับอะไร|คุย.*?ยังไง|บอก.*?ยังไง|โฟกัส.*ก่อน|ใส่ใจ.*เป็นพิเศษ|how should i|what should i do|advice|fix|handle|start|怎么办|怎么做|怎么解决|建议|需要注意|如何应对/i.test(rawQ)) intent = 'action';
-  else if (/ทำไม|เพราะอะไร|ติดอะไร|ติดตรงไหน|ติดขัดอะไร|เกิดจาก|สาเหตุ|อะไร(?:ฉุด|ขวาง|ทำให้)|ปมอยู่ที่|why\b|what is blocking|reason|cause|为什么|原因|卡在哪里|怎么会这样/i.test(rawQ)) intent = 'why';
-  else if (!/^(?:ช่วย)?ดูดวง(?:ให้หน่อย)?(?:ได้ไหม)?[?!.\s]*$/i.test(rawQ) && (isDebtRepayOutcome || /สำเร็จไหม|รอดไหม|รอดมั้ย|ได้ไหม|ได้มั้ย|สมหวังไหม|รุ่งหรือเสี่ยง|เสี่ยงไหม|ราบรื่นไหม|ราบรื่นมั้ย|หายดีไหม|จะหายไหม|ถูกหวย.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|มีโอกาส.*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|ได้หรือ(?:เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|เป็นไปได้ไหม|จะ.*?(?:ได้ไหม|ได้มั้ย|ได้ป่าว|ได้หรือเปล่า|ได้หรือป่าว|ได้หรือปล่าว)|(?:จะได้|จะผ่าน|จะติด|จะรุ่ง|จะปัง|จะรอด|จะทัน|จะคุ้ม|จะสำเร็จ|จะสมหวัง|จะขายได้|จะขายออก|จะกู้ผ่าน|จะทัก|จะติดต่อ|จะตอบ|จะง้อ|จะคืนดี|จะได้ไป|จะเจอ|มีเกณฑ์).*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|เก็บเงิน.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|ปังไหม|เวิร์คไหม|ผ่านไหม|ติดไหม|ทันไหม|ดีขึ้นไหม|จะดีไหม|will it work|will i succeed|chances|possible|achieve|pass|improve|能成吗|顺利吗|有机会吗|做得到吗|实现吗|会变好吗|过得去吗/i.test(rawQ))) intent = 'outcome';
+  const isSelfDirectedAsk = /(?:ตัวเอง|ตัวเรา|ฉันเอง|ผมเอง|เราเอง)\s*(?:ต้องการอะไร|หวังอะไร|อยากได้อะไร|มองหาอะไร)|(?:เรา|ฉัน|ผม)\s*ควรคาดหวังอะไร/.test(rawQ);
+  const choiceLang = /[\u4E00-\u9FFF]/.test(rawQ) ? 'zh' : (/[a-zA-Z]{2,}/.test(rawQ) && !/[\u0E00-\u0E7F]/.test(rawQ)) ? 'en' : 'th';
+  if (!isDebtRepayOutcome && !isSelfDirectedAsk && /คิดยังไง|รู้สึกยังไง|จริงใจ|จริงจัง|มองเรา|เขารู้สึก|กลับมาไหม|มีคนอื่นไหม|รักเรา|ชอบเรา|คิดถึง|มีใจ|นอกใจ|ซื่อสัตย์|ยังรัก.*?(?:ไหม|มั้ย|เปล่า|ป่าว)|ต้องการอะไร|หวังอะไร|คาดหวังอะไร|อยากได้อะไร|มองหาอะไร|(?:รัก|แคร์|คิด|หวัง|ต้องการ).{0,16}(?:จริง(?:ไหม|ป่าว|เปล่า|มั้ย)|อะไร)|ในใจเขา|ในสายตาเขา|how does he feel|how does she feel|feel about me|still love|come back|someone else|\bsincere\b|what does (?:he|she|they) want|怎么看我|他怎么想|她怎么想|喜欢我吗|还爱我吗|真心吗|想要什么|会不会回来|有别人吗/i.test(rawQ)) intent = 'other_person';
+  else if (extractGenuineBinaryChoices(rawQ, choiceLang)) intent = 'decision';
+  else if (isAgeTiming || /เมื่อไหร่|นานไหม|อีกนาน|นานแค่ไหน|นานมั้ย|กี่เดือน|กี่วัน|กี่สัปดาห์|กี่ปี|ช่วงไหน|เร็วๆ\s*(?:นี้|ไหม|มั้ย|ป่าว|เปล่า)|ตอนไหน|เดือนไหน|วันไหน|จะมาตอนไหน|จังหวะไหน|\bwhen\b|\bhow long\b|\bhow soon\b|\bwhich month\b|\bwhich week\b|什么时候|多久|几个月|几天|几周|哪个月/i.test(rawQ)) intent = 'timing';
+  else if (/(?<!หาย|จะ|ขึ้น|ทำใจ|คุยกัน)ดี(?:ไหม|มั้ย|ป่าว)|ดีหรือเปล่า|ควรไหม|เอาไง|(?<!สีอะไร|อาชีพ)เลือก|ระหว่าง.*กับ|(?:ควร|จะ|อยาก)?ลาออก(?:ดี|ไหม|มั้ย|หรือ|ป่าว|เปล่า)|คุ้มไหม|คุ้มมั้ย|น่าทำไหม|น่าลองไหม|(?:ควร|จะ).*?ไปต่อ.*?(?:ดี|หรือ)|\bshould i\b|\bworth it\b|\bchoose\b|\bstay or go\b|\bquit\b|还是选|应该|好不好|值不值得|怎么选|要继续吗/i.test(rawQ)) intent = 'decision';
+  else if (/ทำยังไง|ทำไง|แก้ยังไง|เริ่มยังไง|ควรทำ|แนะนำ|ทางออก|รับมือ|ต้องระวังอะไร|แก้ตรงไหน|ยังไงดี|วางตัว(?:ยังไง|อย่างไร)|เตรียมตัว|ปรับตรงไหน|ปรับอะไร|คุย.*?ยังไง|บอก.*?ยังไง|โฟกัส.*ก่อน|ใส่ใจ.*เป็นพิเศษ|how should i|what should i do|\badvice\b|\bfix\b|\bhandle\b|\bstart\b|怎么办|怎么做|怎么解决|建议|需要注意|如何应对/i.test(rawQ)) intent = 'action';
+  else if (/ทำไม|เพราะอะไร|ติดอะไร|ติดตรงไหน|ติดขัดอะไร|เกิดจาก|สาเหตุ|อะไร(?:ฉุด|ขวาง|ทำให้)|ปมอยู่ที่|\bwhy\b|what is blocking|\breason\b|\bcause\b|为什么|原因|卡在哪里|怎么会这样/i.test(rawQ)) intent = 'why';
+  else if (!/^(?:ช่วย)?ดูดวง(?:ให้หน่อย)?(?:ได้ไหม)?[?!.\s]*$/i.test(rawQ) && (isDebtRepayOutcome || /สำเร็จไหม|รอดไหม|รอดมั้ย|ได้ไหม|ได้มั้ย|สมหวังไหม|รุ่งหรือเสี่ยง|เสี่ยงไหม|ราบรื่นไหม|ราบรื่นมั้ย|หายดีไหม|จะหายไหม|ถูกหวย.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|มีโอกาส.*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|ได้หรือ(?:เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|เป็นไปได้ไหม|จะ.*?(?:ได้ไหม|ได้มั้ย|ได้ป่าว|ได้หรือเปล่า|ได้หรือป่าว|ได้หรือปล่าว)|(?:จะได้|จะผ่าน|จะติด|จะรุ่ง|จะปัง|จะรอด|จะทัน|จะคุ้ม|จะสำเร็จ|จะสมหวัง|จะขายได้|จะขายออก|จะกู้ผ่าน|จะทัก|จะติดต่อ|จะตอบ|จะง้อ|จะคืนดี|จะได้ไป|จะเจอ|มีเกณฑ์).*?(?:ไหม|มั้ย|ป่าว|เปล่า|ปล่าว)|เก็บเงิน.*?(?:ไหม|มั้ย|ป่าว|เปล่า)|ปังไหม|เวิร์คไหม|ผ่านไหม|ติดไหม|ทันไหม|ดีขึ้นไหม|จะดีไหม|\bwill it work\b|\bwill i succeed\b|\bwill\s+(?:i|we|it|this|that|he|she|they)\b|\bchances?\b|\bpossible\b|\bachieve\b|\bpass\b|\bimprove\b|能成吗|顺利吗|有机会吗|做得到吗|实现吗|会变好吗|过得去吗/i.test(rawQ))) intent = 'outcome';
 
   const isGenericOpenPattern = /^(?:(?:ช่วย)?(?:ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?)\s*(?:ช่วงนี้|ชีวิต|วันนี้)?.*?(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ดูดวง(?:ให้หน่อย)?|ช่วยดู(?:ให้หน่อย)?|ช่วงนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|ชีวิต.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง|นะ)?|วันนี้.*(?:เป็นไง|ยังไง)(?:บ้าง|มั่ง)?|ทายให้หน่อย|ภาพรวมตอนนี้|today|how.?s my life|general reading|看运势|最近怎么样|看看总体)[?!.\s]*$/i.test(rawQ);
   const isBroadOpen = rawQ.length > 0 && !isEllipticalFollowUp
-    && (isGenericOpenPattern || (subDomain === 'general' && intent === 'explain' && rawQ.length <= 12 && !/(?:อะไร|ไหน|ใคร|เท่าไร|เท่าไหร่|what|which|who|怎么|什么)/i.test(rawQ)));
+    && ((isGenericOpenPattern && (subDomain === 'general' || subDomain === 'self'))
+      || (subDomain === 'general' && intent === 'explain' && rawQ.length <= 12 && !/(?:อะไร|ไหน|ใคร|เท่าไร|เท่าไหร่|what|which|who|怎么|什么)/i.test(rawQ)));
 
   return { topic, subDomain, intent, isBroadOpen, isElliptical: isEllipticalFollowUp, isAgeTiming };
 }
@@ -1663,24 +1730,27 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
   const hasAuth = hasAny(['King of', 'Queen of', 'The Emperor', 'The Magician', 'Strength', 'The Chariot', 'Justice']);
   const hasHeavy = hasAny(['The Hanged Man', 'Nine of Swords', 'Ten of Wands', 'Ten of Swords', 'Eight of Cups', 'Five of Pentacles', 'The Moon', 'Four of Pentacles', 'Eight of Swords']);
   if (hasAuth && hasHeavy) {
+    const authCard = (refCards || []).find((c) => ['King of', 'Queen of', 'The Emperor', 'The Magician', 'Strength', 'The Chariot', 'Justice'].some((k) => (c?.name || '').includes(k)));
+    const heavyCard = (refCards || []).find((c) => ['The Hanged Man', 'Nine of Swords', 'Ten of Wands', 'Ten of Swords', 'Eight of Cups', 'Five of Pentacles', 'The Moon', 'Four of Pentacles', 'Eight of Swords'].some((k) => (c?.name || '').includes(k)));
+    const authLbl = authCard ? getLocalizedCardShortName(authCard, lang) : '';
+    const heavyLbl = heavyCard ? getLocalizedCardShortName(heavyCard, lang) : '';
     return {
       short: lang === 'en'
         ? pickFreshVariant([
-            `Outside you look calm and capable, ${nick}, yet inside you’re carrying heavy tension alone`,
-            `You keep everything looking composed outside, ${nick}, while quietly absorbing more strain than you admit`
+            `${authLbl} meets ${heavyLbl} here, ${nick} — your standards stay high while the current load exceeds one pace`,
+            `Pairing ${authLbl} with ${heavyLbl} shows ${nick} holding tight control over mounting strain`
           ], turnSeed, recentTexts)
         : lang === 'zh'
-          ? `外人看${nick}稳重扛事，可你心里其实一直独自顶着沉重压力`
+          ? `${authLbl}碰上${heavyLbl}，说明${nick}一直在高标准硬撑眼前的超负荷压力`
           : pickFreshVariant([
-              `คนนอกมองว่า${nick}นิ่งและจัดการได้ทุกเรื่อง แต่ข้างในกำลังแบกแรงกดดันอยู่เงียบๆ`,
-              `ภายนอก${nick}ยังดูคุมเกมไหว แต่ลึกๆ เหนื่อยจากการกั๊กความกังวลไว้คนเดียว`,
-              `ด้านนอก${nick}ดูนิ่งพึ่งได้ ทว่าข้างในกำลังกดดันตัวเองหนักกว่าที่คนรอบตัวเห็น`
+              `หน้าไพ่ ${authLbl} ชนกับ ${heavyLbl} สะท้อนว่า${nick}กำลังคุมมาตรฐานสูงท่ามกลางภาระที่ตึงมือ`,
+              `จังหวะที่ ${authLbl} ประกบ ${heavyLbl} ชี้ว่า${nick}กำลังประคองความรับผิดชอบเกินแรงคนเดียว`
             ], turnSeed, recentTexts),
       deep: lang === 'en'
-        ? 'Behavioral Mirror: Composed leadership cards paired with strain cards reveal how well you hold it together outside while absorbing unspoken pressure privately.'
+        ? `Spread Contrast (${authLbl} + ${heavyLbl}): Authority posture collides with real bottleneck strain, showing where delegating or trimming load protects momentum.`
         : lang === 'zh'
-          ? '深层心理对照（内外反差效应）：强掌控牌与承压牌同现，说明你习惯把难题吞进肚里自己硬扛，很少向外人流露疲惫。'
-          : 'ภาพสะท้อนพฤติกรรม: หน้าไพ่ฝั่งคุมเกมประกบกับไพ่กดดัน สะท้อนว่าภายนอกยังดูนิ่งเอาอยู่ทุกเรื่อง แต่ลึกๆ ข้างในกลับไม่ได้พักและแบกความเครียดเงียบๆ คนเดียว'
+          ? `牌面张力（${authLbl} 遇 ${heavyLbl}）：高掌控标准碰上实际负荷过重，提醒你先减负拆分再稳步推进。`
+          : `กลไกปะทะบนหน้าไพ่ (${authLbl} + ${heavyLbl}): แรงคุมเกมมาตรฐานสูงชนกับภาระกดทับจริง สะท้อนจุดที่ควรแบ่งหรือตัดงานเกินตัวออกก่อน`
     };
   }
 
@@ -1700,10 +1770,10 @@ function buildPsychMirrorClause(user, refCards, spreadTone, nick, lang, turnSeed
               `ลึกๆ ${nick}เห็นชัดแล้วว่าต้องปรับทาง แค่ยังตัดใจจากต้นทุนที่ลงแรงไปไม่ได้ขาด`
             ], turnSeed, recentTexts),
       deep: lang === 'en'
-        ? 'Psychological Mirror (Double-Sided Reflection): Both halves of your hesitation are real — recognizing what drains you AND honoring what you already built helps you choose without self-blame.'
+        ? 'Two-Sided Reflection: Both halves of your hesitation are real — recognizing what drains you AND honoring what you already built helps you choose without self-blame.'
         : lang === 'zh'
           ? '深层心理对照（双面映照）：内心拉锯的两股情绪都真实存在——用“同时看见”代替自责，才能看清真正该舍弃或保留的部分。'
-          : 'ภาพสะท้อนจิตวิทยา (Double-Sided Reflection): สองความรู้สึกในใจเดินคู่กันคือ ใจนึงเห็นชัดว่าต้องเปลี่ยน และอีกใจนึงเสียดายสิ่งที่สร้างมา เมื่อยอมรับทั้งสองฝั่งได้จึงจะตัดสินใจได้คมขึ้น'
+          : 'ภาพสะท้อนความลังเลสองด้าน: สองความรู้สึกในใจเดินคู่กันคือ ใจนึงเห็นชัดว่าต้องเปลี่ยน และอีกใจนึงเสียดายสิ่งที่สร้างมา เมื่อยอมรับทั้งสองฝั่งได้จึงจะตัดสินใจได้คมขึ้น'
     };
   }
 
@@ -1803,7 +1873,9 @@ export function trimToCompleteClause(text, maxLen) {
     if (idx >= minFloor) {
       const endPos = delim === ')' || delim === '）' || delim === '。' || delim === '！' || delim === '？'
         ? idx + delim.length
-        : idx;
+        : (delim === '. ' || delim === '! ' || delim === '? ')
+          ? idx + 1
+          : idx;
       if (endPos > bestCut) bestCut = endPos;
     }
   }
@@ -2118,43 +2190,20 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   state.lastTopic = topic;
 
   let refCards = cards && cards.length > 0 ? hydrateDeckCards(cards) : (state.natalCards.length > 0 ? hydrateDeckCards(state.natalCards.slice(0, 3)) : []);
-  if (Boolean(options?.isFuture10) && refCards.length === 10) {
-    const fPos = getLocalizedFuture10Positions(lang);
-    const futureThaksa = computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, { lang });
-    const transits10 = computeSiderealPlanetaryTransits(state.user, new Date(), { lang });
-    const cardLbl = (c) => getLocalizedCardLabelInline(c, lang);
-    const cardData = (c) => getLocalizedCardData(c, lang);
-    const cNow = refCards[0];
-    const cCross = refCards[1];
-    const c36 = refCards[4];
-    const c612 = refCards[5];
-    const cStance = refCards[6];
-    const cOut = refCards[9];
-    const futureLine = futureThaksa?.shortOfflineClause || '';
-    const transitNote = transits10?.shortOfflineClause || '';
-    const outTone = scoreCardPolarity(cOut);
-    if (lang === 'en') {
-      const p1 = `Looking 1–2+ years ahead on "${q || 'your path'}", ${nick}, your anchor sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
-      const p2 = `Expect the 3–6 month shift around ${cardLbl(c36)} (${cardData(c36).core}), pivoting into months 6–12 via ${cardLbl(c612)}. Adjusting through ${cardLbl(cStance)} shapes how the long horizon settles.${futureLine ? ` ${futureLine}.` : ''}${transitNote ? ` ${transitNote}.` : ''}`;
-      const p3 = `Your 1–2+ year landing point in ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a clear need for disciplined pacing' : 'toward durable growth'} — ${cardData(cOut).advice}`;
-      return `${p1}\n\n${p2}\n\n${p3}`;
-    }
-    if (lang === 'zh') {
-      const p1 = `放眼未来 1 至 2 年以上来看，${nick}，眼下局面的核心立足于 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面考验。`;
-      const p2 = `第 3–6 个月将由 ${cardLbl(c36)} 带出节奏（${cardData(c36).core}），到第 6–12 个月迎来 ${cardLbl(c612)} 的关键转折；若能以 ${cardLbl(cStance)} 调整姿态，长线盘面会稳步向你倾斜。${futureLine ? ` ${futureLine}。` : ''}${transitNote ? ` ${transitNote}。` : ''}`;
-      const p3 = `1 至 2 年以上的长远落点收在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你早做风险预案' : '长线回馈扎实可期'}，当下关键：${cardData(cOut).advice}`;
-      return `${p1}\n\n${p2}\n\n${p3}`;
-    }
-    const p1 = `มองภาพใหญ่ล่วงหน้า 1–2 ปีขึ้นไปนะ${nick} — จุดตั้งต้นของเรื่องนี้วางอยู่บน ${cardLbl(cNow)} โดยมีแรงปะทะหลักที่ ${cardLbl(cCross)} (${fPos[1]})`;
-    const p2 = `ช่วง 3–6 เดือนข้างหน้าเกมจะเริ่มก่อตัวผ่าน ${cardLbl(c36)} (${cardData(c36).core}) ก่อนเข้าจุดเปลี่ยนในเดือนที่ 6–12 ที่ ${cardLbl(c612)} ขณะที่กุญแจคุมจังหวะระยะยาวคือการปรับท่าทีแบบ ${cardLbl(cStance)}${futureLine ? ` (${futureLine})` : ''}${transitNote ? ` · ${transitNote}` : ''}`;
-    const p3 = `ปลายทาง 1–2 ปีขึ้นไปตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้วางแผนปิดความเสี่ยงแต่เนิ่นๆ' : 'ที่เปิดทางเติบโตได้มั่นคงจริงถ้ายืนระยะถึง'} — ${cardData(cOut).advice}`;
-    return `${p1}\n\n${p2}\n\n${p3}`;
+  const bkkNow = getBangkokCalendarParts(options?.referenceDate ?? new Date());
+  if (
+    options?.referenceDate != null
+    && state?.user
+    && (state.user.day || state.user.birthDay || state.user.birthdate || state.user.birthDate)
+    && (
+      !state.user.annualThaksa
+      || state.user.annualThaksa.referenceDateISO !== bkkNow.isoDate
+      || typeof state.user.age !== 'number'
+      || state.user.age !== state.user.annualThaksa?.ageCompleted
+    )
+  ) {
+    computeNatalProfile(state.user, bkkNow.isoDate);
   }
-  if (refCards.length === 10) {
-    const pickIdx = selectRelevantNatalIndices(topic, intent, q);
-    refCards = pickIdx.map((i) => refCards[i]);
-  }
-
   const readingMode = options?.isSameSpreadFollowUp
     ? 'same_spread_chat'
     : (options?.isExpandFollowUp ? 'expand_draw' : 'main_spread');
@@ -2171,6 +2220,63 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   const isFirstTurn = readingMode === 'main_spread'
     && !priorHistForPsych.some((h) => h.role === 'user')
     && (Number(state?.deckNumber) || 1) <= 1;
+
+  if (Boolean(options?.isFuture10) && refCards.length === 10 && !options?.isSameSpreadFollowUp) {
+    const fPos = getLocalizedFuture10Positions(lang);
+    const futureThaksa = computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, {
+      lang,
+      referenceDate: bkkNow.isoDate
+    });
+    const transits10 = computeSiderealPlanetaryTransits(state.user, bkkNow.isoDate, { lang });
+    const futurePlan = buildMindfulCommunicationPlan(q, refCards, state.user, {
+      annualThaksa: state.user?.annualThaksa || null,
+      siderealTransits: transits10
+    }, {
+      lang,
+      history: priorHistForPsych,
+      questionProfile: qProfile,
+      readingMode: 'main_spread',
+      isFuture10: true,
+      isFirstTurn,
+      isRepeat,
+      recentTexts,
+      turnSeed
+    });
+    if (futurePlan.crisisFlag) {
+      return buildOfflineCrisisReply(lang, nick, futurePlan, options);
+    }
+    const cardLbl = (c) => getLocalizedCardLabelInline(c, lang);
+    const cardData = (c) => getLocalizedCardData(c, lang);
+    const cNow = refCards[0];
+    const cCross = refCards[1];
+    const c36 = refCards[4];
+    const c612 = refCards[5];
+    const cStance = refCards[6];
+    const cOut = refCards[9];
+    const futureLine = futureThaksa?.shortOfflineClause || '';
+    const transitNote = transits10?.shortOfflineClause || '';
+    const outTone = scoreCardPolarity(cOut);
+    if (lang === 'en') {
+      const p1 = `Looking 1–2+ years ahead on "${q || 'your path'}", ${nick}, your anchor sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
+      const p2 = `Expect the 3–6 month shift around ${cardLbl(c36)} (${cardData(c36).core}), pivoting into months 6–12 via ${cardLbl(c612)}. Adjusting through ${cardLbl(cStance)} shapes how the long horizon settles.${futureLine ? ` ${futureLine}.` : ''}${transitNote ? ` ${transitNote}.` : ''}`;
+      const p3 = `Your 1–2+ year landing point in ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a clear need for disciplined pacing' : 'toward durable growth'} — ${cardData(cOut).advice}`;
+      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+    }
+    if (lang === 'zh') {
+      const p1 = `放眼未来 1 至 2 年以上来看，${nick}，眼下局面的核心立足于 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面考验。`;
+      const p2 = `第 3–6 个月将由 ${cardLbl(c36)} 带出节奏（${cardData(c36).core}），到第 6–12 个月迎来 ${cardLbl(c612)} 的关键转折；若能以 ${cardLbl(cStance)} 调整姿态，长线盘面会稳步向你倾斜。${futureLine ? ` ${futureLine}。` : ''}${transitNote ? ` ${transitNote}。` : ''}`;
+      const p3 = `1 至 2 年以上的长远落点收在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你早做风险预案' : '长线回馈扎实可期'}，当下关键：${cardData(cOut).advice}`;
+      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+    }
+    const p1 = `มองภาพใหญ่ล่วงหน้า 1–2 ปีขึ้นไปนะ${nick} — จุดตั้งต้นของเรื่องนี้วางอยู่บน ${cardLbl(cNow)} โดยมีแรงปะทะหลักที่ ${cardLbl(cCross)} (${fPos[1]})`;
+    const p2 = `ช่วง 3–6 เดือนข้างหน้าเกมจะเริ่มก่อตัวผ่าน ${cardLbl(c36)} (${cardData(c36).core}) ก่อนเข้าจุดเปลี่ยนในเดือนที่ 6–12 ที่ ${cardLbl(c612)} ขณะที่กุญแจคุมจังหวะระยะยาวคือการปรับท่าทีแบบ ${cardLbl(cStance)}${futureLine ? ` (${futureLine})` : ''}${transitNote ? ` · ${transitNote}` : ''}`;
+    const p3 = `ปลายทาง 1–2 ปีขึ้นไปตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้วางแผนปิดความเสี่ยงแต่เนิ่นๆ' : 'ที่เปิดทางเติบโตได้มั่นคงจริงถ้ายืนระยะถึง'} — ${cardData(cOut).advice}`;
+    return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+  }
+  if (refCards.length === 10) {
+    const pickIdx = selectRelevantNatalIndices(topic, intent, q);
+    refCards = pickIdx.map((i) => refCards[i]);
+  }
 
   const outcomeCard = refCards[refCards.length - 1];
   const spreadTone = computeSpreadScore(refCards);
@@ -2255,7 +2361,7 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
   const thai7N9BClause = thai7N9B?.available ? (thai7N9B.shortOfflineClause || '') : '';
   const quintClause = quintessence?.shortOfflineClause || '';
   const compassClause = mindfulPlan?.offlineCompassClause || '';
-  const isContactReturnQ = topic === 'love' && /ทัก|ติดต่อ|ตอบ|กลับมา|ง้อ|คืนดี|reconcil|text|reach out|contact|come back|联系|复合|回来/i.test(q);
+  const isContactReturnQ = topic === 'love' && /(?:ทักมา|ทักกลับ|ทักไป|ติดต่อมา|ติดต่อกลับ|ตอบกลับ|ตอบแชท|ตอบไลน์|กลับมา|ง้อ|คืนดี|reconcil|text\s*(?:me|back)|reach out|contact|come back|联系|复合|回来)/i.test(q);
 
   if (lang === 'en' || lang === 'zh') {
     const isEn = lang === 'en';
@@ -2802,14 +2908,17 @@ export function buildDeckCarryoverSummary(state, lang = state?.lang || 'th') {
   const deckNo = Number(state?.deckNumber) || 1;
   if (target === 'en') {
     const qPart = uniqueQs.length ? `Topics explored: ${uniqueQs.join(' | ')}` : 'Completed natal + initial cycle';
-    return `Deck #${deckNo} summary — ${qPart}${tailCards.length ? ` (last cards: ${tailCards.join(', ')})` : ''}`.slice(0, 220);
+    const raw = `Deck #${deckNo} summary — ${qPart}${tailCards.length ? ` (last cards: ${tailCards.join(', ')})` : ''}`;
+    return raw.length > 220 ? trimToCompleteClause(raw, 220) : raw;
   }
   if (target === 'zh') {
     const qPart = uniqueQs.length ? `上一副探讨过：${uniqueQs.join(' | ')}` : '已完成上一副牌本轮推演';
-    return `第 ${deckNo} 副牌总结——${qPart}${tailCards.length ? `（收尾牌：${tailCards.join('、')}）` : ''}`.slice(0, 220);
+    const raw = `第 ${deckNo} 副牌总结——${qPart}${tailCards.length ? `（收尾牌：${tailCards.join('、')}）` : ''}`;
+    return raw.length > 220 ? trimToCompleteClause(raw, 220) : raw;
   }
   const qPart = uniqueQs.length ? `เรื่องที่คุยในสำรับ ${deckNo}: ${uniqueQs.join(' | ')}` : `จบสำรับที่ ${deckNo}`;
-  return `${qPart}${tailCards.length ? ` (ไพ่ท้ายสำรับ: ${tailCards.join(', ')})` : ''}`.slice(0, 220);
+  const raw = `${qPart}${tailCards.length ? ` (ไพ่ท้ายสำรับ: ${tailCards.join(', ')})` : ''}`;
+  return raw.length > 220 ? trimToCompleteClause(raw, 220) : raw;
 }
 
 const DOMAIN_SHORT_I18N = {
@@ -2898,7 +3007,7 @@ export function buildCrossSessionMemorySummary(sessionArchives = [], lang = 'th'
     if (candidate.length <= 240) {
       out = candidate;
     } else if (i === 0) {
-      return `${candidate.slice(0, 237)}...`;
+      return trimToCompleteClause(candidate, 240);
     } else {
       break;
     }
@@ -3031,8 +3140,19 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
     : (Array.isArray(state?.calibrationFeedback) ? state.calibrationFeedback : []);
   const userFacts = extractUserContextFacts(hist, state.userContextFacts, calibFeedback);
   state.userContextFacts = userFacts;
-  if (state?.user && !state.user.annualThaksa && (state.user.day || state.user.birthdate)) {
-    computeNatalProfile(state.user);
+  const todayBkkIso = getBangkokCalendarParts(extra?.referenceDate ?? new Date()).isoDate;
+  if (
+    state?.user
+    && (state.user.day || state.user.birthDay || state.user.birthdate || state.user.birthDate)
+    && (
+      !state.user.annualThaksa
+      || state.user.annualThaksa.referenceDateISO !== todayBkkIso
+      || state.user.siderealTransits?.referenceDateISO !== todayBkkIso
+      || typeof state.user.age !== 'number'
+      || state.user.age !== state.user.annualThaksa?.ageCompleted
+    )
+  ) {
+    computeNatalProfile(state.user, todayBkkIso);
   }
   const isFuture10 = Boolean(extra?.isFuture10) && !isNatal10 && cards.length === 10;
   const fallbackReply = isNatal10
@@ -3041,7 +3161,8 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
         isFuture10,
         isExpandFollowUp: Boolean(extra?.isExpandFollowUp),
         isSameSpreadFollowUp: Boolean(extra?.isSameSpreadFollowUp),
-        sameSpreadFollowUpDepth: Number(extra?.sameSpreadFollowUpDepth) || 0
+        sameSpreadFollowUpDepth: Number(extra?.sameSpreadFollowUpDepth) || 0,
+        referenceDate: todayBkkIso
       });
 
   const spreadPatterns = analyzeSpreadPatterns(cards, lang);
@@ -3049,19 +3170,25 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
   const qProfileWithRaw = { ...questionProfile, rawQuestion: qText };
   const astroIntersection = computeAstroCardIntersection(state?.user, cards, lang, {
     questionProfile: qProfileWithRaw,
-    isNatal10: Boolean(isNatal10 || isFuture10)
+    isNatal10: Boolean(isNatal10 || isFuture10),
+    referenceDate: todayBkkIso
   });
   const recentWindow = scopedHist.slice(-14);
-  const earlierContextDigest = buildEarlierContextDigest(hist, 14);
+  const digestSource = typeof state.deckResetAtIndex === 'number' && state.deckResetAtIndex > 0 ? scopedHist : hist;
+  const earlierContextDigest = buildEarlierContextDigest(digestSource, 14);
   state.earlierContextDigest = earlierContextDigest;
 
-  const spread3Info = !isNatal10 && !isFuture10 && cards.length === 3
-    ? getSpread3PresetInfo(extra?.spread3Preset || state?.activeSpreadPreset, lang)
+  const hasExplicitPreset3 = Boolean(extra?.spread3Preset || state?.activeSpreadPreset);
+  const resolvedPreset3 = !isNatal10 && !isFuture10 && cards.length === 3
+    ? (extra?.spread3Preset || state?.activeSpreadPreset || inferDynamicSpread3Lens(qText, 'past_present_future'))
+    : null;
+  const spread3Info = resolvedPreset3
+    ? getSpread3PresetInfo(resolvedPreset3, lang)
     : null;
   const positions10 = isFuture10 ? getLocalizedFuture10Positions(lang) : getLocalizedCelticPositions(lang);
   const spreadPositions = Array.isArray(extra?.spreadPositions) && extra.spreadPositions.length === cards.length
     ? extra.spreadPositions
-    : (isFuture10 ? positions10 : (spread3Info ? spread3Info.positions : null));
+    : (isFuture10 ? positions10 : (spread3Info && (hasExplicitPreset3 || resolvedPreset3 !== 'past_present_future') ? spread3Info.positions : null));
   const causalDynamics = analyzeSpreadCausalDynamics(cards, {
     lang,
     questionProfile: qProfileWithRaw,
@@ -3326,48 +3453,68 @@ function buildWhyCardSpeaksReason(card, posLabel, roleIndex, totalCount, isNatal
   return `ไพ่ใบนี้คือ${suitDesc} ซึ่ง${toneClause} — ${roleLine} เมื่อนำมาจับกับ${topicDesc} ภาพของ "${coreClean}" เลยแปลออกมาตรงกับคำถามนี้พอดี${gdNote}${revNote}`;
 }
 
-function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, intent, user, natalCard, nick, lang, astroIntersection = null, subDomain = '', spreadPositions = null) {
+function buildDetailedConnectionText(primaryCards, isNatal10, question, topic, intent, user, natalCard, nick, lang, astroIntersection = null, subDomain = '', spreadPositions = null, isFuture10 = false, fullSpreadCards = null) {
   if (!primaryCards.length) return '';
   const refCards = primaryCards.map((item) => item.card);
+  const metricCards = Array.isArray(fullSpreadCards) && fullSpreadCards.length > 0
+    ? fullSpreadCards.map((item) => item.card)
+    : refCards;
   const outcomeItem = primaryCards[primaryCards.length - 1];
   const outcomeTone = outcomeItem.polarity;
-  const spreadTone = computeSpreadScore(refCards);
+  const spreadTone = computeSpreadScore(metricCards);
   const qProfile = { topic, subDomain: subDomain || topic, intent, rawQuestion: question };
-  const storyLine = isNatal10
+  const storyLine = isFuture10
     ? (() => {
-        const [p0, p1, p4, p5, p9] = [primaryCards[0], primaryCards[1], primaryCards[2], primaryCards[3], outcomeItem];
+        const p0 = primaryCards[0];
+        const p1 = primaryCards[1];
+        const p36 = primaryCards[2];
+        const p612 = primaryCards[3];
+        const pStance = primaryCards.length >= 6 ? primaryCards[4] : null;
+        const p9 = outcomeItem;
         if (lang === 'en') {
-          return `${p0?.title || ''} sets your present footing while ${p1?.title || ''} marks the immediate friction. Work (${p4?.title || ''}) and finances (${p5?.title || ''}) pull together toward the final landing card ${p9?.title || ''}.`;
+          return `${p0?.title || ''} anchors now against ${p1?.title || ''}, shifting across months 3–6 (${p36?.title || ''}) and months 6–12 (${p612?.title || ''})${pStance ? ` via stance ${pStance.title}` : ''} toward your 1–2+ year horizon ${p9?.title || ''}.`;
         }
         if (lang === 'zh') {
-          return `${p0?.title || ''}定出当前基调，${p1?.title || ''}指出眼下阻力，工作线（${p4?.title || ''}）与财运线（${p5?.title || ''}）共同汇聚到收尾牌 ${p9?.title || ''}。`;
+          return `${p0?.title || ''}立足当下并与${p1?.title || ''}交锋，经第3–6个月（${p36?.title || ''}）与第6–12个月（${p612?.title || ''}）转折${pStance ? `、以${pStance.title}调姿` : ''}，最终落向1–2年以上远景 ${p9?.title || ''}。`;
         }
-        return `${p0?.title || ''} ตั้งฐานสถานการณ์ปัจจุบัน โดยมี ${p1?.title || ''} เป็นโจทย์ที่ต้องแก้ ส่วนแกนงาน (${p4?.title || ''}) และเงิน (${p5?.title || ''}) วิ่งมาบรรจบกันที่ไพ่สรุป ${p9?.title || ''}`;
+        return `${p0?.title || ''} ตั้งแกนปัจจุบันรับแรงปะทะ ${p1?.title || ''} ก่อนก่อตัวช่วง 3–6 เดือน (${p36?.title || ''}) เข้าจุดเปลี่ยน 6–12 เดือน (${p612?.title || ''})${pStance ? ` ปรับเกมผ่าน ${pStance.title}` : ''} สู่ปลายทาง 1–2 ปีข้างหน้า ${p9?.title || ''}`;
       })()
-    : buildConnectedCardStory(refCards, topic, outcomeItem.card, outcomeTone, natalCard, nick, lang, 0, [], subDomain, qProfile);
+    : isNatal10
+      ? (() => {
+          const [p0, p1, p4, p5, p9] = [primaryCards[0], primaryCards[1], primaryCards[2], primaryCards[3], outcomeItem];
+          if (lang === 'en') {
+            return `${p0?.title || ''} sets your present footing while ${p1?.title || ''} marks the immediate friction. Work (${p4?.title || ''}) and finances (${p5?.title || ''}) pull together toward the final landing card ${p9?.title || ''}.`;
+          }
+          if (lang === 'zh') {
+            return `${p0?.title || ''}定出当前基调，${p1?.title || ''}指出眼下阻力，工作线（${p4?.title || ''}）与财运线（${p5?.title || ''}）共同汇聚到收尾牌 ${p9?.title || ''}。`;
+          }
+          return `${p0?.title || ''} ตั้งฐานสถานการณ์ปัจจุบัน โดยมี ${p1?.title || ''} เป็นโจทย์ที่ต้องแก้ ส่วนแกนงาน (${p4?.title || ''}) และเงิน (${p5?.title || ''}) วิ่งมาบรรจบกันที่ไพ่สรุป ${p9?.title || ''}`;
+        })()
+      : buildConnectedCardStory(refCards, topic, outcomeItem.card, outcomeTone, natalCard, nick, lang, 0, [], subDomain, qProfile);
 
-  const subtextNote = !isNatal10 ? buildSubtextHook(intent, topic, false, nick, lang).deepSubtext : '';
+  const isTenCardSpread = Boolean(isNatal10 || isFuture10);
+  const subtextNote = !isTenCardSpread ? buildSubtextHook(intent, topic, false, nick, lang).deepSubtext : '';
   const psychNote = buildPsychMirrorClause(user, refCards, spreadTone, nick, lang).deep;
-  const synergyNote = analyzeCardElementalSynergy(refCards, lang);
-  const patternNote = analyzeSpreadPatterns(refCards, lang);
-  const dignityNote = computeElementalDignityInsight(refCards, lang, { isNatal10 });
-  const causal = analyzeSpreadCausalDynamics(refCards, { lang, questionProfile: qProfile, spreadPositions });
+  const synergyNote = analyzeCardElementalSynergy(metricCards, lang);
+  const patternNote = analyzeSpreadPatterns(metricCards, lang);
+  const dignityNote = computeElementalDignityInsight(metricCards, lang, { isNatal10: isTenCardSpread });
+  const causal = analyzeSpreadCausalDynamics(metricCards, { lang, questionProfile: qProfile, spreadPositions });
   const causalNote = causal?.causalArcText || '';
   const revNotes = (causal?.reversalDiagnoses || []).map((r) => r.promptLine).filter(Boolean).join(' · ');
-  const decanTimingNote = intent === 'timing' ? getDecanTimingProfile(outcomeItem.card, { lang }).summary : '';
-  const astroObj = astroIntersection || computeAstroCardIntersection(user, refCards, lang, { questionProfile: qProfile, isNatal10 });
+  const decanTimingNote = (intent === 'timing' || isFuture10) ? getDecanTimingProfile(outcomeItem.card, { lang }).summary : '';
+  const astroObj = astroIntersection || computeAstroCardIntersection(user, metricCards, lang, { questionProfile: qProfile, isNatal10: isTenCardSpread });
   const astroNote = astroObj?.summary || '';
   const thaksaDomainNote = astroObj?.domainThaksa?.compactPromptBlock || '';
   const thai7N9B = computeThai7Number9Base(user, qProfile, {
     lang,
     annualThaksa: astroObj?.annualThaksa || user?.annualThaksa || null,
-    cards: refCards
+    cards: metricCards
   });
   const thai7N9BNote = thai7N9B?.available ? thai7N9B.compactPromptLine : '';
-  const quintessence = computeTarotQuintessence(refCards, { lang, questionProfile: qProfile });
+  const quintessence = computeTarotQuintessence(metricCards, { lang, questionProfile: qProfile });
   const quintNote = quintessence?.compactPromptLine || '';
   const isAgeTimingQ = detectTopicAndIntent(question, '').isAgeTiming;
-  const upcomingThaksaNote = (isAgeTimingQ || intent === 'timing')
+  const upcomingThaksaNote = (isAgeTimingQ || intent === 'timing' || isFuture10)
     ? computeUpcomingThaksaWindows(user, astroObj?.annualThaksa || user?.annualThaksa || null, { ...qProfile, isAgeTiming: isAgeTimingQ }, { lang }).compactPromptLine
     : '';
   const qEcho = question
@@ -3451,7 +3598,7 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
     const bodyAfterP1 = text.split(/\n\s*\n/).slice(1).join('\n\n') || text;
     const textMatched = extractCardsInOrder(bodyAfterP1);
     const textUids = new Set(textMatched.map((c) => c.uid));
-    const topicAtPos = (idx) => (idx === 4 ? 'work' : idx === 5 ? 'money' : idx === 7 ? 'love' : 'general');
+    const topicAtPos = (idx) => (isFuture10 ? 'general' : (idx === 4 ? 'work' : idx === 5 ? 'money' : idx === 7 ? 'love' : 'general'));
 
     fullSpreadCards = source10.map((card, idx) => {
       const cited = source10.length === 10
@@ -3514,9 +3661,10 @@ export function buildReadingBreakdown(entry, prevUserText = '', state = {}, deck
   const outcomeCard = primaryCards[primaryCards.length - 1]?.card || fullSpreadCards[fullSpreadCards.length - 1]?.card;
   const natalCard = isTenCard ? null : findMatchingNatalCard({ natalCards: natalHydrated }, topic, outcomeCard);
   const qProfile = { topic, subDomain, intent, rawQuestion: question };
-  const astroIntersection = computeAstroCardIntersection(state.user, primaryCards.map((item) => item.card), lang, { questionProfile: qProfile, isNatal10: isTenCard });
-  const spreadPositions = primaryCards.map((item) => item.posLabel);
-  const connectionText = buildDetailedConnectionText(primaryCards, isTenCard, question, topic, intent, state.user, natalCard, nick, lang, astroIntersection, subDomain, spreadPositions);
+  const metricCards = isTenCard && fullSpreadCards.length > 0 ? fullSpreadCards : primaryCards;
+  const astroIntersection = computeAstroCardIntersection(state.user, metricCards.map((item) => item.card), lang, { questionProfile: qProfile, isNatal10: isTenCard });
+  const spreadPositions = metricCards.map((item) => item.posLabel);
+  const connectionText = buildDetailedConnectionText(primaryCards, isNatal10, question, topic, intent, state.user, natalCard, nick, lang, astroIntersection, subDomain, spreadPositions, isFuture10, fullSpreadCards);
 
   return {
     isReading: true,

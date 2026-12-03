@@ -168,17 +168,27 @@ const GD_SU_KEYS = ['Wands', 'Cups', 'Swords', 'Pentacles'];
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
 
+// Thai Thaksa weekday elemental map matching THAKSA_DAY_I18N (fire=0, water=1, air=2, earth=3)
+const THAKSA_PE = [0, 3, 2, 1, 3, 1, 0, 2];
+
 export const THAKSA_PLANET_I18N = (() => {
   const out = {};
   for (let i = 0; i < GD_P.length; i += 3) {
+    const idx = i / 3;
     const key = GD_P[i];
-    const eBase = GD_PE[i / 3] * 3;
+    const gdBase = GD_PE[idx] * 3;
+    const thBase = THAKSA_PE[idx] * 3;
+    const gdElem = { th: GD_E[gdBase + 1], en: cap(GD_E[gdBase]), zh: GD_E[gdBase + 2] };
+    const thaksaElem = { th: GD_E[thBase + 1], en: cap(GD_E[thBase]), zh: GD_E[thBase + 2] };
     out[key] = {
       th: GD_P[i + 1],
       en: cap(key),
       zh: GD_P[i + 2],
       dayKey: `วัน${GD_P[i + 1]}`,
-      elem: { th: GD_E[eBase + 1], en: cap(GD_E[eBase]), zh: GD_E[eBase + 2] }
+      elem: gdElem,
+      gdElem,
+      thaksaElem,
+      elemSystem: 'golden_dawn'
     };
   }
   return out;
@@ -241,15 +251,19 @@ export function formatAnnualThaksaSummary(annualThaksa, lang = 'th') {
   const si = getLocalizedThaksaPlanetLabel(annualThaksa.siJon, target);
   const dej = getLocalizedThaksaPlanetLabel(annualThaksa.dejJon, target);
   const kal = getLocalizedThaksaPlanetLabel(annualThaksa.kalakiniJon, target);
+  const ageYung = Number(annualThaksa.ageYung);
+  const ageCompleted = Number.isFinite(Number(annualThaksa.ageCompleted))
+    ? Number(annualThaksa.ageCompleted)
+    : (Number.isFinite(ageYung) ? Math.max(0, ageYung - 1) : 0);
   if (target === 'en') {
     const natalRole = getLocalizedThaksaRole(fh.natalRole, 'en', false);
-    return `Age ${annualThaksa.ageYung} enters ${fhPlanet} (${natalRole}) | Si-Jon: ${si}, Dej-Jon: ${dej}, Kalakini-Jon: ${kal}`;
+    return `Age ${ageCompleted} (Thaksa yr ${ageYung}) enters ${fhPlanet} (${natalRole}) | Si-Jon: ${si}, Dej-Jon: ${dej}, Kalakini-Jon: ${kal}`;
   }
   if (target === 'zh') {
     const natalRole = getLocalizedThaksaRole(fh.natalRole, 'zh', false);
-    return `虚岁 ${annualThaksa.ageYung} 行年入${fhPlanet}（本命${natalRole}） | 顺缘位：${si}，权势位：${dej}，阻力位：${kal}`;
+    return `周岁 ${ageCompleted}（虚岁 ${ageYung}）行年入${fhPlanet}（本命${natalRole}） | 顺缘位：${si}，权势位：${dej}，阻力位：${kal}`;
   }
-  return `อายุย่าง ${annualThaksa.ageYung} ปี ตกภูมิ${fh.dayName || fhPlanet} (${fh.natalRole}เดิม) | ศรีจร: ${si}, เดชจร: ${dej}, กาลกิณีจร: ${kal}`;
+  return `อายุเต็ม ${ageCompleted} ปี (อายุย่าง ${ageYung} ปี) ตกภูมิ${fh.dayName || fhPlanet} (${fh.natalRole}เดิม) | ศรีจร: ${si}, เดชจร: ${dej}, กาลกิณีจร: ${kal}`;
 }
 
 export function resolveCardGoldenDawn(cardOrUid) {
@@ -954,6 +968,29 @@ export function getSpread3PresetInfo(presetId = 'past_present_future', lang = 't
   return { id, ...pack };
 }
 
+const BOND_BETWEEN_PAIR_SRC = '(?:ความสัมพันธ์|เรื่อง)?ระหว่าง(?:(?:เรา|ฉัน|ผม|หนู|ตัวเรา)กับ(?:เขา|เธอ|เค้า|แฟน|คนคุย|อีกฝ่าย)|(?:เขา|เธอ|เค้า|แฟน|คนคุย|อีกฝ่าย)กับ(?:เรา|ฉัน|ผม|หนู|ตัวเรา))';
+const LENS_OTHER_PERSON_RE = new RegExp(`เขาคิด|เค้าคิด|เธอคิด|แฟนเก่า|คนคุย|รู้สึกยังไง|คิดยังไงกับ|จะกลับมา(?:ไหม|มั้ย)|รักเรา(?:ไหม|มั้ย)|เค้าโอเค(?:ไหม|มั้ย)|เขาจริงใจ|${BOND_BETWEEN_PAIR_SRC}|how (?:does|do) (?:he|she|they) feel|my ex|他怎么想|她怎么想|对方.*想法|复合`, 'i');
+const THAI_OR_BINARY_SRC = 'หรือ(?!\\s*(?:เปล่า|ป่าว|ปล่าว|ไม่|ยัง))';
+const LENS_DECISION_AB_RE = new RegExp(
+  [
+    `ควร(?!\\s*(?:ต้อง)?(?:ระวัง|หลีกเลี่ยง|ป้องกัน|กังวล|กลัว))[^?\\n]{1,120}${THAI_OR_BINARY_SRC}(?!(?:[^?\\n]{0,60}(?:อะไร|บ้าง(?:ไหม|มั้ย)?|มากแค่ไหน)|[^?\\n]{0,60}(?<!ดี)(?:ไหม|มั้ย)(?:\\s|$|[?])))`,
+    `(?:จะได้|จะแต่ง(?:งาน)?|จะคบ|จะเลือก|จะอยู่|จะย้าย|จะซื้อ|จะทำงาน|จะไป|จะเรียน|จะลงทุน)(?:(?!(?:ไหม|มั้ย|เหรอ|หรอ))[^?\\n]){1,90}${THAI_OR_BINARY_SRC}(?!(?:[^?\\n]{0,40}(?:ไหม|มั้ย|เหรอ|หรอ|อะไร|บ้าง|ยังไง|เมื่อไหร่|ตอนไหน|ปีไหน|เท่าไร|เท่าไหร่)|\\s*$))\\s*[^?\\n]{2,60}`,
+    `(?:ควร|จะ|ย้าย|ลาออก|คบ|อยู่|เลือก|ทำ|ซื้อ|ขาย|รับ|ไป|เรียน|เปลี่ยน|ลงทุน|เปิด|ต่อ|รอ|เริ่ม|หยุด)[^?\\n]{1,120}${THAI_OR_BINARY_SRC}[^?\\n]{1,120}(?:ก่อนดี|ต่อดี|ดีกว่า|ดีไหม|ดีมั้ย|ดี(?=$|[\\s?.,!])|กันแน่)`,
+    `ดีไหม\\s*${THAI_OR_BINARY_SRC}`,
+    `ควร[^?\\n]{0,40}ดีไหม`,
+    `(?:^|\\s)${THAI_OR_BINARY_SRC}(?=\\s|$)`,
+    `เลือก(?:ทาง)?ไหน`,
+    `อันไหนดี`,
+    `(?!${BOND_BETWEEN_PAIR_SRC})ระหว่าง[^?\\n]{1,60}กับ`,
+    `\\bvs\\b`,
+    `choose between`,
+    `(?:^|[\\s,?.!])or(?=$|[\\s,?.!])`,
+    `还是`,
+    `怎么选`
+  ].join('|'),
+  'i'
+);
+
 export function inferDynamicSpread3Lens(rawQ = '', fallbackPreset = 'past_present_future') {
   const text = String(rawQ || '').trim();
   const safeFallback = DYNAMIC_SPREAD_3_LENSES_I18N[fallbackPreset]
@@ -961,7 +998,7 @@ export function inferDynamicSpread3Lens(rawQ = '', fallbackPreset = 'past_presen
     : normalizeSpread3Preset(fallbackPreset);
   if (!text) return safeFallback;
 
-  if (/ภายนอก|ภายใน|ทางออก|external.*internal|outside.*inside|外在.*内在/i.test(text)) {
+  if (/ปัจจัยภายนอก|ปัจจัยภายใน|ภายนอก.*ภายใน|ทางออกของเรื่อง|external.*internal|outside.*inside|外在.*内在/i.test(text)) {
     return 'external_internal_solution';
   }
   if (/ประจำวัน|รายวัน|ดวงวันนี้|วันนี้เป็นไง|daily check|today's energy|今日能量|日常/i.test(text)) {
@@ -970,13 +1007,13 @@ export function inferDynamicSpread3Lens(rawQ = '', fallbackPreset = 'past_presen
   if (/อดีต.*ปัจจุบัน|ปัจจุบัน.*อนาคต|past.*present.*future|过去.*现在.*未来/i.test(text)) {
     return 'past_present_future';
   }
-  if (/หรือ(?:ว่า)?\b|เลือก(?:ทาง)?ไหน|อันไหนดี|ควร.{0,24}(?:หรือ|ดีไหม)|ระหว่าง.{1,36}กับ|\bvs\b|choose between|\bor\b|还是|怎么选/i.test(text)) {
-    return 'decision_ab_verdict';
-  }
-  if (/เขาคิด|เค้าคิด|เธอคิด|แฟนเก่า|คนคุย|รู้สึกยังไง|คิดยังไงกับ|จะกลับมาไหม|รักเราไหม|เค้าโอเคไหม|เขาจริงใจ|how (?:does|do) (?:he|she|they) feel|my ex|他怎么想|她怎么想|对方.*想法|复合/i.test(text)) {
+  if (LENS_OTHER_PERSON_RE.test(text)) {
     return 'other_person_bond';
   }
-  if (/นิสัย|ตัวตน|จุดอ่อน|จุดแข็ง|ข้อเสีย|ฉันเป็นคนยังไง|ผมเป็นคนยังไง|ตัวเองเป็นคน|roast\s*me|my personality|blind spot|strengths and weaknesses|我的性格|缺点|盲点/i.test(text)) {
+  if (LENS_DECISION_AB_RE.test(text)) {
+    return 'decision_ab_verdict';
+  }
+  if (/นิสัย(?:ใจคอ)?(?!(?:ของ)?(?:เขา|เธอ|เค้า|แฟน|คนคุย|เจ้านาย|หัวหน้า|เพื่อน|ลูกค้า|อีกฝ่าย|คู่))|ตัวตน(?:ของ)?(?:ฉัน|ผม|เรา|ตัวเอง|หนู)|(?:จุดอ่อน|จุดแข็ง|ข้อเสีย|จุดบอด)(?!ของ(?:งาน|บริษัท|โปรเจกต์|ตลาด|สัญญา|ระบบ|คู่แข่ง|อีกฝ่าย|เขา|เธอ|แฟน|คนคุย|โครงการ|ธุรกิจ|หุ้น|รถ|บ้าน)|(?:งาน|โปรเจกต์|บริษัท|สัญญา|ระบบ|คู่แข่ง|รถ|บ้าน))|ฉันเป็นคนยังไง|ผมเป็นคนยังไง|ตัวเองเป็นคน|roast\s*me|my personality|my blind spot|strengths and weaknesses|我的性格|我的缺点|我的盲点/i.test(text)) {
     return 'self_mirror_growth';
   }
   if (/อุปสรรค|ติดขัด|ติดอะไร|ปัญหา|แก้ยังไง|ทำยังไงดี|รับมือยังไง|ควรทำยังไง|obstacle|advice|how to fix|stuck|阻碍|卡点|怎么办|如何应对/i.test(text)) {

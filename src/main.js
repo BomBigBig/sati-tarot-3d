@@ -447,6 +447,28 @@ const state = {
   dailyStreakCount: readDailyReadingStreak()
 };
 
+function resetSessionRuntimeState({ clearPendingDraw = true } = {}) {
+  state.hasRolledPrompt = false;
+  state.randomPromptMenuOpen = false;
+  state.activeSpread = [];
+  state.activeSpreadTopic = '';
+  state.activeSpreadMode = '';
+  state.sameSpreadFollowUpCount = 0;
+  state.userContextFacts = [];
+  state.calibrationFeedback = [];
+  state.earlierContextDigest = '';
+  state.lastTopic = 'general';
+  state.lastReadingOffline = false;
+  state.lastReadingModel = '';
+  state.lastLiveShareEntry = null;
+  state.lastLiveShareQuestion = '';
+  if (clearPendingDraw) {
+    state.pendingDrawTopic = '';
+    state.pendingDrawIsExpand = false;
+    state.pendingDrawQuestion = '';
+  }
+}
+
 let engine3D = null;
 let pendingSavedRecord = null;
 let lastShareContext = null;
@@ -637,7 +659,7 @@ function setSatiDialogue(text, moodKey = 'moodChat', recordHistory = true, isLoa
   document.getElementById('sati-mood-tag').textContent = t(state.lang, moodKey) || moodKey;
   const offlineBadge = document.getElementById('sati-offline-badge');
   if (offlineBadge) {
-    const showOffline = !isLoading && Boolean(state.lastReadingOffline) && Boolean(historyMeta);
+    const showOffline = !isLoading && Boolean(state.lastReadingOffline) && Boolean(historyMeta) && !historyMeta?.isGreeting;
     offlineBadge.classList.toggle('hidden', !showOffline);
   }
   const box = document.getElementById('dialogue-content');
@@ -649,7 +671,7 @@ function setSatiDialogue(text, moodKey = 'moodChat', recordHistory = true, isLoa
     if (historyMeta && Array.isArray(historyMeta.cards) && historyMeta.cards.length > 0) {
       state.lastLiveShareEntry = entry;
       state.lastLiveShareQuestion = historyMeta.question || '';
-    } else if (!historyMeta) {
+    } else if (!historyMeta || historyMeta.isGreeting) {
       state.lastLiveShareEntry = null;
       state.lastLiveShareQuestion = '';
     }
@@ -714,7 +736,7 @@ function autoResizeChatInput(el = document.getElementById('chat-input')) {
 }
 
 function inferSpread3PresetForQuestion(rawQ = '', fallbackPreset = 'past_present_future') {
-  return inferDynamicSpread3Lens(rawQ, normalizeSpread3Preset(fallbackPreset));
+  return inferDynamicSpread3Lens(rawQ, fallbackPreset);
 }
 
 function syncQualityModeUI() {
@@ -1333,6 +1355,7 @@ async function finishPickingPhase() {
     state.activeSpreadTopic = '';
     state.activeSpreadMode = 'natal10';
     state.sameSpreadFollowUpCount = 0;
+    state.lastTopic = 'self';
     state.savedNatalCards = state.natalCards.map((c) => serializeSpreadCardMeta(c));
     setSatiDialogue(t(state.lang, 'loadingNatalDialogue', state.user.fullname || state.user.nickname), 'moodLoadingNatal', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingNatal');
@@ -1354,15 +1377,13 @@ async function finishPickingPhase() {
     const q = state.pendingDrawQuestion || typedQ || (lastRealUserQ ? t(state.lang, 'fallbackExpandQ', lastRealUserQ) : t(state.lang, 'fallbackDefaultQ'));
     const drawnProfile = detectTopicAndIntent(q, state.lastTopic);
     state.activeSpreadTopic = state.pendingDrawTopic || (drawnProfile.subDomain && drawnProfile.subDomain !== 'general' ? drawnProfile.subDomain : drawnProfile.topic);
+    state.lastTopic = drawnProfile.topic || state.lastTopic || 'general';
     const isExpandFlow = Boolean(state.pendingDrawIsExpand);
     state.pendingDrawQuestion = '';
     state.pendingDrawTopic = '';
     state.pendingDrawIsExpand = false;
     state.sameSpreadFollowUpCount = 0;
-    if (!q) {
-      appendHistory(state.user.nickname, t(state.lang, 'drawFollowUpActionLabel', state.pickTargetCount), 'user', { isDrawAction: true });
-    }
-    state.userContextFacts = extractUserContextFacts(state.chatHistory, state.userContextFacts);
+    state.userContextFacts = extractUserContextFacts(state.chatHistory, state.userContextFacts, state.calibrationFeedback);
     const pickChatInputEl = document.getElementById('chat-input');
     if (pickChatInputEl) {
       pickChatInputEl.value = '';
@@ -1522,17 +1543,49 @@ function populateBirthdateSelectors() {
   }
 }
 
+function getDaysInGregorianMonth(month, rawYear) {
+  const m = parseInt(month, 10);
+  if (!Number.isFinite(m) || m < 1 || m > 12) return 31;
+  const y = parseInt(rawYear, 10);
+  const gYear = Number.isFinite(y) ? (y > 2400 ? y - 543 : y) : 2000;
+  return new Date(Date.UTC(gYear, m, 0)).getUTCDate();
+}
+
+function clampBirthDay(day, month, rawYear) {
+  const d = parseInt(day, 10);
+  if (!Number.isFinite(d) || d < 1) return 1;
+  return Math.min(d, getDaysInGregorianMonth(month, rawYear));
+}
+
+function syncBirthdateDayBounds() {
+  const daySel = document.getElementById('input-day');
+  const monthSel = document.getElementById('input-month');
+  const yearSel = document.getElementById('input-year');
+  if (!daySel || !monthSel) return;
+  const maxDay = getDaysInGregorianMonth(monthSel.value, yearSel?.value);
+  [...daySel.options].forEach((opt) => {
+    const val = parseInt(opt.value, 10);
+    if (Number.isFinite(val)) opt.disabled = val > maxDay;
+  });
+  const currentDay = parseInt(daySel.value, 10);
+  if (Number.isFinite(currentDay) && currentDay > maxDay) {
+    daySel.value = String(maxDay);
+  }
+}
+
 function isSelectedWednesdayFromInputs() {
-  const d = parseInt(document.getElementById('input-day')?.value || '', 10);
+  const dRaw = parseInt(document.getElementById('input-day')?.value || '', 10);
   const m = parseInt(document.getElementById('input-month')?.value || '', 10);
   const yRaw = parseInt(document.getElementById('input-year')?.value || '', 10);
-  if (!Number.isFinite(d) || !Number.isFinite(m) || !Number.isFinite(yRaw)) return false;
+  if (!Number.isFinite(dRaw) || !Number.isFinite(m) || !Number.isFinite(yRaw)) return false;
   const gYear = yRaw > 2400 ? yRaw - 543 : yRaw;
-  const dt = new Date(gYear, m - 1, d);
-  return !Number.isNaN(dt.getTime()) && dt.getDay() === 3;
+  const d = clampBirthDay(dRaw, m, gYear);
+  const dt = new Date(Date.UTC(gYear, m - 1, d));
+  return !Number.isNaN(dt.getTime()) && dt.getUTCDay() === 3;
 }
 
 function syncWednesdayPeriodUI() {
+  syncBirthdateDayBounds();
   const wrap = document.getElementById('wednesday-period-wrap');
   if (!wrap) return;
   const isWed = isSelectedWednesdayFromInputs();
@@ -1711,9 +1764,11 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
   if (saved && saved.user) {
     document.getElementById('input-fullname').value = saved.user.fullname || defaultFullname;
     document.getElementById('input-nickname').value = saved.user.nickname || defaultNickname;
-    if (saved.user.day) document.getElementById('input-day').value = saved.user.day;
     if (saved.user.month) document.getElementById('input-month').value = saved.user.month;
     if (saved.user.year) document.getElementById('input-year').value = saved.user.year;
+    if (saved.user.day) {
+      document.getElementById('input-day').value = clampBirthDay(saved.user.day, saved.user.month, saved.user.year);
+    }
     state.user.birthTime = saved.user.birthTime || '';
 
     const savedNatal = hydrateDeckCards(saved.savedNatalCards || saved.natalCards || []);
@@ -1755,12 +1810,28 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
       if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
     }
   } else {
+    state.user = {
+      email,
+      fullname: defaultFullname || '',
+      nickname: defaultNickname || '',
+      day: null,
+      month: null,
+      year: null,
+      birthTime: '',
+      dayName: '',
+      element: '',
+      thaksaStrength: '',
+      lifePath: 9,
+      birthCard: '',
+      birthCardCore: ''
+    };
+    state.savedNatalCards = [];
+    state.sessionArchives = [];
     document.getElementById('input-fullname').value = defaultFullname;
     document.getElementById('input-nickname').value = defaultNickname;
     document.getElementById('input-day').value = '';
     document.getElementById('input-month').value = '';
     document.getElementById('input-year').value = '';
-    state.user.birthTime = '';
     resumeBanner.classList.add('hidden');
     returningBox?.classList.add('hidden');
     if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
@@ -1904,23 +1975,12 @@ window.addEventListener('DOMContentLoaded', () => {
     state.randomPromptMenuOpen = false;
     state.natalCompleted = false;
     state.natalCards = [];
-    state.activeSpread = [];
-    state.activeSpreadTopic = '';
-    state.activeSpreadMode = '';
-    state.pendingDrawTopic = '';
-    state.pendingDrawIsExpand = false;
-    state.sameSpreadFollowUpCount = 0;
-    state.userContextFacts = [];
-    state.calibrationFeedback = [];
-    state.earlierContextDigest = '';
+    resetSessionRuntimeState();
     state.discardPile = [];
     state.chatHistory = [];
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-    state.lastReadingOffline = false;
-    state.lastLiveShareEntry = null;
-    state.lastLiveShareQuestion = '';
 
     const chatInputEl = document.getElementById('chat-input');
     if (chatInputEl) {
@@ -2097,33 +2157,41 @@ window.addEventListener('DOMContentLoaded', () => {
     state.isGuestInstantTry = false;
     const formNick = document.getElementById('input-nickname')?.value.trim();
     const formFull = document.getElementById('input-fullname')?.value.trim();
+    const formDay = parseInt(document.getElementById('input-day')?.value || '', 10);
+    const formMonth = parseInt(document.getElementById('input-month')?.value || '', 10);
+    const formYear = parseInt(document.getElementById('input-year')?.value || '', 10);
+    const currentWedBirthTime = state.user.birthTime;
     if (saved?.user) Object.assign(state.user, saved.user);
     if (formNick) state.user.nickname = formNick;
-    if (formFull) state.user.fullname = formFull;
+    if (formFull !== undefined && formFull !== '') state.user.fullname = formFull;
+    if (Number.isFinite(formMonth) && formMonth >= 1 && formMonth <= 12) state.user.month = formMonth;
+    if (Number.isFinite(formYear) && formYear > 0) state.user.year = formYear;
+    if (Number.isFinite(formDay) && formDay >= 1) {
+      state.user.day = clampBirthDay(formDay, state.user.month, state.user.year);
+    } else if (state.user.day && state.user.month && state.user.year) {
+      state.user.day = clampBirthDay(state.user.day, state.user.month, state.user.year);
+    }
+    state.user.birthTime = isSelectedWednesdayFromInputs()
+      ? (currentWedBirthTime === '20:00' || currentWedBirthTime === 'night'
+          ? '20:00'
+          : (currentWedBirthTime === '12:00'
+              ? '12:00'
+              : (saved?.user?.birthTime === '20:00' || saved?.user?.birthTime === 'night' ? '20:00' : '12:00')))
+      : '';
     computeNatalProfile(state.user);
 
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-    state.lastReadingOffline = false;
     state.sessionActive = true;
     state.sessionMode = 'natal10';
     state.activeSessionId = `sess_${Date.now().toString(36)}`;
-    state.hasRolledPrompt = false;
-    state.randomPromptMenuOpen = false;
     state.natalCards = saved10;
     state.savedNatalCards = saved10.map((c) => serializeSpreadCardMeta(c));
     state.natalCompleted = true;
-    state.activeSpread = [];
-    state.activeSpreadTopic = '';
-    state.activeSpreadMode = '';
-    state.pendingDrawTopic = '';
-    state.pendingDrawIsExpand = false;
-    state.sameSpreadFollowUpCount = 0;
-    state.userContextFacts = [];
+    resetSessionRuntimeState();
     state.discardPile = [];
     state.chatHistory = [];
-    state.pendingDrawQuestion = '';
     const chatInputEl = document.getElementById('chat-input');
     if (chatInputEl) {
       chatInputEl.value = '';
@@ -2153,7 +2221,8 @@ window.addEventListener('DOMContentLoaded', () => {
         t(state.lang, 'welcomeUseSavedNatalDialogue', state.user.nickname),
         'moodResume',
         true,
-        false
+        false,
+        { isGreeting: true }
       );
       saveAccountState(state);
     });
@@ -2170,9 +2239,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const nick = nickEl?.value.trim() || saved?.user?.nickname || '';
     const full = fullEl?.value.trim() || saved?.user?.fullname || nick;
-    const day = parseInt(dayEl?.value, 10) || saved?.user?.day;
     const month = parseInt(monthEl?.value, 10) || saved?.user?.month;
     const year = parseInt(yearEl?.value, 10) || saved?.user?.year;
+    const rawDay = parseInt(dayEl?.value, 10) || saved?.user?.day;
+    const day = rawDay ? clampBirthDay(rawDay, month, year) : rawDay;
 
     if (!nick || !day || !month || !year) {
       nickEl?.focus();
@@ -2207,20 +2277,11 @@ window.addEventListener('DOMContentLoaded', () => {
     state.sessionActive = true;
     state.sessionMode = 'quick3';
     state.activeSessionId = `sess_${Date.now().toString(36)}`;
-    state.hasRolledPrompt = false;
-    state.randomPromptMenuOpen = false;
     state.natalCompleted = false;
     state.natalCards = [];
-    state.activeSpread = [];
-    state.activeSpreadTopic = '';
-    state.activeSpreadMode = '';
-    state.pendingDrawTopic = '';
-    state.pendingDrawIsExpand = false;
-    state.sameSpreadFollowUpCount = 0;
-    state.userContextFacts = [];
+    resetSessionRuntimeState();
     state.discardPile = [];
     state.chatHistory = [];
-    state.pendingDrawQuestion = '';
     const chatInputEl = document.getElementById('chat-input');
     if (chatInputEl) {
       chatInputEl.value = '';
@@ -2229,8 +2290,6 @@ window.addEventListener('DOMContentLoaded', () => {
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-    state.lastReadingOffline = false;
-    state.lastLiveShareEntry = null;
 
     document.getElementById('pregame-lang-bar')?.classList.add('hidden');
     document.getElementById('screen-ledger').classList.add('hidden');
@@ -2273,9 +2332,9 @@ window.addEventListener('DOMContentLoaded', () => {
     trackGrowthEvent('ledger_submit', { entryType: state.entryStartMode === '3' ? 'quick3' : 'natal10' });
     state.user.nickname = document.getElementById('input-nickname').value.trim();
     state.user.fullname = document.getElementById('input-fullname').value.trim();
-    state.user.day = parseInt(document.getElementById('input-day').value, 10);
     state.user.month = parseInt(document.getElementById('input-month').value, 10);
     state.user.year = parseInt(document.getElementById('input-year').value, 10);
+    state.user.day = clampBirthDay(document.getElementById('input-day').value, state.user.month, state.user.year);
     state.user.birthTime = isSelectedWednesdayFromInputs()
       ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
       : '';
@@ -2293,20 +2352,11 @@ window.addEventListener('DOMContentLoaded', () => {
     state.sessionActive = true;
     state.sessionMode = state.entryStartMode === '3' ? 'quick3' : 'natal10';
     state.activeSessionId = `sess_${Date.now().toString(36)}`;
-    state.hasRolledPrompt = false;
-    state.randomPromptMenuOpen = false;
     state.natalCompleted = false;
     state.natalCards = [];
-    state.activeSpread = [];
-    state.activeSpreadTopic = '';
-    state.activeSpreadMode = '';
-    state.pendingDrawTopic = '';
-    state.pendingDrawIsExpand = false;
-    state.sameSpreadFollowUpCount = 0;
-    state.userContextFacts = [];
+    resetSessionRuntimeState();
     state.discardPile = [];
     state.chatHistory = [];
-    state.pendingDrawQuestion = '';
     const chatInputEl = document.getElementById('chat-input');
     if (chatInputEl) {
       chatInputEl.value = '';
@@ -2315,8 +2365,6 @@ window.addEventListener('DOMContentLoaded', () => {
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-    state.lastReadingOffline = false;
-    state.lastLiveShareEntry = null;
 
     document.getElementById('pregame-lang-bar')?.classList.add('hidden');
     document.getElementById('screen-ledger').classList.add('hidden');
@@ -2359,7 +2407,8 @@ window.addEventListener('DOMContentLoaded', () => {
           t(state.lang, 'welcomeFirstDialogue', state.user.nickname),
           'moodGreeting',
           true,
-          false
+          false,
+          { isGreeting: true }
         );
       }
       saveAccountState(state);
@@ -2530,7 +2579,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
     SoundFX.playPick();
-    const inferredPreset = inferSpread3PresetForQuestion(typedQ, state.activeSpreadPreset);
+    const inferredPreset = inferSpread3PresetForQuestion(typedQ, 'past_present_future');
     startSpread3DrawWithOptions(inferredPreset, typedQ);
   });
   document.getElementById('btn-draw-10-opt').addEventListener('click', () => {
@@ -2732,29 +2781,18 @@ window.addEventListener('DOMContentLoaded', () => {
     state.sessionActive = false;
     state.sessionMode = 'natal10';
     state.activeSessionId = '';
-    state.hasRolledPrompt = false;
-    state.randomPromptMenuOpen = false;
     state.isPicking = false;
     state.isThinking = false;
-    state.activeSpread = [];
-    state.activeSpreadTopic = '';
-    state.activeSpreadMode = '';
-    state.pendingDrawTopic = '';
-    state.pendingDrawIsExpand = false;
-    state.sameSpreadFollowUpCount = 0;
-    state.userContextFacts = [];
+    resetSessionRuntimeState();
     state.discardPile = [];
-    state.pendingDrawQuestion = '';
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-    state.lastReadingOffline = false;
     const chatInputEl = document.getElementById('chat-input');
     if (chatInputEl) {
       chatInputEl.value = '';
       autoResizeChatInput(chatInputEl);
     }
     state.remainingDeck = shuffleArray(buildFullDeck78());
-    state.lastLiveShareEntry = null;
 
     await saveAccountState(state);
     state.isGuestInstantTry = false;
@@ -2787,12 +2825,27 @@ window.addEventListener('DOMContentLoaded', () => {
     updateDrawQuestionGateUI();
     SoundFX.playPick();
 
-    state.userContextFacts = extractUserContextFacts(state.chatHistory, state.userContextFacts);
+    state.userContextFacts = extractUserContextFacts(state.chatHistory, state.userContextFacts, state.calibrationFeedback);
     const qProfile = detectTopicAndIntent(q, state.activeSpreadTopic || state.lastTopic);
     const qDomain = qProfile.subDomain && qProfile.subDomain !== 'general' ? qProfile.subDomain : qProfile.topic;
     const spreadDomain = state.activeSpreadTopic || '';
+    const isNatalTableSpread = state.natalCards.length > 0 && (
+      state.activeSpreadMode === 'natal10'
+      || (state.activeSpread.length === 10 && state.activeSpread.every((c, idx) => c?.uid === state.natalCards[idx]?.uid))
+    );
+    const isFutureTableSpread = state.activeSpreadMode === 'future10' && state.activeSpread.length === 10;
     const isTopicSwitch = Boolean(
+      !isNatalTableSpread &&
+      !isFutureTableSpread &&
       state.activeSpread.length > 0 &&
+      spreadDomain &&
+      spreadDomain !== 'general' &&
+      qDomain !== 'general' &&
+      !qProfile.isElliptical &&
+      qDomain !== spreadDomain
+    );
+    const isTableDomainShift = Boolean(
+      (isNatalTableSpread || isFutureTableSpread) &&
       spreadDomain &&
       spreadDomain !== 'general' &&
       qDomain !== 'general' &&
@@ -2805,7 +2858,7 @@ window.addEventListener('DOMContentLoaded', () => {
       qDomain !== 'general' &&
       !qProfile.isElliptical
     );
-    if (isGeneralSpreadNewTopic || (isTopicSwitch && state.natalCards.length === 0)) {
+    if (isGeneralSpreadNewTopic || isTableDomainShift || (isTopicSwitch && state.natalCards.length === 0)) {
       state.activeSpreadTopic = qDomain;
     }
     const refCards = (state.activeSpread.length > 0 && (!isTopicSwitch || state.natalCards.length === 0))
@@ -2813,14 +2866,23 @@ window.addEventListener('DOMContentLoaded', () => {
       : (state.natalCards.length > 0 ? state.natalCards : state.activeSpread);
     const sourceWasNatal10 = state.natalCards.length > 0 && (state.activeSpread.length === 0 || isTopicSwitch);
     const topicSwitchedFrom = (isTopicSwitch && state.natalCards.length > 0) ? spreadDomain : '';
-    const isSameSpreadFollowUp = Boolean(!isTopicSwitch && !isGeneralSpreadNewTopic && refCards.length > 0);
+    const isSameSpreadFollowUp = Boolean(!isTopicSwitch && !isTableDomainShift && !isGeneralSpreadNewTopic && refCards.length > 0);
     if (isSameSpreadFollowUp) {
       state.sameSpreadFollowUpCount = (Number(state.sameSpreadFollowUpCount) || 0) + 1;
     } else {
       state.sameSpreadFollowUpCount = 0;
     }
 
-    const isActiveFuture10 = Boolean(state.activeSpreadMode === 'future10' && !sourceWasNatal10 && refCards.length === 10);
+    const isActiveFuture10 = Boolean(isFutureTableSpread && !sourceWasNatal10 && refCards.length === 10);
+    let activePresetForSpread3 = state.activeSpreadPreset;
+    if (!sourceWasNatal10 && !isActiveFuture10 && !isNatalTableSpread && refCards.length === 3 && (isGeneralSpreadNewTopic || (isTopicSwitch && state.natalCards.length === 0))) {
+      activePresetForSpread3 = inferDynamicSpread3Lens(q, 'past_present_future');
+      state.activeSpreadPreset = activePresetForSpread3;
+    }
+    const spread3Positions = !sourceWasNatal10 && !isActiveFuture10 && !isNatalTableSpread && refCards.length === 3
+      ? getSpread3PresetInfo(activePresetForSpread3, state.lang).positions
+      : null;
+    state.lastTopic = qProfile.topic || state.lastTopic || 'general';
     state.isThinking = true;
     renderSmartPromptChips();
     setSatiDialogue(t(state.lang, 'loadingQuestionDialogue', state.user.nickname), 'moodLoadingThink', false, true);
@@ -2828,6 +2890,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const reply = await requestSatiReading(state, q, refCards, false, {
       isFuture10: isActiveFuture10,
       ...(isActiveFuture10 ? { spreadPositions: getLocalizedFuture10Positions(state.lang) } : {}),
+      ...(spread3Positions ? { spread3Preset: activePresetForSpread3, spreadPositions: spread3Positions } : {}),
       topicSwitchedFrom,
       isSameSpreadFollowUp,
       sameSpreadFollowUpDepth: state.sameSpreadFollowUpCount,
@@ -2841,9 +2904,9 @@ window.addEventListener('DOMContentLoaded', () => {
       sourceWasNatal10,
       question: q,
       cards: refCards.map((c) => serializeSpreadCardMeta(c)),
-      ...(!sourceWasNatal10 && !isActiveFuture10 && refCards.length === 3 ? {
-        spread3Preset: state.activeSpreadPreset,
-        spreadPositions: getSpread3PresetInfo(state.activeSpreadPreset, state.lang).positions
+      ...(spread3Positions ? {
+        spread3Preset: activePresetForSpread3,
+        spreadPositions: spread3Positions
       } : {})
     });
     recordDailyReadingStreak();

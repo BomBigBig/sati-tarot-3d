@@ -326,7 +326,7 @@ const DECAN_RAW = [
   ['aquarius_2', 'Swords_Six', 'mercury', [1, 30, 2, 8], '30 ม.ค.-8 ก.พ.', 'Jan 30-Feb 8', '1月30-2月8日', 'พาตัวเองออกจากคลื่นปั่นป่วนสู่ฝั่งที่สงบกว่าด้วยเหตุผล', 'Reasoned transition steers away from turbulence to calmer ground', '以理性把重心迁离内耗区，驶向平稳水域'],
   ['aquarius_3', 'Swords_Seven', 'moon', [2, 9, 2, 18], '9-18 ก.พ.', 'Feb 9-18', '2月9-18日', 'ระวังทางลัดหรือข้อมูลไม่ครบ ต้องเช็กความโปร่งใสเป็นหลักฐาน', 'Unchecked shortcuts risk backlash; verify terms transparently', '忌走灰色捷径，关键细节务必白纸黑字核清'],
 
-  ['pisces_1', 'Cups_Eight', 'saturn', [2, 19, 2, 28], '19-28 ก.พ.', 'Feb 19-28', '2月19-2月28日', 'ยอมวางสิ่งที่อิ่มตัวแต่ไร้ความหมาย เพื่อเดินหาความจริงใจกว่า', 'Maturely walk away from empty comfort toward deeper purpose', '清醒告别耗神却无意义的现状，轻装寻真义'],
+  ['pisces_1', 'Cups_Eight', 'saturn', [2, 19, 2, 29], '19-29 ก.พ.', 'Feb 19-29', '2月19-29日', 'ยอมวางสิ่งที่อิ่มตัวแต่ไร้ความหมาย เพื่อเดินหาความจริงใจกว่า', 'Maturely walk away from empty comfort toward deeper purpose', '清醒告别耗神却无意义的现状，轻装寻真义'],
   ['pisces_2', 'Cups_Nine', 'jupiter', [3, 1, 3, 10], '1-10 มี.ค.', 'Mar 1-10', '3月1-10日', 'พฤหัสในมีนให้ความพึงพอใจและผลลัพธ์อิ่มใจเกินคาด', 'Generous fulfillment lands when gratitude stays grounded', '愿望得偿且心境舒展，珍惜成果并守稳本心'],
   ['pisces_3', 'Cups_Ten', 'mars', [3, 11, 3, 20], '11-20 มี.ค.', 'Mar 11-20', '3月11-20日', 'ความสุขลงตัวระดับครอบครัวและทีมงานระยะยาว', 'Full emotional peace aligns family, circle, and shared future', '情感与团体归属圆满落定，共赴长远安稳']
 ];
@@ -410,24 +410,124 @@ export const DOMAIN_THAKSA_TARGETS = Object.freeze({
   })
 });
 
+const BKK_OFFSET_MS = 7 * 3600 * 1000;
+
+/**
+ * Resolve Asia/Bangkok (UTC+7) calendar components from a Date, timestamp, or ISO string.
+ * Preserves literal `YYYY-MM-DD` date strings without TZ shifts while shifting instant timestamps to UTC+7.
+ */
+export function getBangkokCalendarParts(input = new Date()) {
+  const buildFromYmd = (year, month, day, hour = 12, minute = 0) => {
+    const utcMiddayDate = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    return {
+      year,
+      month,
+      day,
+      dow: utcMiddayDate.getUTCDay(),
+      hour,
+      minute,
+      isoDate: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+      utcMiddayDate
+    };
+  };
+
+  if (typeof input === 'string') {
+    const trimmed = input.trim();
+    const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymd) {
+      const y = Number(ymd[1]);
+      const m = Number(ymd[2]);
+      const d = Number(ymd[3]);
+      const check = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+      if (check.getUTCFullYear() === y && check.getUTCMonth() === m - 1 && check.getUTCDate() === d) {
+        return buildFromYmd(y, m, d, 12, 0);
+      }
+    }
+  }
+
+  const parsed = input instanceof Date ? input : (input == null || input === '' ? new Date() : new Date(input));
+  const instant = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const bkk = new Date(instant.getTime() + BKK_OFFSET_MS);
+  return buildFromYmd(
+    bkk.getUTCFullYear(),
+    bkk.getUTCMonth() + 1,
+    bkk.getUTCDate(),
+    bkk.getUTCHours(),
+    bkk.getUTCMinutes()
+  );
+}
+
 function clipText(str, maxLen) {
   const clean = String(str || '').replace(/\s+/g, ' ').trim();
   if (!clean || clean.length <= maxLen) return clean;
   return `${clean.slice(0, Math.max(0, maxLen - 3)).trimEnd()}...`;
 }
 
+function clipWordSafe(str, maxLen, lang = 'th') {
+  const clean = String(str || '').replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length <= maxLen) return clean;
+  const budget = Math.max(1, maxLen - 3);
+  const head = clean.slice(0, budget);
+  if (lang === 'th' && typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    try {
+      const segs = [...new Intl.Segmenter('th', { granularity: 'word' }).segment(clean)];
+      let end = 0;
+      for (const seg of segs) {
+        if (seg.index + seg.segment.length <= budget) end = seg.index + seg.segment.length;
+        else break;
+      }
+      if (end >= Math.floor(budget * 0.55)) {
+        return `${clean.slice(0, end).trimEnd()}...`;
+      }
+    } catch {
+      // Fall back to space/slice clipping
+    }
+  }
+  const lastSpace = head.lastIndexOf(' ');
+  if (lastSpace >= Math.floor(budget * 0.55)) {
+    return `${head.slice(0, lastSpace).trimEnd()}...`;
+  }
+  return `${head.trimEnd()}...`;
+}
+
 function getCardShort(card, target) {
   return getLocalizedCardShortName(card, target) || card?.name || card?.uid || '';
+}
+
+function resolveTarotUidEarly(card) {
+  if (!card || typeof card !== 'object') return '';
+  if (card.uid) return String(card.uid).trim();
+  const name = String(card.name || card.en || '').trim();
+  if (name) {
+    const mIdx = [
+      'The Fool', 'The Magician', 'The High Priestess', 'The Empress', 'The Emperor',
+      'The Hierophant', 'The Lovers', 'The Chariot', 'Strength', 'The Hermit',
+      'Wheel of Fortune', 'Justice', 'The Hanged Man', 'Death', 'Temperance',
+      'The Devil', 'The Tower', 'The Star', 'The Moon', 'The Sun', 'Judgement', 'The World'
+    ].findIndex((en) => en.toLowerCase() === name.toLowerCase());
+    if (mIdx >= 0) return `M_${mIdx}`;
+    const mm = name.match(/^([A-Za-z]+)\s+of\s+(Wands|Cups|Swords|Pentacles)$/i);
+    if (mm) {
+      const rankCap = mm[1][0].toUpperCase() + mm[1].slice(1).toLowerCase();
+      const suitCap = mm[2][0].toUpperCase() + mm[2].slice(1).toLowerCase();
+      return `${suitCap}_${rankCap}`;
+    }
+  }
+  if (Number.isInteger(card.id) && card.id >= 0 && card.id <= 21) {
+    return `M_${card.id}`;
+  }
+  return '';
 }
 
 function getCardGd(card) {
   if (!card) return null;
   if (card.gd && card.gd.gdElement) return card.gd;
-  return resolveCardGoldenDawn(card);
+  const uid = resolveTarotUidEarly(card);
+  return resolveCardGoldenDawn(uid ? { ...card, uid } : card);
 }
 
 function resolveCardRank(card) {
-  const uid = String(card?.uid || '');
+  const uid = resolveTarotUidEarly(card);
   if (uid.includes('_') && !uid.startsWith('M_')) {
     return uid.slice(uid.indexOf('_') + 1);
   }
@@ -436,10 +536,30 @@ function resolveCardRank(card) {
   return m ? m[1] : '';
 }
 
+const WARN_TAROT_UIDS = new Set([
+  'M_12', 'M_13', 'M_15', 'M_16', 'M_18',
+  'Swords_Two', 'Swords_Three', 'Swords_Five', 'Swords_Seven', 'Swords_Eight', 'Swords_Nine', 'Swords_Ten',
+  'Wands_Five', 'Wands_Seven', 'Wands_Ten',
+  'Cups_Five', 'Cups_Seven',
+  'Pentacles_Five', 'Pentacles_Seven'
+]);
+const GOOD_TAROT_UIDS = new Set([
+  'M_1', 'M_3', 'M_4', 'M_7', 'M_8', 'M_10', 'M_14', 'M_17', 'M_19', 'M_21',
+  'Wands_Ace', 'Wands_Three', 'Wands_Four', 'Wands_Six', 'Wands_Queen', 'Wands_King',
+  'Cups_Ace', 'Cups_Two', 'Cups_Three', 'Cups_Six', 'Cups_Nine', 'Cups_Ten', 'Cups_Queen', 'Cups_King',
+  'Swords_Ace', 'Swords_Queen', 'Swords_King',
+  'Pentacles_Ace', 'Pentacles_Three', 'Pentacles_Six', 'Pentacles_Eight', 'Pentacles_Nine', 'Pentacles_Ten', 'Pentacles_Queen', 'Pentacles_King'
+]);
+
 function resolveCardTone(card) {
   if (card?.tone === 'good' || card?.tone === 'warn' || card?.tone === 'neutral') return card.tone;
+  const uid = resolveTarotUidEarly(card);
+  if (uid) {
+    if (WARN_TAROT_UIDS.has(uid)) return 'warn';
+    if (GOOD_TAROT_UIDS.has(uid)) return 'good';
+  }
   const n = String(card?.name || '');
-  if (/(The Devil|The Tower|The Moon|The Hanged Man|Death|Three of Swords|Five of|Seven of|Eight of Swords|Nine of Swords|Ten of Swords|Ten of Wands)/.test(n)) {
+  if (/(The Devil|The Tower|The Moon|The Hanged Man|Death|Two of Swords|Three of Swords|Five of|Seven of|Eight of Swords|Nine of Swords|Ten of Swords|Ten of Wands)/.test(n)) {
     return 'warn';
   }
   if (/(The Sun|The Star|The World|The Magician|The Chariot|Wheel of Fortune|Ace of|Three of Pentacles|Six of Wands|Nine of Pentacles|Ten of Cups|Ten of Pentacles|King of|Queen of)/.test(n)) {
@@ -451,7 +571,7 @@ function resolveCardTone(card) {
 function getEffectivePolarity(card) {
   const tone = resolveCardTone(card);
   if (tone === 'warn') return 'caution';
-  if (tone === 'good') return card?.reversed ? 'balanced' : 'favorable';
+  if (tone === 'good') return (card?.reversed || card?.isReversed) ? 'balanced' : 'favorable';
   return 'balanced';
 }
 
@@ -471,8 +591,9 @@ export function normalizeThaiPlanetKey(input) {
   const low = raw.toLowerCase();
   if (THAI_PLANET_NUMBERS[low]) return low;
   if (/^[1-8]$/.test(raw)) return NUMBER_TO_PLANET[Number(raw)];
+  if (/พุธ\s*\(?\s*กลางคืน|wednesday\s*night|\brahu\b|ราหู/i.test(raw)) return 'rahu';
   if (THAI_TEXT_TO_PLANET[raw]) return THAI_TEXT_TO_PLANET[raw];
-  const noPrefix = raw.replace(/^ดาว/, '').replace(/^วัน/, '').trim();
+  const noPrefix = raw.replace(/^(?:ดาว|วัน|พระ)+/, '').replace(/[()]/g, '').replace(/\s+/g, '').trim();
   return THAI_TEXT_TO_PLANET[noPrefix] || null;
 }
 
@@ -579,7 +700,8 @@ function resolvePairTextTag(elems, pairs, target) {
     }[target];
   }
   if (hasIdentical && !hasContrary) {
-    const dom = elems[0];
+    const identicalPair = pairs.find((p) => p.relation === 'identical');
+    const dom = identicalPair?.elemA || elems[0];
     const domLbl = getLocalizedAstroLabel('e', dom, target);
     return {
       key: 'identical',
@@ -746,12 +868,25 @@ export function analyzePositionalElementalDignity(cards = [], options = {}) {
   };
 }
 
+function isValidRefDateInput(refDate) {
+  if (refDate == null || refDate === '') return false;
+  if (refDate instanceof Date) return !Number.isNaN(refDate.getTime());
+  if (typeof refDate === 'string') {
+    const t = refDate.trim();
+    if (!t) return false;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) {
+      const [y, m, d] = t.split('-').map(Number);
+      const chk = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+      return chk.getUTCFullYear() === y && chk.getUTCMonth() === m - 1 && chk.getUTCDate() === d;
+    }
+    return !Number.isNaN(new Date(t).getTime());
+  }
+  return !Number.isNaN(new Date(refDate).getTime());
+}
+
 function isDateWithinDecanRange(refDate, range) {
-  if (!refDate || !Array.isArray(range) || range.length !== 4) return false;
-  const d = refDate instanceof Date ? refDate : new Date(refDate);
-  if (Number.isNaN(d.getTime())) return false;
-  const m = d.getMonth() + 1;
-  const day = d.getDate();
+  if (!isValidRefDateInput(refDate) || !Array.isArray(range) || range.length !== 4) return false;
+  const { month: m, day } = getBangkokCalendarParts(refDate);
   const [sm, sd, em, ed] = range;
   if (sm === em) return m === sm && day >= sd && day <= ed;
   if (sm < em) return (m === sm && day >= sd) || (m === em && day <= ed) || (m > sm && m < em);
@@ -770,7 +905,7 @@ export function getDecanTimingProfile(card, options = {}) {
   const modality = zodiac ? (ZODIAC_MODALITY[zodiac] || null) : null;
   const decanKey = zodiac && gd?.decan ? `${zodiac}_${gd.decan}` : '';
   const decanMeta = decanKey ? DECAN_36_METADATA[decanKey] : null;
-  const isDelayedByReversal = Boolean(card?.reversed);
+  const isDelayedByReversal = Boolean(card?.reversed || card?.isReversed);
   const isCurrentDecanWindow = decanMeta ? isDateWithinDecanRange(options?.referenceDate, decanMeta.range) : false;
 
   let paceTier = 'medium';
@@ -926,11 +1061,22 @@ const LENS_COPY = {
   }
 };
 
+function buildReadableCardRef(card, uid) {
+  if (!card) return card;
+  if (card.name && card.uid) return card;
+  let name = card.name;
+  if (!name && uid && uid.includes('_') && !uid.startsWith('M_')) {
+    const sep = uid.indexOf('_');
+    name = `${uid.slice(sep + 1)} of ${uid.slice(0, sep)}`;
+  }
+  return { ...card, uid: uid || card.uid, ...(name ? { name } : {}) };
+}
+
 /**
  * Diagnose a single reversed card through ONE constructive lens (blocked | internalized | delayed | excessive).
  */
 export function diagnoseReversedCard(card, options = {}) {
-  if (!card?.reversed) {
+  if (!card || (!card.reversed && !card.isReversed)) {
     return {
       isReversed: false,
       lens: null,
@@ -942,10 +1088,12 @@ export function diagnoseReversedCard(card, options = {}) {
     };
   }
   const target = normalizeLang(options?.lang);
-  const gd = getCardGd(card);
-  const rank = resolveCardRank(card);
-  const tone = resolveCardTone(card);
-  const elem = resolveCardElement(card);
+  const uid = resolveTarotUidEarly(card);
+  const resolvedSuit = card.suit || (uid.startsWith('M_') ? 'Major' : (uid.includes('_') ? uid.slice(0, uid.indexOf('_')) : 'Major'));
+  const normCard = buildReadableCardRef({ ...card, suit: resolvedSuit, reversed: true }, uid);
+  const rank = resolveCardRank(normCard);
+  const tone = resolveCardTone(normCard);
+  const elem = resolveCardElement(normCard);
   const posIndex = Number(options?.posIndex || 0);
   const totalCards = Number(options?.totalCards || 1);
   const posLabel = String(options?.posLabel || '').toLowerCase();
@@ -955,33 +1103,32 @@ export function diagnoseReversedCard(card, options = {}) {
   let lens = 'blocked';
   if (/internal|hidden|root|ภายใน|จิตใต้สำนึก|ซ่อน|内在|隐/.test(posLabel)) {
     lens = 'internalized';
-  } else if (/obstacle|challenge|อุปสรรค|ติดขัด|ปะทะ|阻碍/.test(posLabel) || hasContraryNeighbor) {
+  } else if (/obstacle|challenge|cross|test|อุปสรรค|ติดขัด|ปะทะ|阻碍|考验|压力/.test(posLabel) || hasContraryNeighbor) {
     lens = 'blocked';
-  } else if (['Knight', 'Five', 'Seven', 'Nine', 'Ten'].includes(rank) || ['M_15', 'M_16', 'M_7'].includes(card?.uid) || tone === 'warn') {
-    lens = (elem === 'water' || ['M_18', 'M_12', 'M_9'].includes(card?.uid)) ? 'internalized' : 'excessive';
-  } else if (elem === 'water' || ['M_2', 'M_9', 'M_18'].includes(card?.uid) || ['Queen', 'Page'].includes(rank)) {
+  } else if (['Knight', 'Five', 'Seven', 'Nine', 'Ten'].includes(rank) || ['M_15', 'M_16', 'M_7'].includes(uid) || tone === 'warn') {
+    lens = (elem === 'water' || ['M_18', 'M_12', 'M_9'].includes(uid)) ? 'internalized' : 'excessive';
+  } else if (elem === 'water' || ['M_2', 'M_9', 'M_18'].includes(uid) || ['Queen', 'Page'].includes(rank)) {
     lens = 'internalized';
-  } else if (elem === 'earth' || rank === 'Ace' || ['M_10', 'M_12'].includes(card?.uid) || (totalCards > 1 && posIndex === totalCards - 1)) {
+  } else if (elem === 'earth' || rank === 'Ace' || ['M_10', 'M_12'].includes(uid) || (totalCards > 1 && posIndex === totalCards - 1)) {
     lens = 'delayed';
   }
 
   const copy = LENS_COPY[lens];
-  const shortName = getCardShort(card, target);
-  const baseNuance = getReversedEnergyNuance(card, target);
+  const shortName = getCardShort(normCard, target);
+  const baseNuance = getReversedEnergyNuance({ ...normCard, tone }, target);
   const lensLabel = copy.label[target];
   const constructiveReframe = copy.reframe[target];
   const actionTrigger = copy.action[target];
 
   const shortClause = clipText(
-    target === 'en'
-      ? `${shortName} (${lensLabel}): ${constructiveReframe}`
-      : target === 'zh'
-        ? `${shortName}（${lensLabel}）：${constructiveReframe}`
-        : `${shortName} (${lensLabel}): ${constructiveReframe}`,
+    target === 'zh'
+      ? `${shortName}（${lensLabel}）：${constructiveReframe}`
+      : `${shortName} (${lensLabel}): ${constructiveReframe}`,
     95
   );
+  const revTag = target === 'en' ? 'Reversed' : target === 'zh' ? '逆位' : 'กลับหัว';
   const promptLine = clipText(
-    `${shortName} [กลับหัว / Reversed | ${lensLabel}]: ${constructiveReframe}${baseNuance ? ` · ${baseNuance}` : ''} -> ${actionTrigger}`,
+    `${shortName} [${revTag} | ${lensLabel}]: ${constructiveReframe}${baseNuance ? ` · ${baseNuance}` : ''} -> ${actionTrigger}`,
     160
   );
 
@@ -1003,21 +1150,24 @@ function classifyCourtRole(card, idx, total, questionProfile, target) {
   const topic = questionProfile?.topic || 'general';
   const subDomain = questionProfile?.subDomain || topic;
   const shortName = getCardShort(card, target);
+  const isRev = Boolean(card.reversed || card.isReversed);
 
   let roleType = 'querent_trait';
-  if (intent === 'other_person' || (total >= 10 && idx === 7)) {
+  if (total >= 10 && idx === 6) {
+    roleType = (intent === 'action' || intent === 'decision') ? 'needed_stance' : 'querent_trait';
+  } else if (intent === 'other_person' || (total >= 10 && idx === 7)) {
     roleType = 'other_person';
   } else if (intent === 'action' || intent === 'decision' || (total > 1 && idx === total - 1 && subDomain !== 'love')) {
     roleType = 'needed_stance';
-  } else if (topic === 'love' && idx === 0) {
+  } else if (topic === 'love' && total < 10 && idx === 0) {
     roleType = 'other_person';
   }
 
   const roleDesc = {
     other_person: {
-      th: `${shortName} แทนท่าที/ตัวตนอีกฝ่าย (${gd.subElement})${card.reversed ? ' ที่ยังกั๊กหรือไม่สม่ำเสมอ' : ' ที่แสดงออกชัด'}`,
-      en: `${shortName} reflects the other person's stance (${gd.subElement})${card.reversed ? ' currently guarded or uneven' : ''}`,
-      zh: `${shortName}反映对方当下的态度与处事风格（${gd.subElement}）${card.reversed ? '，目前略显保留' : ''}`
+      th: `${shortName} แทนท่าที/ตัวตนอีกฝ่าย (${gd.subElement})${isRev ? ' ที่ยังกั๊กหรือไม่สม่ำเสมอ' : ' ที่แสดงออกชัด'}`,
+      en: `${shortName} reflects the other person's stance (${gd.subElement})${isRev ? ' currently guarded or uneven' : ''}`,
+      zh: `${shortName}反映对方当下的态度与处事风格（${gd.subElement}）${isRev ? '，目前略显保留' : ''}`
     },
     needed_stance: {
       th: `${shortName} คือบทบาทที่เจ้าชะตาควรสวมใส่ (${gd.subElement}) เพื่อคุมเกมรอบนี้`,
@@ -1073,14 +1223,15 @@ export function analyzeSpreadCausalDynamics(cards = [], options = {}) {
     const gd = getCardGd(c);
     const shortName = getCardShort(c, target);
     const pol = getEffectivePolarity(c);
+    const isRev = Boolean(c.reversed || c.isReversed);
     if (gd?.category === 'major') {
-      majorAnchors.push({ index: idx, uid: c.uid, name: c.name, shortName, polarity: pol, reversed: Boolean(c.reversed) });
-    } else if (pol === 'caution' || c.reversed) {
-      pipFrictions.push({ index: idx, uid: c.uid, name: c.name, shortName, polarity: pol, reversed: Boolean(c.reversed) });
+      majorAnchors.push({ index: idx, uid: c.uid, name: c.name, shortName, polarity: pol, reversed: isRev });
+    } else if (pol === 'caution' || isRev) {
+      pipFrictions.push({ index: idx, uid: c.uid, name: c.name, shortName, polarity: pol, reversed: isRev });
     }
     const court = classifyCourtRole(c, idx, list.length, questionProfile, target);
     if (court) courtRoles.push(court);
-    if (c.reversed) {
+    if (isRev) {
       const neighbors = [list[idx - 1], list[idx + 1]].filter(Boolean);
       reversalDiagnoses.push(
         diagnoseReversedCard(c, {
@@ -1098,12 +1249,14 @@ export function analyzeSpreadCausalDynamics(cards = [], options = {}) {
   const pols = list.map((c) => getEffectivePolarity(c));
   const firstPol = pols[0];
   const lastPol = pols[pols.length - 1];
+  const cautionCount = pols.filter((p) => p === 'caution').length;
   let trajectory = 'pivot_crossroads';
   if (list.length === 1) trajectory = 'single_focus';
+  else if (list.length >= 10 && cautionCount >= Math.ceil(list.length / 2)) trajectory = 'compounding_strain';
   else if (firstPol === 'caution' && lastPol === 'favorable') trajectory = 'rising_recovery';
   else if (firstPol !== 'caution' && lastPol === 'caution') trajectory = 'late_check';
   else if (pols.every((p) => p === 'favorable')) trajectory = 'sustained_drive';
-  else if (pols.filter((p) => p === 'caution').length >= Math.ceil(list.length / 2)) trajectory = 'compounding_strain';
+  else if (cautionCount >= Math.ceil(list.length / 2)) trajectory = 'compounding_strain';
 
   let anchorClause = '';
   if (majorAnchors.length > 0 && pipFrictions.length > 0) {
@@ -1254,6 +1407,14 @@ export function evaluateThaiPlanetaryPair(planetA, planetB, options = {}) {
   };
 }
 
+const THAI_PAIR_TAG_LABELS = Object.freeze({
+  friend: { th: 'คู่มิตร', en: 'ally', zh: '益友' },
+  somphon: { th: 'คู่สมพล', en: 'synergy', zh: '合旺' },
+  element: { th: 'คู่ธาตุ', en: 'element', zh: '同气' },
+  enemy: { th: 'คู่ศัตรู', en: 'friction', zh: '冲克' },
+  same: { th: 'ทับเรือนเดิม', en: 'return', zh: '同位' }
+});
+
 /**
  * Target ONLY the 2-3 domain-relevant annual Thaksa houses + planetary pairs instead of dumping all 8 roles.
  * Guarantees `|`-delimited `ศรีจร=<...>` and `กาลกิณีจร=<...>` in separate segments for SC-09-01 compatibility.
@@ -1267,9 +1428,7 @@ export function selectDomainThaksaFocus(userProfile = {}, annualThaksa = null, q
     ? annualThaksa
     : (userProfile?.annualThaksa && Array.isArray(userProfile.annualThaksa.roles) ? userProfile.annualThaksa : null);
 
-  const birthPlanet = normalizeThaiPlanetKey(
-    userProfile?.planet || userProfile?.dayName || annual?.roles?.find((r) => r.role === 'บริวาร')?.planet
-  );
+  const birthPlanet = resolveBirthThaiPlanet(userProfile, annual);
   const fallingPlanet = normalizeThaiPlanetKey(annual?.fallingHouse?.planet);
   const birthVsFallingPair = (birthPlanet && fallingPlanet)
     ? evaluateThaiPlanetaryPair(birthPlanet, fallingPlanet, { lang: target })
@@ -1329,7 +1488,7 @@ export function selectDomainThaksaFocus(userProfile = {}, annualThaksa = null, q
   });
 
   const rawQ = String(questionProfile?.rawQuestion || '');
-  const hasCardCaution = cards.some((c) => getEffectivePolarity(c) === 'caution' || c?.reversed);
+  const hasCardCaution = cards.some((c) => getEffectivePolarity(c) === 'caution' || c?.reversed || c?.isReversed);
   const kalPlanet = normalizeThaiPlanetKey(annual?.kalakiniJon?.planet);
   const hitsKalakiniCard = Boolean(kalPlanet && cards.some((c) => normalizeThaiPlanetKey(getCardGd(c)?.planet) === kalPlanet));
   const includeKalakiniNote = Boolean(
@@ -1347,7 +1506,7 @@ export function selectDomainThaksaFocus(userProfile = {}, annualThaksa = null, q
     const siPlanetLbl = getLocalizedThaksaPlanetLabel(annual.siJon, target);
     const kalPlanetLbl = getLocalizedThaksaPlanetLabel(annual.kalakiniJon, target);
     const pairTag = birthVsFallingPair && birthVsFallingPair.primaryRelation !== 'neutral'
-      ? `(${birthVsFallingPair.relations.join('+')})`
+      ? `(${birthVsFallingPair.relations.map((r) => THAI_PAIR_TAG_LABELS[r]?.[target] || r).join('+')})`
       : '';
 
     const houseSegs = targetedAnnualHouses
@@ -1360,15 +1519,39 @@ export function selectDomainThaksaFocus(userProfile = {}, annualThaksa = null, q
           : `${getLocalizedThaksaRole(h.role, target, true)}=${pLbl}`;
       });
 
-    const studyExtra = domainKey === 'study' && target === 'th' ? ['พุธ/พฤหัสหนุนเรียน'] : [];
+    const studyExtra = (() => {
+      if (domainKey !== 'study') return [];
+      if (kalPlanet === 'mercury') {
+        return [target === 'en' ? 'Guard Mercury slips; use Jupiter discipline' : target === 'zh' ? '水星忌位防笔误，借木星条理稳住' : 'ระวังสื่อสาร/เอกสารพุธ(กาลกิณี) ใช้หลักพฤหัสหนุนเรียน'];
+      }
+      if (kalPlanet === 'jupiter') {
+        return [target === 'en' ? 'Check Jupiter scope; use Mercury precision' : target === 'zh' ? '木星忌位核计划，借水星专注提分' : 'เช็กแผนกว้างพฤหัส(กาลกิณี) ใช้ความละเอียดพุธหนุนเรียน'];
+      }
+      return [target === 'en' ? 'Mercury/Jupiter support study' : target === 'zh' ? '水星与木星助益学业' : 'พุธ/พฤหัสหนุนเรียน'];
+    })();
+
     const pairExtra = birthVsFallingPair?.summary && birthVsFallingPair.primaryRelation !== 'neutral'
       ? [clipText(birthVsFallingPair.summary, 88)]
       : [];
+
+    const rawAgeYung = Number(annual.ageYung);
+    const ageYung = Number.isFinite(rawAgeYung) && rawAgeYung >= 1 ? Math.round(rawAgeYung) : null;
+    const rawAgeComp = Number(annual.ageCompleted);
+    const ageCompleted = Number.isFinite(rawAgeComp) && rawAgeComp >= 0
+      ? Math.round(rawAgeComp)
+      : (ageYung !== null ? Math.max(0, ageYung - 1) : null);
+
     const header = target === 'en'
-      ? `Thaksa(${domainKey}, age ${annual.ageYung}): House=${fhPlanetLbl}${pairTag}`
+      ? (ageYung !== null
+          ? `Thaksa(${domainKey}, ageCompleted=${ageCompleted}/yr=${ageYung}): House=${fhPlanetLbl}${pairTag}`
+          : `Thaksa(${domainKey}): House=${fhPlanetLbl}${pairTag}`)
       : target === 'zh'
-        ? `行年重点(${domainKey}, 虚岁${annual.ageYung}): 落宫=${fhPlanetLbl}${pairTag}`
-        : `ทักษา(${domainKey} ${annual.ageYung}ปี): ภูมิ=${fh.dayName}(${fhPlanetLbl})${pairTag}`;
+        ? (ageYung !== null
+            ? `八宫虚岁${ageYung}(周岁${ageCompleted})(${domainKey}): 落宫=${fhPlanetLbl}${pairTag}`
+            : `八宫(${domainKey}): 落宫=${fhPlanetLbl}${pairTag}`)
+        : (ageYung !== null
+            ? `ทักษาอายุย่าง${ageYung}ปี(อายุเต็ม${ageCompleted})(${domainKey}): ภูมิ=${fh.dayName}(${fhPlanetLbl})${pairTag}`
+            : `ทักษา(${domainKey}): ภูมิ=${fh.dayName}(${fhPlanetLbl})${pairTag}`);
 
     // Always keep ศรีจร and กาลกิณีจร in isolated `|` segments so SC-09-01 never fails on any domain
     const siSeg = target === 'th'
@@ -1449,80 +1632,100 @@ const THAKSA_ROLES_CLOCKWISE = Object.freeze([
 const DOMAIN_WINDOW_SIGNALS = Object.freeze({
   love: Object.freeze({
     anchor: 'venus',
-    goodPlanets: ['venus', 'moon', 'jupiter'],
-    goodRoles: ['ศรี', 'บริวาร', 'มนตรี'],
+    primaryRoles: ['บริวาร', 'ศรี'],
+    goodPlanets: ['venus', 'moon'],
+    goodRoles: ['บริวาร', 'ศรี', 'มนตรี'],
     cautionPlanets: ['saturn', 'rahu']
   }),
   work: Object.freeze({
     anchor: 'sun',
-    goodPlanets: ['sun', 'mars', 'jupiter', 'mercury'],
-    goodRoles: ['เดช', 'อุตสาหะ', 'มนตรี', 'ศรี'],
+    primaryRoles: ['เดช', 'อุตสาหะ'],
+    goodPlanets: ['sun', 'mars', 'jupiter'],
+    goodRoles: ['เดช', 'อุตสาหะ', 'มนตรี'],
     cautionPlanets: ['rahu']
   }),
   money: Object.freeze({
-    anchor: 'jupiter',
-    goodPlanets: ['jupiter', 'venus', 'mercury', 'moon'],
+    anchor: 'mercury',
+    primaryRoles: ['มูละ', 'ศรี'],
+    goodPlanets: ['mercury', 'jupiter', 'venus'],
     goodRoles: ['มูละ', 'ศรี', 'มนตรี'],
     cautionPlanets: ['rahu', 'saturn']
   }),
   property: Object.freeze({
-    anchor: 'jupiter',
-    goodPlanets: ['jupiter', 'saturn', 'venus', 'moon'],
-    goodRoles: ['มูละ', 'ศรี', 'มนตรี'],
+    anchor: 'saturn',
+    primaryRoles: ['มูละ', 'เดช'],
+    goodPlanets: ['saturn', 'mercury', 'jupiter'],
+    goodRoles: ['มูละ', 'เดช', 'ศรี'],
     cautionPlanets: ['rahu', 'mars']
   }),
   study: Object.freeze({
     anchor: 'mercury',
+    primaryRoles: ['เดช', 'อุตสาหะ'],
     goodPlanets: ['mercury', 'jupiter'],
-    goodRoles: ['เดช', 'มนตรี', 'ศรี', 'อุตสาหะ'],
+    goodRoles: ['เดช', 'อุตสาหะ', 'มนตรี'],
     cautionPlanets: ['rahu']
   }),
   health: Object.freeze({
     anchor: 'moon',
-    goodPlanets: ['jupiter', 'moon', 'sun'],
+    primaryRoles: ['อายุ', 'ศรี'],
+    goodPlanets: ['moon', 'jupiter', 'sun'],
     goodRoles: ['อายุ', 'ศรี', 'มนตรี'],
     cautionPlanets: ['mars', 'saturn', 'rahu']
   }),
   family: Object.freeze({
     anchor: 'moon',
-    goodPlanets: ['moon', 'jupiter', 'venus'],
+    primaryRoles: ['บริวาร', 'มนตรี'],
+    goodPlanets: ['moon', 'venus', 'jupiter'],
     goodRoles: ['บริวาร', 'มนตรี', 'ศรี'],
     cautionPlanets: ['mars', 'saturn']
   }),
   self: Object.freeze({
     anchor: 'sun',
-    goodPlanets: ['jupiter', 'venus', 'sun'],
-    goodRoles: ['อายุ', 'ศรี', 'เดช'],
+    primaryRoles: ['อายุ', 'เดช'],
+    goodPlanets: ['sun', 'jupiter', 'venus'],
+    goodRoles: ['อายุ', 'เดช', 'ศรี'],
     cautionPlanets: ['saturn', 'rahu']
   }),
   general: Object.freeze({
     anchor: 'jupiter',
+    primaryRoles: ['ศรี', 'มนตรี'],
     goodPlanets: ['jupiter', 'venus', 'sun'],
     goodRoles: ['ศรี', 'เดช', 'มนตรี'],
     cautionPlanets: ['saturn', 'rahu']
   })
 });
 
-function resolveReferenceAgeYung(userProfile = {}, annual = null, referenceDate = new Date()) {
-  const directAge = Number(annual?.ageYung ?? userProfile?.annualThaksa?.ageYung);
-  if (Number.isFinite(directAge) && directAge >= 1) {
-    return Math.round(directAge);
-  }
-  const rawYear = Number(userProfile?.year ?? userProfile?.birthYear);
-  if (!Number.isFinite(rawYear) || rawYear <= 0) return null;
-  const adBirthYear = rawYear > 2400 ? rawYear - 543 : rawYear;
-  const ref = referenceDate instanceof Date && !Number.isNaN(referenceDate.getTime()) ? referenceDate : new Date();
-  let ageCompleted = ref.getFullYear() - adBirthYear;
-  const bm = Number(userProfile?.month ?? userProfile?.birthMonth);
-  const bd = Number(userProfile?.day ?? userProfile?.birthDay);
-  if (Number.isFinite(bm) && Number.isFinite(bd) && bm >= 1 && bd >= 1) {
-    const refMonth = ref.getMonth() + 1;
-    const refDay = ref.getDate();
-    if (refMonth < bm || (refMonth === bm && refDay < bd)) {
+function isLeapYearCE(y) {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+function resolveReferenceAgeYung(userProfile = {}, annual = null, refCal = getBangkokCalendarParts()) {
+  const birth = resolveBirthDateComponents(userProfile);
+  if (birth) {
+    const isFeb29 = birth.month === 2 && birth.day === 29;
+    const effMonth = isFeb29 && !isLeapYearCE(refCal.year) ? 3 : birth.month;
+    const effDay = isFeb29 && !isLeapYearCE(refCal.year) ? 1 : birth.day;
+    let ageCompleted = refCal.year - birth.gYear;
+    if (refCal.month < effMonth || (refCal.month === effMonth && refCal.day < effDay)) {
       ageCompleted -= 1;
     }
+    return Math.max(1, ageCompleted + 1);
   }
-  return Math.max(1, ageCompleted + 1);
+  const rawYear = Number(userProfile?.year ?? userProfile?.birthYear);
+  if (Number.isFinite(rawYear) && rawYear > 0) {
+    const adBirthYear = rawYear > 2400 ? rawYear - 543 : rawYear;
+    let ageCompleted = refCal.year - adBirthYear;
+    const bm = Number(userProfile?.month ?? userProfile?.birthMonth);
+    const bd = Number(userProfile?.day ?? userProfile?.birthDay);
+    if (Number.isFinite(bm) && Number.isFinite(bd) && bm >= 1 && bd >= 1) {
+      if (refCal.month < bm || (refCal.month === bm && refCal.day < bd)) {
+        ageCompleted -= 1;
+      }
+    }
+    return Math.max(1, ageCompleted + 1);
+  }
+  const directAge = Number(annual?.ageYung ?? userProfile?.annualThaksa?.ageYung);
+  return Number.isFinite(directAge) && directAge >= 1 ? Math.round(directAge) : null;
 }
 
 function parseBirthTimeInfo(birthTime) {
@@ -1544,6 +1747,41 @@ function isWednesdayNightBirthTime(birthTime) {
   return hour !== null && (hour >= 18 || hour < 6);
 }
 
+function upgradeWedNightPlanet(planet, userProfile = {}) {
+  if (planet !== 'mercury') return planet;
+  const wedPeriod = String(userProfile?.wednesdayPeriod || '').trim().toLowerCase();
+  const rawDayName = String(
+    userProfile?.dayName
+    || (typeof userProfile?.birthDay === 'string' ? userProfile.birthDay : '')
+    || ''
+  ).trim();
+  if (
+    isWednesdayNightBirthTime(userProfile?.birthTime)
+    || wedPeriod === 'night'
+    || /กลางคืน|night|rahu|ราหู/i.test(rawDayName)
+  ) {
+    return 'rahu';
+  }
+  return planet;
+}
+
+function resolveBirthThaiPlanet(userProfile = {}, annual = null) {
+  const explicitPlanet = normalizeThaiPlanetKey(userProfile?.planet);
+  if (explicitPlanet) {
+    return upgradeWedNightPlanet(explicitPlanet, userProfile);
+  }
+  const birth = resolveBirthDateComponents(userProfile);
+  if (birth) {
+    return resolveThaiDayAndRahu(userProfile, birth).birthPlanet;
+  }
+  const annualBriwan = normalizeThaiPlanetKey(
+    annual?.roles?.find((r) => r.role === 'บริวาร' || r.natalRole === 'บริวาร')?.planet
+  );
+  const dayPlanet = normalizeThaiPlanetKey(userProfile?.dayName);
+  const fallback = (dayPlanet === 'mercury' && annualBriwan === 'rahu') ? 'rahu' : (dayPlanet || annualBriwan);
+  return fallback ? upgradeWedNightPlanet(fallback, userProfile) : null;
+}
+
 /**
  * Walk 1..horizonYears clockwise along the traditional Thai Thaksa ring to identify peak and caution age windows.
  */
@@ -1558,20 +1796,10 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
     ? currentAnnualThaksa
     : (userProfile?.annualThaksa && Array.isArray(userProfile.annualThaksa.roles) ? userProfile.annualThaksa : null);
 
-  let birthPlanet = normalizeThaiPlanetKey(
-    userProfile?.planet || userProfile?.dayName || annual?.roles?.find((r) => r.role === 'บริวาร')?.planet
-  );
-  if (
-    birthPlanet === 'mercury' &&
-    (isWednesdayNightBirthTime(userProfile?.birthTime) || /กลางคืน|night|rahu|ราหู/i.test(String(userProfile?.dayName || '')))
-  ) {
-    birthPlanet = 'rahu';
-  }
-
-  const refDate = options?.referenceDate instanceof Date && !Number.isNaN(options.referenceDate.getTime())
-    ? options.referenceDate
-    : new Date();
-  const baseAgeYung = resolveReferenceAgeYung(userProfile, annual, refDate);
+  const birthPlanet = resolveBirthThaiPlanet(userProfile, annual);
+  const refCal = getBangkokCalendarParts(options?.referenceDate ?? new Date());
+  const baseAgeYung = resolveReferenceAgeYung(userProfile, annual, refCal);
+  const baseAgeCompleted = baseAgeYung ? Math.max(0, baseAgeYung - 1) : null;
   const natalRingIdx = birthPlanet ? THAKSA_RING_PLANETS.indexOf(birthPlanet) : -1;
 
   if (natalRingIdx < 0 || !baseAgeYung) {
@@ -1580,6 +1808,7 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
       horizonYears,
       birthPlanet: birthPlanet || null,
       baseAgeYung: baseAgeYung || null,
+      baseAgeCompleted,
       windows: [],
       peakWindows: [],
       cautionWindows: [],
@@ -1588,11 +1817,12 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
     };
   }
 
-  const refYear = refDate.getFullYear();
+  const refYear = refCal.year;
   const windows = [];
 
   for (let offset = 1; offset <= horizonYears; offset += 1) {
     const ageYung = baseAgeYung + offset;
+    const ageCompleted = Math.max(0, ageYung - 1);
     const walkOffset = (ageYung - 1) % 8;
     const fallingRingIdx = (natalRingIdx + walkOffset) % 8;
     const fallingPlanet = THAKSA_RING_PLANETS[fallingRingIdx];
@@ -1604,25 +1834,31 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
     const pairWithAnchor = evaluateThaiPlanetaryPair(fallingPlanet, sig.anchor, { lang: target });
     const siPairWithBirth = evaluateThaiPlanetaryPair(birthPlanet, siJonPlanet, { lang: target });
 
+    const primaryRoles = Array.isArray(sig.primaryRoles) ? sig.primaryRoles : [];
     let score = 0;
-    if (pairWithBirth.isSupportive) score += 2.5;
-    else if (pairWithBirth.relations.includes('same')) score += 1.0;
-    if (pairWithBirth.isFriction) score -= 2.2;
+    if (pairWithBirth.isSupportive) score += 1.3;
+    else if (pairWithBirth.relations.includes('same')) score += 0.6;
+    if (pairWithBirth.isFriction) score -= 1.6;
 
-    if (natalRoleOfYear === 'ศรี') score += 2.4;
-    else if (sig.goodRoles.includes(natalRoleOfYear)) score += 1.2;
-    else if (natalRoleOfYear === 'กาลกิณี') score -= 2.4;
+    if (primaryRoles.includes(natalRoleOfYear)) score += 2.4;
+    else if (sig.goodRoles.includes(natalRoleOfYear)) score += 1.1;
+    else if (natalRoleOfYear === 'กาลกิณี') score -= 2.2;
 
-    if (sig.goodPlanets.includes(fallingPlanet)) score += 1.8;
-    if (sig.goodPlanets.includes(siJonPlanet)) score += 1.0;
-    if (siPairWithBirth.isSupportive) score += 0.8;
-    if (pairWithAnchor.isSupportive) score += 0.8;
-    if (kalakiniJonPlanet === sig.anchor) score -= 0.9;
-    if (sig.cautionPlanets.includes(fallingPlanet) && !pairWithBirth.isSupportive) score -= 1.0;
+    if (fallingPlanet === sig.anchor) score += 2.5;
+    else if (sig.goodPlanets.includes(fallingPlanet)) score += 1.4;
+
+    if (siJonPlanet === sig.anchor) score += 1.3;
+    else if (sig.goodPlanets.includes(siJonPlanet)) score += 0.7;
+
+    if (pairWithAnchor.isSupportive) score += 1.0;
+    if (siPairWithBirth.isSupportive) score += 0.5;
+    if (kalakiniJonPlanet === sig.anchor) score -= 1.2;
+    if (sig.cautionPlanets.includes(fallingPlanet) && !pairWithBirth.isSupportive) score -= 0.9;
 
     windows.push({
       yearsAhead: offset,
       ageYung,
+      ageCompleted,
       calendarYearAD: refYear + offset,
       calendarYearBE: refYear + offset + 543,
       fallingPlanet,
@@ -1638,7 +1874,8 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
 
   const byBest = [...windows].sort((a, b) => b.score - a.score || a.ageYung - b.ageYung);
   const positiveBest = byBest.filter((w) => w.score > 0);
-  const peakWindows = (positiveBest.length >= 2 ? positiveBest : byBest).slice(0, 2);
+  const nonNegBest = byBest.filter((w) => w.score >= 0);
+  const peakWindows = (positiveBest.length >= 2 ? positiveBest : nonNegBest).slice(0, 2);
 
   const byWorst = [...windows].sort((a, b) => a.score - b.score || a.ageYung - b.ageYung);
   const cautionWindows = byWorst.filter((w) => w.score < 0).slice(0, 1);
@@ -1652,42 +1889,42 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
 
   if (w1) {
     if (target === 'en') {
-      const p2 = w2 ? ` and age ${w2.ageYung} (${w2.fallingLabel})` : '';
-      const cSeg = c1 ? ` | Caution: age ${c1.ageYung} (${c1.fallingLabel}/${c1.natalRoleLabel})` : '';
+      const p2 = w2 ? ` and age ${w2.ageCompleted} (Thaksa-yr ${w2.ageYung}, ${w2.calendarYearAD}, ${w2.fallingLabel})` : '';
+      const cSeg = c1 ? ` | Caution: age ${c1.ageCompleted} (yr ${c1.ageYung}, ${c1.fallingLabel}/${c1.natalRoleLabel})` : '';
       compactPromptLine = clipText(
-        `Upcoming ${horizonYears}y Thaksa (${domainKey}): Peak at age ${w1.ageYung} (${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
+        `Upcoming ${horizonYears}y Thaksa (${domainKey}): Peak age ${w1.ageCompleted} (Thaksa-yr ${w1.ageYung}, ${w1.calendarYearAD}, ${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
         220
       );
       shortOfflineClause = clipText(
         w2
-          ? `Thaksa opens strongest around age ${w1.ageYung}, then age ${w2.ageYung}`
-          : `Thaksa opens strongest around age ${w1.ageYung}`,
+          ? `Thaksa opens strongest at age ${w1.ageCompleted} (yr ${w1.ageYung}) and age ${w2.ageCompleted}`
+          : `Thaksa opens strongest at age ${w1.ageCompleted} (Thaksa-yr ${w1.ageYung})`,
         95
       );
     } else if (target === 'zh') {
-      const p2 = w2 ? `与虚岁${w2.ageYung}岁(${w2.fallingLabel})` : '';
-      const cSeg = c1 ? ` | 宜守: 虚岁${c1.ageYung}岁(${c1.fallingLabel})` : '';
+      const p2 = w2 ? `与周岁${w2.ageCompleted}岁(虚岁${w2.ageYung}, ${w2.fallingLabel})` : '';
+      const cSeg = c1 ? ` | 宜守: 周岁${c1.ageCompleted}岁(虚岁${c1.ageYung}, ${c1.fallingLabel})` : '';
       compactPromptLine = clipText(
-        `未来${horizonYears}年行年(${domainKey}): 契机旺点在虚岁${w1.ageYung}岁(${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
+        `未来${horizonYears}年行年(${domainKey}): 契机旺点在周岁${w1.ageCompleted}岁(虚岁${w1.ageYung}, ${w1.calendarYearAD}年, ${w1.fallingLabel}/${w1.natalRoleLabel})${p2}${cSeg}`,
         220
       );
       shortOfflineClause = clipText(
         w2
-          ? `行年推算契机最明在虚岁${w1.ageYung}岁前后，其次${w2.ageYung}岁`
-          : `行年推算契机最明在虚岁${w1.ageYung}岁前后`,
+          ? `行年契机最明在周岁${w1.ageCompleted}岁(虚岁${w1.ageYung})与${w2.ageCompleted}岁前后`
+          : `行年契机最明在周岁${w1.ageCompleted}岁(虚岁${w1.ageYung})前后`,
         95
       );
     } else {
-      const p2 = w2 ? ` และอายุ ${w2.ageYung} ปี (${w2.fallingLabel}/${w2.natalRoleOfYear})` : '';
-      const cSeg = c1 ? ` | ช่วงชะลอ: อายุ ${c1.ageYung} ปี (${c1.fallingLabel}/${c1.natalRoleOfYear})` : '';
+      const p2 = w2 ? ` และอายุ ${w2.ageCompleted} ปี (ทักษาจร ${w2.ageYung}, พ.ศ. ${w2.calendarYearBE}, ${w2.fallingLabel}/${w2.natalRoleOfYear})` : '';
+      const cSeg = c1 ? ` | ช่วงชะลอ: อายุ ${c1.ageCompleted} ปี (ทักษาจร ${c1.ageYung}, ${c1.fallingLabel}/${c1.natalRoleOfYear})` : '';
       compactPromptLine = clipText(
-        `เกณฑ์ทักษา ${horizonYears} ปีข้างหน้า (${domainKey}): เด่นช่วงอายุ ${w1.ageYung} ปี (${w1.fallingLabel}/${w1.natalRoleOfYear})${p2}${cSeg}`,
+        `เกณฑ์ทักษา ${horizonYears} ปีข้างหน้า (${domainKey}): เด่นช่วงอายุ ${w1.ageCompleted} ปี (ทักษาจร ${w1.ageYung}, พ.ศ. ${w1.calendarYearBE}, ${w1.fallingLabel}/${w1.natalRoleOfYear})${p2}${cSeg}`,
         220
       );
       shortOfflineClause = clipText(
         w2
-          ? `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageYung} ปี และอีกครั้งช่วงอายุ ${w2.ageYung} ปี`
-          : `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageYung} ปี`,
+          ? `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageCompleted} ปี (ทักษาจร ${w1.ageYung}) และอายุ ${w2.ageCompleted} ปี`
+          : `เกณฑ์ทักษาเปิดชัดช่วงอายุ ${w1.ageCompleted} ปี (ทักษาจร ${w1.ageYung})`,
         95
       );
     }
@@ -1698,6 +1935,7 @@ export function computeUpcomingThaksaWindows(userProfile = {}, currentAnnualThak
     horizonYears,
     birthPlanet,
     baseAgeYung,
+    baseAgeCompleted,
     windows,
     peakWindows,
     cautionWindows,
@@ -1805,9 +2043,16 @@ function mod7OneBased(n) {
 }
 
 function parseStrictInt(val) {
-  if (typeof val === 'number') return Number.isFinite(val) ? Math.trunc(val) : NaN;
+  if (typeof val === 'number') return Number.isInteger(val) ? val : NaN;
   if (typeof val === 'string' && /^\s*\d+\s*$/.test(val)) return parseInt(val, 10);
   return NaN;
+}
+
+function isValidGregorianYmd(y, m, d) {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
+  if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  return !Number.isNaN(dt.getTime()) && dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 function resolveBirthDateComponents(user = {}) {
@@ -1835,16 +2080,13 @@ function resolveBirthDateComponents(user = {}) {
   }
   if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(rawYear)) return null;
   const gYear = rawYear > 2400 ? rawYear - 543 : rawYear;
-  if (day < 1 || day > 31 || month < 1 || month > 12 || gYear < 1800 || gYear > 2200) return null;
-  const dt = new Date(gYear, month - 1, day);
-  if (Number.isNaN(dt.getTime()) || dt.getFullYear() !== gYear || dt.getMonth() !== month - 1 || dt.getDate() !== day) {
-    return null;
-  }
+  if (gYear < 1800 || gYear > 2200 || !isValidGregorianYmd(gYear, month, day)) return null;
+  const dt = new Date(Date.UTC(gYear, month - 1, day, 12, 0, 0));
   return { day, month, rawYear, gYear, dt };
 }
 
 function resolveThaiDayAndRahu(userProfile = {}, birth) {
-  const gregDow = birth.dt.getDay();
+  const gregDow = birth.dt.getUTCDay();
   const { hour, isNightKeyword } = parseBirthTimeInfo(userProfile?.birthTime);
   const birthDayLabel = typeof userProfile?.birthDay === 'string' && !Number.isFinite(parseStrictInt(userProfile.birthDay))
     ? userProfile.birthDay
@@ -1853,6 +2095,7 @@ function resolveThaiDayAndRahu(userProfile = {}, birth) {
   const wedPeriod = String(userProfile?.wednesdayPeriod || '').trim().toLowerCase();
   const explicitRahuName = /ราหู|พุธกลางคืน|rahu|night/i.test(rawDayName);
   const explicitPlanet = rawDayName ? normalizeThaiPlanetKey(rawDayName) : null;
+  const profilePlanet = normalizeThaiPlanetKey(userProfile?.planet);
 
   let thaiDow = gregDow;
   let isRahuBirth = false;
@@ -1862,14 +2105,16 @@ function resolveThaiDayAndRahu(userProfile = {}, birth) {
     isRahuBirth = true;
   } else if (explicitPlanet && THAI_DOW_TO_PLANET.includes(explicitPlanet)) {
     thaiDow = THAI_DOW_TO_PLANET.indexOf(explicitPlanet);
-    if (thaiDow === 3 && ((hour !== null && (hour >= 18 || hour < 6)) || isNightKeyword || wedPeriod === 'night')) {
+    if (
+      thaiDow === 3
+      && ((hour !== null && (hour >= 18 || hour < 6)) || isNightKeyword || wedPeriod === 'night' || profilePlanet === 'rahu')
+    ) {
       isRahuBirth = true;
     }
   } else {
     if (hour !== null && hour < 6) {
       thaiDow = (gregDow + 6) % 7;
     }
-    const profilePlanet = normalizeThaiPlanetKey(userProfile?.planet);
     if (
       thaiDow === 3
       && ((hour !== null && (hour >= 18 || hour < 6)) || isNightKeyword || wedPeriod === 'night' || profilePlanet === 'rahu')
@@ -1984,7 +2229,7 @@ export function computeThaiLunarDate(gYear, month, day) {
   const y = Number(gYear);
   const m = Number(month);
   const d = Number(day);
-  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+  if (!isValidGregorianYmd(y, m, d)) return null;
   const targetJdn = gregorianToJdn(y, m, d);
   const years = buildThaiLunarYearTable();
   let lo = 0;
@@ -2078,8 +2323,12 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
     : (thaiLunarDate?.thaiLunarMonth || ((birth.month % 12) + 1));
   const monthBase = mod7OneBased(thaiLunarMonth);
 
-  const thaiZodiacYearAD = (!hasExplicitLunar && thaiLunarDate)
-    ? thaiLunarDate.thaiZodiacYearAD
+  const thaiZodiacYearAD = thaiLunarDate
+    ? (hasExplicitLunar && explicitLunar >= 5 && thaiLunarDate.thaiLunarMonth < 5
+        ? thaiLunarDate.thaiLunarBE - 543
+        : (hasExplicitLunar && explicitLunar < 5 && thaiLunarDate.thaiLunarMonth >= 5
+            ? thaiLunarDate.thaiLunarBE - 544
+            : thaiLunarDate.thaiZodiacYearAD))
     : ((birth.month < 4 || (birth.month === 4 && birth.day < 13)) ? birth.gYear - 1 : birth.gYear);
   const lunarCalendarSource = hasExplicitLunar
     ? 'explicit_override'
@@ -2172,7 +2421,7 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
     const b9Planet = NUMBER_TO_PLANET[row9[cIdxCell]];
     const cellPlanet = NUMBER_TO_PLANET[rows[rIdxCell][cIdxCell]];
 
-    if (BASE4_CAUTION_NUMS.has(b4Val) && isEnemyPlanet(birthPlanet, b9Planet)) {
+    if (BASE4_CAUTION_NUMS.has(b4Val) && (isEnemyPlanet(birthPlanet, b9Planet) || isEnemyPlanet(cellPlanet, b9Planet))) {
       const msg = target === 'en'
         ? `${houseObj.en} meets ${b4Meta.en} against Base 9 ${getLocalizedAstroLabel('p', b9Planet, target)}`
         : target === 'zh'
@@ -2272,7 +2521,7 @@ export function computeThai7Number9Base(userProfile = {}, questionProfile = {}, 
   );
 
   let shortOfflineClause = '';
-  if (h0.hasCautionSignal || (h0.base4Tone === 'caution' && cautionSignals.length > 0)) {
+  if (h0.hasCautionSignal || h0.base4Tone === 'caution') {
     shortOfflineClause = clipText(
       target === 'en'
         ? `7N9B ${h0.houseEn} hits ${h0.base4Tag}; verify details calmly first`
@@ -2529,28 +2778,8 @@ function digitSum(n) {
   return total;
 }
 
-function resolveTarotUid(card) {
-  if (!card || typeof card !== 'object') return '';
-  if (card.uid) return String(card.uid).trim();
-  const name = String(card.name || card.en || '').trim();
-  if (name) {
-    const mIdx = MAJOR_ARCANA_QUINT_META.findIndex(([en]) => en.toLowerCase() === name.toLowerCase());
-    if (mIdx >= 0) return `M_${mIdx}`;
-    const mm = name.match(/^([A-Za-z]+)\s+of\s+(Wands|Cups|Swords|Pentacles)$/i);
-    if (mm) {
-      const rankCap = mm[1][0].toUpperCase() + mm[1].slice(1).toLowerCase();
-      const suitCap = mm[2][0].toUpperCase() + mm[2].slice(1).toLowerCase();
-      return `${suitCap}_${rankCap}`;
-    }
-  }
-  if (Number.isInteger(card.id) && card.id >= 0 && card.id <= 21) {
-    return `M_${card.id}`;
-  }
-  return '';
-}
-
 function resolveTarotNumericValue(card) {
-  const uid = resolveTarotUid(card);
+  const uid = resolveTarotUidEarly(card);
   if (uid.startsWith('M_')) {
     const num = parseInt(uid.slice(2), 10);
     return Number.isInteger(num) && num >= 0 && num <= 21 ? num : null;
@@ -2565,7 +2794,7 @@ function resolveTarotNumericValue(card) {
 }
 
 function resolveCardSephirah(card) {
-  const uid = resolveTarotUid(card);
+  const uid = resolveTarotUidEarly(card);
   if (uid.startsWith('M_')) {
     const majorId = parseInt(uid.slice(2), 10);
     if (Number.isInteger(majorId) && majorId >= 0 && majorId <= 21) {
@@ -2622,25 +2851,26 @@ export function computeTarotQuintessence(cards = [], options = {}) {
     const seph = resolveCardSephirah(c);
     if (seph !== null) sephirothVals.push(seph);
 
-    const uid = resolveTarotUid(c);
+    const uid = resolveTarotUidEarly(c);
     const sepIdx = uid.indexOf('_');
     if (sepIdx > 0) {
       const suit = uid.slice(0, sepIdx);
       const rank = uid.slice(sepIdx + 1);
       const courtMeta = COURT_SHADOW_GIFT_META[`${suit}_${rank}`];
       if (courtMeta) {
-        const cardElem = resolveCardElement(c) || SUIT_FALLBACK_ELEMENT[suit];
+        const readableCard = buildReadableCardRef(c, uid);
+        const cardElem = resolveCardElement(readableCard) || SUIT_FALLBACK_ELEMENT[suit];
         const neighbors = [list[idx - 1], list[idx + 1]].filter(Boolean);
         const hasWarnOrContraryNeighbor = neighbors.some((nb) => (
           resolveCardTone(nb) === 'warn'
           || classifyElementPair(cardElem, resolveCardElement(nb)).relation === 'contrary'
         ));
         const isShadowActive = Boolean(
-          c.reversed || c.isReversed || resolveCardTone(c) === 'warn' || hasWarnOrContraryNeighbor
+          c.reversed || c.isReversed || resolveCardTone(readableCard) === 'warn' || hasWarnOrContraryNeighbor
         );
         courtShadowToGift.push({
           cardUid: uid,
-          shortName: getCardShort({ ...c, uid }, target),
+          shortName: getCardShort(readableCard, target),
           suit,
           rank,
           isShadowActive,
@@ -2712,10 +2942,10 @@ export function computeTarotQuintessence(cards = [], options = {}) {
 
   const courtPart = primaryCourt
     ? (target === 'en'
-        ? ` | ${primaryCourt.shortName}: ${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 34)}`
+        ? ` | ${primaryCourt.shortName}: ${clipWordSafe(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 38, 'en')}`
         : target === 'zh'
-          ? ` | ${primaryCourt.shortName}:${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 18)}`
-          : ` | ${primaryCourt.shortName}: ${clipText(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 34)}`)
+          ? ` | ${primaryCourt.shortName}:${clipWordSafe(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 18, 'zh')}`
+          : ` | ${primaryCourt.shortName}: ${clipWordSafe(primaryCourt.isShadowActive ? primaryCourt.shadow : primaryCourt.gift, 38, 'th')}`)
     : '';
 
   const compactPromptLine = clipText(
@@ -2851,13 +3081,25 @@ function getDignityLabel(planetKey, signIdx, lang) {
 }
 
 function coerceTransitRefDate(ref) {
-  if (ref instanceof Date && !Number.isNaN(ref.getTime())) return ref;
-  if (typeof ref === 'string') {
-    const m = ref.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0);
-  }
-  const d = ref != null ? new Date(ref) : new Date();
-  return Number.isNaN(d.getTime()) ? new Date() : d;
+  return getBangkokCalendarParts(ref);
+}
+
+function computeRawSlowPlanetLongitudes(jd) {
+  const T = (jd - 2451545.0) / 36525;
+  const ay = lahiriAyanamsaDeg(jd);
+  const earth = helioXY(J2000_EL.earth, T);
+  const jupXY = helioXY(J2000_EL.jupiter, T);
+  const satXY = helioXY(J2000_EL.saturn, T);
+  return {
+    ay,
+    jupiter: Math.atan2(jupXY.y - earth.y, jupXY.x - earth.x) * (180 / Math.PI) - ay,
+    saturn: Math.atan2(satXY.y - earth.y, satXY.x - earth.x) * (180 / Math.PI) - ay,
+    rahu: (125.04452 - 1934.136261 * T + 0.0020708 * T * T) - ay
+  };
+}
+
+function signedDegDiff(nextDeg, curDeg) {
+  return ((((nextDeg - curDeg) + 540) % 360) + 360) % 360 - 180;
 }
 
 /**
@@ -2867,34 +3109,39 @@ function coerceTransitRefDate(ref) {
 export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate = new Date(), options = {}) {
   const target = normalizeLang(options?.lang);
   const birth = resolveBirthDateComponents(userProfile);
-  const ref = coerceTransitRefDate(referenceDate);
-  const refY = ref.getFullYear();
-  const refM = ref.getMonth() + 1;
-  const refD = ref.getDate();
-  const referenceDateISO = `${refY}-${String(refM).padStart(2, '0')}-${String(refD).padStart(2, '0')}`;
+  const refCal = coerceTransitRefDate(referenceDate);
+  const { year: refY, month: refM, day: refD, isoDate: referenceDateISO } = refCal;
 
   const refJd = dateToJD(refY, refM, refD, 5); // 12:00 BKK = 05:00 UTC
-  const refT = (refJd - 2451545.0) / 36525;
-  const refAy = lahiriAyanamsaDeg(refJd);
-  const refEarth = helioXY(J2000_EL.earth, refT);
+  const nowPos = computeRawSlowPlanetLongitudes(refJd);
+  const nextPos = computeRawSlowPlanetLongitudes(refJd + 1);
+  const refAy = nowPos.ay;
 
-  const calcPlanet = (planetKey, lonDeg) => {
+  const calcPlanet = (planetKey) => {
+    const lonDeg = nowPos[planetKey];
     const signIdx = Math.floor(normDeg360(lonDeg) / 30);
     const sign = SIDEREAL_SIGNS[signIdx];
     const degInSign = Number((normDeg360(lonDeg) % 30).toFixed(1));
     const dignity = getDignityLabel(planetKey, signIdx, target);
-    return { planetKey, longitude: Number(normDeg360(lonDeg).toFixed(2)), signIdx, sign, degInSign, dignity };
+    const speedDegPerDay = Number(signedDegDiff(nextPos[planetKey], lonDeg).toFixed(4));
+    const isRetrograde = planetKey === 'rahu' ? true : speedDegPerDay < 0;
+    const isStationary = planetKey !== 'rahu' && Math.abs(speedDegPerDay) < 0.012;
+    return {
+      planetKey,
+      longitude: Number(normDeg360(lonDeg).toFixed(2)),
+      signIdx,
+      sign,
+      degInSign,
+      dignity,
+      speedDegPerDay,
+      isRetrograde,
+      isStationary
+    };
   };
 
-  const jupXY = helioXY(J2000_EL.jupiter, refT);
-  const satXY = helioXY(J2000_EL.saturn, refT);
-  const jupLon = Math.atan2(jupXY.y - refEarth.y, jupXY.x - refEarth.x) * (180 / Math.PI) - refAy;
-  const satLon = Math.atan2(satXY.y - refEarth.y, satXY.x - refEarth.x) * (180 / Math.PI) - refAy;
-  const rahuLon = (125.04452 - 1934.136261 * refT + 0.0020708 * refT * refT) - refAy;
-
-  const jupiter = calcPlanet('jupiter', jupLon);
-  const saturn = calcPlanet('saturn', satLon);
-  const rahu = calcPlanet('rahu', rahuLon);
+  const jupiter = calcPlanet('jupiter');
+  const saturn = calcPlanet('saturn');
+  const rahu = calcPlanet('rahu');
 
   let birthSunSign = null;
   if (birth) {
@@ -2927,20 +3174,23 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
   const fmtItem = (lbl, tr) => {
     const signNm = target === 'en' ? tr.sign.en : target === 'zh' ? tr.sign.zh : tr.sign.shortTh;
     const digTag = tr.dignity ? `[${tr.dignity}]` : '';
+    const rxTag = tr.planetKey !== 'rahu' && tr.isRetrograde
+      ? (target === 'en' ? '[R]' : target === 'zh' ? '[逆行]' : '[พักร์]')
+      : '';
     const houseTag = tr.relativeHouse ? `->ภพ${tr.relativeHouse}(${tr.houseMeaning})` : '';
     const houseEn = tr.relativeHouse ? `->H${tr.relativeHouse}(${tr.houseMeaning})` : '';
     const houseZh = tr.relativeHouse ? `->第${tr.relativeHouse}宫(${tr.houseMeaning})` : '';
-    if (target === 'en') return `${lbl} in ${signNm}${digTag}${houseEn}`;
-    if (target === 'zh') return `${lbl}在${signNm}${digTag}${houseZh}`;
-    return `${lbl}จร${signNm}${digTag}${houseTag}`;
+    if (target === 'en') return `${lbl} in ${signNm}${digTag}${rxTag}${houseEn}`;
+    if (target === 'zh') return `${lbl}在${signNm}${digTag}${rxTag}${houseZh}`;
+    return `${lbl}จร${signNm}${digTag}${rxTag}${houseTag}`;
   };
 
   const compactPromptLine = clipText(
     target === 'en'
-      ? `Sidereal Transits (${referenceDateISO}${birthSunSign ? `, Birth Sun=${birthSunSign.en}` : ''}): ${fmtItem('Jupiter', transits.jupiter)} | ${fmtItem('Saturn', transits.saturn)} | ${fmtItem('Rahu', transits.rahu)}`
+      ? `Sidereal Transits (${referenceDateISO}${birthSunSign ? `, Lahiri Sun=${birthSunSign.en}` : ''}): ${fmtItem('Jupiter', transits.jupiter)} | ${fmtItem('Saturn', transits.saturn)} | ${fmtItem('Rahu', transits.rahu)}`
       : target === 'zh'
-        ? `实时恒星行运(${referenceDateISO}${birthSunSign ? `, 本命太阳=${birthSunSign.zh}` : ''}): ${fmtItem('木星', transits.jupiter)} | ${fmtItem('土星', transits.saturn)} | ${fmtItem('罗睺', transits.rahu)}`
-        : `ดาวจรใหญ่จริงวันนี้ (${referenceDateISO}${birthSunSign ? `, ลัคนาอาทิตย์กำเนิด=${birthSunSign.th}` : ''}): ${fmtItem('พฤหัส', transits.jupiter)} | ${fmtItem('เสาร์', transits.saturn)} | ${fmtItem('ราหู', transits.rahu)}`,
+        ? `实时恒星行运(${referenceDateISO}${birthSunSign ? `, 恒星本命太阳=${birthSunSign.zh}` : ''}): ${fmtItem('木星', transits.jupiter)} | ${fmtItem('土星', transits.saturn)} | ${fmtItem('罗睺', transits.rahu)}`
+        : `ดาวจรใหญ่จริงวันนี้ (${referenceDateISO}${birthSunSign ? `, อาทิตย์กำเนิดนิรายนะลาหิรี=${birthSunSign.th}` : ''}): ${fmtItem('พฤหัส', transits.jupiter)} | ${fmtItem('เสาร์', transits.saturn)} | ${fmtItem('ราหู', transits.rahu)}`,
     280
   );
 

@@ -392,15 +392,24 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
         'gemini-4-hydrogen',
         'gemini-3.8-flash',
         'gemini-3.5-flash',
+        'gemini-3-flash-preview',
+        'gemini-2.5-flash',
         'gemini-3.5-flash-lite'
       ]);
       assert.deepEqual(FAST_GEMINI_MODEL_ORDER, [
         'gemini-3.5-flash',
+        'gemini-3-flash-preview',
+        'gemini-2.5-flash',
         'gemini-3.5-flash-lite',
         'gemini-3.8-flash',
         'gemini-4-hydrogen'
       ]);
-      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
+      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3-flash-preview'), true);
+      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), true);
+      assert.ok(
+        GEMINI_MODEL_ORDER.indexOf('gemini-2.5-flash') < GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash-lite'),
+        'Full Flash models must precede flash-lite'
+      );
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3.6-flash'), false);
 
       const h4 = buildModelGenerateConfig('gemini-4-hydrogen');

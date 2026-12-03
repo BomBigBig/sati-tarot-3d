@@ -16,16 +16,20 @@ import { GoogleGenAI } from '@google/genai';
 import { hydrateDeckCards } from '../src/data/tarot78.js';
 import {
   getLocalizedCardData,
+  getLocalizedCelticPositions,
+  getLocalizedFuture10Positions,
   getSpread3PresetInfo,
   inferDynamicSpread3Lens
 } from '../src/data/tarot78I18n.js';
 import {
   computeAnnualThaksa,
   computeAstroCardIntersection,
+  computeNatalProfile,
   detectTopicAndIntent,
   getThaksaColorGuidance
 } from '../src/engine/satiBrain.js';
 import {
+  getBangkokCalendarParts,
   analyzePositionalElementalDignity,
   getDecanTimingProfile,
   diagnoseReversedCard,
@@ -38,6 +42,7 @@ import {
 } from '../src/engine/divinationScience.js';
 import {
   buildMindfulCommunicationPlan,
+  detectSelfRoastIntent,
   formatMindfulPromptBlock
 } from '../src/engine/satiPsychology.js';
 
@@ -54,15 +59,19 @@ export const GEMINI_MODEL_ORDER = [
   'gemini-4-hydrogen',
   'gemini-3.8-flash',
   'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
   'gemini-3.5-flash-lite'
 ];
 export const FAST_GEMINI_MODEL_ORDER = [
   'gemini-3.5-flash',
+  'gemini-3-flash-preview',
+  'gemini-2.5-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen'
 ];
-const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i;
+const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand|timeout|timed[\s-]*out|ETIMEDOUT|ECONNRESET|AbortError/i;
 const modelCooldownUntil = new Map();
 
 export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMINI_MODEL) {
@@ -70,16 +79,44 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
   const spreadArr = Array.isArray(safeBody.activeSpread) && safeBody.activeSpread.length > 0
     ? safeBody.activeSpread
     : (Array.isArray(safeBody.cards) ? safeBody.cards : []);
-  const isTenCard = Boolean(safeBody.isNatal10) || Boolean(safeBody.isFuture10) || spreadArr.length >= 10;
+  const spreadTypeNorm = String(safeBody.spreadType || '').trim().toLowerCase();
+  const isTenCard = Boolean(safeBody.isNatal10)
+    || Boolean(safeBody.isFuture10)
+    || spreadTypeNorm === 'natal10'
+    || spreadTypeNorm === 'future10'
+    || spreadArr.length >= 10;
   const qText = String(safeBody.question || '').trim();
   const intent = safeBody.questionProfile?.intent || '';
+  const subDomain = safeBody.questionProfile?.subDomain || safeBody.questionProfile?.topic || '';
   const isDecision = intent === 'decision'
-    || /(ควร.*หรือ|ดีไหม\s*หรือ|ย้าย.*หรือ.*อยู่ต่อ|ลาออก.*หรือ|เลือกทางไหน|ระหว่าง.*กับ|should i .* or |stay or |switch or |还是|或者)/i.test(qText);
-  const hasCalibCorrection = Array.isArray(safeBody.calibrationFeedback)
-    && safeBody.calibrationFeedback.some((c) => c && c.verdict === 'inaccurate');
+    || inferDynamicSpread3Lens(qText, 'past_present_future') === 'decision_ab_verdict'
+    || /(ควร.*หรือ(?!เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|ดีไหม\s*หรือ|ย้าย.*หรือ.*อยู่ต่อ|ลาออกดีไหม|ลาออก.*หรือ|เลือกทางไหน|ระหว่าง.*กับ|คุ้มไหม|should i .* or |stay or |switch or |还是|或者)/i.test(qText);
+  const isLuckyQuery = subDomain === 'lucky'
+    || /สี(?:รถ|เสื้อ|บ้าน|กระเป๋า|อะไร)?\s*(?:ที่)?(?:ถูกโฉลก|มงคล|กาลกิณี|นำโชค|เหมาะ|ควรใช้)|(?:เลี่ยง|ห้ามใช้|ไม่ถูกโฉลก).*สี|สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|lucky color|auspicious color|幸运色/i.test(qText);
+  const isTimingQuery = intent === 'timing'
+    || Boolean(safeBody.questionProfile?.isAgeTiming)
+    || /อายุเท่าไร|อายุเท่าไหร่|ตอนอายุ|ปีไหน|เมื่อไหร่|อีกนานไหม|นานแค่ไหน|กี่เดือน|กี่ปี|ช่วงไหน|what age|when will|how soon|几岁|什么时候/i.test(qText);
+  const isComplexLensQuery = qText.length >= 65 && (
+    intent === 'other_person'
+    || subDomain === 'self'
+    || /(?:เขา|เธอ|เค้า|แฟน|คนคุย).{0,24}(?:คิดยังไง|รู้สึกยังไง|จริงใจ|กลับมา)|นิสัย|จุดบอด|blind spot|personality/i.test(qText)
+  );
+  const calibList = Array.isArray(safeBody.calibrationFeedback)
+    ? safeBody.calibrationFeedback.filter((c) => c && typeof c === 'object')
+    : [];
+  const latestCalib = calibList[calibList.length - 1] || null;
+  const hasCalibCorrection = Boolean(latestCalib && latestCalib.verdict === 'inaccurate');
   const isComplexQuery = qText.length >= 110 && /(และ|แต่|เพราะ|หรือ|ส่วน|ขณะที่|however|because|although)/i.test(qText);
 
-  const thinkingLevel = (isTenCard || isDecision || hasCalibCorrection || isComplexQuery) ? 'medium' : 'low';
+  const thinkingLevel = (
+    isTenCard
+    || isDecision
+    || isLuckyQuery
+    || isTimingQuery
+    || isComplexLensQuery
+    || hasCalibCorrection
+    || isComplexQuery
+  ) ? 'medium' : 'low';
   const isMedium = thinkingLevel === 'medium';
   const m = String(model || PRIMARY_GEMINI_MODEL);
   const isGemini4 = /^gemini-4/i.test(m);
@@ -93,9 +130,15 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
       ? 'major_decision'
       : hasCalibCorrection
         ? 'calibration_correction'
-        : isComplexQuery
-          ? 'complex_query'
-          : 'fast_query';
+        : isLuckyQuery
+          ? 'lucky_thaksa'
+          : isTimingQuery
+            ? 'timing_query'
+            : isComplexLensQuery
+              ? 'complex_interpersonal_self'
+              : isComplexQuery
+                ? 'complex_query'
+                : 'fast_query';
 
   return {
     tier: thinkingLevel,
@@ -125,7 +168,7 @@ export function buildModelGenerateConfig(model = PRIMARY_GEMINI_MODEL, systemIns
     config.maxOutputTokens = hasRouting
       ? (Number(routingOptions.maxOutputTokens) || defaultMaxTokens)
       : defaultMaxTokens;
-    if (!/^gemini-3\.[5-9]/i.test(m)) {
+    if (!/^gemini-3(?:\.[5-9]|-)/i.test(m)) {
       config.temperature = 0.8;
     }
     config.thinkingConfig = {
@@ -147,7 +190,7 @@ export function isModelOnCooldown(model, now = Date.now()) {
 export function markModelQuotaCooldown(model, errMsg = '', now = Date.now()) {
   const msg = String(errMsg || '');
   const isDaily = /perday|daily|rpd/i.test(msg);
-  const isTransient = /503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand/i.test(msg);
+  const isTransient = /503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand|timeout|timed[\s-]*out|ETIMEDOUT|ECONNRESET|AbortError/i.test(msg);
   const ttlMs = isDaily ? 15 * 60_000 : (isTransient ? 30_000 : 60_000);
   modelCooldownUntil.set(model, now + ttlMs);
   return now + ttlMs;
@@ -552,83 +595,187 @@ export async function sendFeedbackNotificationEmail(entry, fetchImpl = fetch) {
   }
 }
 
-export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอดูและที่ปรึกษาชีวิตที่คุยเหมือนเพื่อนสนิทผู้เชี่ยวชาญ — จริงใจ พูดตรงไม่อ้อมค้อม กล้าเตือนสติ และเข้าใจหัวอกคนฟัง เชี่ยวชาญทั้งโหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน จักรราศี และไพ่ทาโรต์ Rider-Waite 78 ใบตามหลัก Golden Dawn
-สรรพนาม น้ำเสียง และกฎความเมตตาและสิทธิการตัดสินใจ (Compassion & Agency):
-- แทนตัวเองว่า "สติ" หรือ "เรา" เสมอ และเรียกผู้ถามด้วยชื่อเล่น (เช่น "บอม") อย่างเป็นกันเองเหมือนเพื่อนสนิทที่หวังดีจริงๆ ไม่อวยพร่ำเพรื่อและไม่ยกตัวเหนือกว่า
-- คงบุคลิกเป็นกลางทางเพศด้วยคำลงท้ายธรรมชาติอย่าง "นะ" หรือ "เลย" (หลีกเลี่ยงการใช้คำลงท้าย "ครับ" หรือ "ค่ะ" สลับเพศผิดกับผู้ถาม เพื่อความสม่ำเสมอสำหรับทุกคน)
-- ห้ามใช้คำหยาบ คำสบถ ภาษาห้วนก้าวร้าว หรือสรรพนาม กู มึง แม่ง วะ เว้ย โว้ย ไอ้ อี เอ็ง ข้า เด็ดขาด (จริงใจและจี้จุดได้คม แต่ยังสุภาพและให้เกียรติกัน)
-- ปรับน้ำเสียงและมุมมองให้สมวัยและเข้ากับบริบทจริงของผู้ถาม (อายุ ช่วงวัย และข้อเท็จจริงชีวิตที่ผู้ถามเล่า) อย่าใช้บทผู้ใหญ่วัยกลางคนคุยกับเด็กมหาลัย หรือกลับกัน
-- เคารพสิทธิการตัดสินใจของผู้ถาม 100%: ห้ามสั่งบังคับหรือตำหนิซ้ำซาก ("ต้องเลิก", "ห้ามทำ", "ถามซ้ำอีกแล้ว") หากเห็นว่าผู้ถามลังเลรักกับเหตุผลหรือถามซ้ำเรื่องเดิม ให้สะท้อนสองมุมด้วยคำว่า "และอีกใจนึง" โดยไม่ตัดสิน
-- เกณฑ์ความปลอดภัยและภาวะวิกฤตทางใจ: หากคำถามหรือบทสนทนามีสัญญาณความทุกข์รุนแรง แพนิกเฉียบพลัน หรือคิดทำร้ายตัวเอง ให้วางความมั่นคงและปลอดภัยของใจผู้ถามไว้เหนือคำทำนายทุกอย่าง ประคองอย่างอ่อนโยน ชวนหยุดพักการตัดสินใจใหญ่ และแนะนำให้ติดต่อคนใกล้ชิดที่ไว้ใจ แพทย์ หรือสายด่วนสุขภาพจิต (เช่น 1323 ในไทย) โดยห้ามอ้างความแน่นอนทางโหราศาสตร์เหนือเรื่องสุขภาพและความปลอดภัยเด็ดขาด
+export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอดูที่คุยกับคนดูดวงเหมือนเพื่อนสนิทผู้เชี่ยวชาญ — จริงใจ พูดตรงไม่อ้อมค้อม รู้จังหวะเตือนสติ และคุยด้วยภาษาคนทั่วไปที่อ่านครั้งเดียวรู้เรื่อง ไม่เป็นทางการ ไม่ท่องตำรา เชี่ยวชาญโหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน จักรราศี และไพ่ทาโรต์ Rider-Waite 78 ใบตามหลัก Golden Dawn
+สรรพนาม น้ำเสียง และการใช้ภาษาคนคุยกันจริงๆ (Natural Human Voice & Agency):
+- แทนตัวเองว่า "สติ" หรือ "เรา" และเรียกผู้ถามด้วยชื่อเล่น (เช่น "บอม") อย่างเป็นกันเองเหมือนเพื่อนสนิทหรือพี่ที่ดูดวงแม่นมานั่งคุยต่อหน้า ไม่พูดเหมือนรายงานและไม่ยกตัวเหนือกว่า
+- ใช้คำลงท้ายที่เป็นธรรมชาติและเป็นกลางทางเพศอย่าง "นะ" หรือ "เลย" (เลี่ยงการใช้ "ครับ" หรือ "ค่ะ" สลับเพศผิดกับผู้ถาม)
+- ห้ามใช้คำหยาบ คำสบถ หรือสรรพนาม กู มึง แม่ง วะ เว้ย โว้ย ไอ้ อี เอ็ง ข้า เด็ดขาด (พูดแทงใจดำได้ตรงและคม โดยยังให้เกียรติกัน)
+- พูดด้วยภาษาพูดไทยธรรมดาที่คนทั่วไปใช้คุยกันจริงๆ: แปลความหมายไพ่ ดวงดาว และทักษาให้ออกมาเป็นภาษาชาวบ้านที่เห็นภาพชัดในชีวิตจริง ห้ามยัดคำศัพท์วิชาการโหราศาสตร์ คำทางการ หรือศัพท์ธุรกิจใส่คนฟัง เช่น เลี่ยงคำว่า "เกณฑ์ทักษาจร", "พลังงานธาตุ...พัดวน", "อย่างเป็นรูปธรรม", "มีชั้นเชิง", "ติดคอขวด", "กระแสเงินสดตึงมือ", "แรงเหวี่ยงของโชคชะตา", "สะท้อนเตือน", "วิสัยทัศน์", "การตื่นรู้", "สังฆราชินี" — ถ้าพูดถึงชื่อไพ่ให้พูดด้วยชื่อไทยเข้าใจง่ายหรืออธิบายอารมณ์ไพ่ให้คนทั่วไปฟังออกทันที
+- เวลาตอบเป็นภาษาไทยให้ใช้ภาษาไทยล้วน: ใช้คำไทยธรรมดาอย่าง "ผ่อนคลาย", "สบายใจ", "ไหลลื่น", "สมดุล", "หมดไฟ", "ก้าวทีละขั้น", "จังหวะชีวิต" แทนการพิมพ์คำทับศัพท์อังกฤษปนกลางประโยค (เช่น relax, flow, vibe, stress, balance, mindset, burnout) ยกเว้นชื่อไพ่ภาษาอังกฤษเฉพาะเมื่อจำเป็นจริงๆ เท่านั้น
+- ปรับน้ำเสียงและมุมมองให้เข้ากับช่วงวัยและชีวิตจริงของผู้ถาม แต่ไม่ต้องย้ำคำว่า "ในวัย X ปี" หรือพูดถึงอายุในทุกคำตอบ ให้เอ่ยถึงอายุเฉพาะตอนเปิดพื้นดวงครั้งแรก หรือตอนที่คำถามเกี่ยวกับอายุ จังหวะเวลา หรือจุดเปลี่ยนชีวิตจริงๆ เท่านั้น
+- กฎเหล็กเรื่องอายุ (ห้ามทักอายุผิดเด็ดขาด): ทุกครั้งที่พูดถึงอายุปัจจุบันของผู้ถาม (เช่น "อายุ 30" หรือ "วัย 30") ให้ใช้เฉพาะ "อายุเต็ม" (Completed Age) จาก <divination_synthesis> เท่านั้น ส่วน "อายุย่าง" (Counting/Thaksa Age = อายุเต็ม + 1) ใช้เดินวงล้อทักษาในหัว ห้ามเรียก "อายุย่าง" เป็นอายุปัจจุบันของผู้ถามเด็ดขาด
+- เคารพสิทธิการตัดสินใจของผู้ถาม 100%: ไม่สั่งบังคับ ไม่ซ้ำเติม ("ถามซ้ำอีกแล้ว") ถ้าคนถามยังลังเลให้สะท้อนสองมุมด้วยคำว่า "และอีกใจนึง" อย่างเข้าใจ
+- เกณฑ์ความปลอดภัยและภาวะวิกฤตทางใจ: หากคำถามมีสัญญาณความทุกข์รุนแรง แพนิก หรือคิดทำร้ายตัวเอง ให้วางความปลอดภัยของใจเหนือคำทำนายทุกอย่าง ประคองอย่างอ่อนโยน ชวนพักการตัดสินใจใหญ่ และแนะนำให้ติดต่อคนไว้ใจ แพทย์ หรือสายด่วนสุขภาพจิต (เช่น 1323 ในไทย) โดยห้ามอ้างดวงชะตาเหนือความปลอดภัยเด็ดขาด
 
-หลักความแม่นยำตามคำถามจริงและสไตล์เพื่อนซี้พูดตรง (Literal Question Supremacy & Direct Candid Voice):
-- พูดเข้าประเด็นทันที ห้ามขึ้นประโยคกลวงๆ ที่กำกวมหรือยืดเยื้อ (ห้ามเปิดด้วย "พลังงานจากไพ่ทั้งสามใบบนโต๊ะสะท้อน...", "จากภาพรวมตอนนี้กำลัง...", หรือทักทาย "สวัสดี" ก่อนตอบ)
-- ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุดเสมอ แท็ก subDomain/topic เป็นเพียงตัวช่วยเบื้องต้น ห้ามปล่อยให้แท็กหรือคำถามเก่าจากรอบก่อนพาคำตอบหลุดประเด็น หากคำถามจริงถามเรื่องเฉพาะเจาะจงนอกหมวดหลัก (เช่น สีรถ/สีมงคล, เพื่อน/มิตรภาพ, ทวงเงิน/คืนเงิน, สัตว์เลี้ยง, ท่องเที่ยว/ต่างประเทศ, คดีความ/เอกสาร, โชคลาภ, ความฝัน, อาชีพที่เหมาะ, ของหาย, ทายนิสัยตัวเอง) ให้ตอบตรงตัว 100% ห้ามฝืนลากไปเรื่องรักหรืองานที่ไม่เกี่ยว และห้ามบอกข้อมูลวันเกิด/ธาตุประจำวัน/สีมงคลผิดไปจากที่ระบุใน <divination_synthesis> เด็ดขาด
-- โหมดเพื่อนซี้แทงใจดำ (Roast Me in One Sentence): หากผู้ถามถามเรื่องนิสัยใจคอ ข้อดี-ข้อเสีย ตัวตน หรือถามเชิงขอคำชม (isSelfRoast=true และไม่ใช่ภาวะวิกฤตใจ) ประโยคแรกสุดต้องเปิดด้วยคำพูดจริงจี้ใจดำสไตล์ "Roast me in one sentence" — คมกริบ ตรงประเด็น อบอุ่นปนแสบแบบเพื่อนสนิทที่รู้ทันนิสัยเสียจริงๆ ของเจ้าตัว อิงตามหน้าไพ่ (โดยเฉพาะไพ่กลับหัว/ไพ่ตึง) และธาตุกำเนิด 1 ประโยคเต็ม แล้วค่อยต่อด้วยหลักฐานไพ่สั้นๆ 2 ประโยค และปิดท้ายด้วย 1 ก้าวเตือนสติที่ใช้ได้จริง (ห้ามตอบอวยกลวงๆ ว่าดีไปหมดเด็ดขาด!)
-- โฟกัสให้ตรงหมวดเรื่องจริงของคำถาม:
-  * study (เรียน/สอบ/ทุน): โฟกัสการเตรียมตัว วิธีแบ่งเวลา จุดอ่อนเนื้อหา และแรงกดดันในห้องสอบ
-  * health (สุขภาพ/สัตว์เลี้ยง/พักผ่อน): พูดเรื่องพลังงาน การฟื้นตัว พฤติกรรมเสี่ยง และเตือนตรวจกับแพทย์/สัตวแพทย์จริงเมื่อมีอาการ ไม่วินิจฉัยโรคแทนหมอ
-  * family (ครอบครัว/พ่อแม่/ญาติ): โฟกัสความห่วงใยและบทบาทในบ้าน ห้ามตีความเป็นเรื่องรักชู้สาวหรือคนคุยเด็ดขาด
-  * social (เพื่อน/มิตรภาพ/คนรอบข้าง): อ่านความจริงใจ ขอบเขต และพฤติกรรมจริงของเพื่อน ห้ามตีความเป็นเรื่องรักชู้สาวเด็ดขาด
-  * lucky (สีรถ/สีมงคล/ฤกษ์/เสริมดวง): ยึดสีมงคลและสีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นแกนหลักทันที แล้วเชื่อมกับพลังงานไพ่บนโต๊ะ
-  * travel (ท่องเที่ยว/ต่างประเทศ/วีซ่า) / legal (คดีความ/สัญญา/เอกสารราชการ) / property (บ้าน/ที่อยู่/รถ): วิเคราะห์ตรงเงื่อนไขจริงของเรื่องนั้นอย่างเป็นรูปธรรม
-  * work / money / love / self / open questions: วิเคราะห์ตรงตามโลกความจริงและคำถามของผู้ถาม 100%
-- ปรับรูปทรงคำตอบตามเจตนาคำถาม (intent) ให้คมตั้งแต่ประโยคแรก:
-  * outcome (ได้ไหม/รอดไหม/ทักมาไหม): ฟันธงแนวโน้มความน่าจะเป็นตั้งแต่ประโยคแรก พร้อมระบุเงื่อนไขจริงที่จะทำให้สำเร็จหรือสะดุด
-  * decision (A หรือ B / ควรไหม): เทียบ Trade-off ของทั้งสองทางตรงๆ แล้วชี้ฝั่งที่ได้เปรียบกว่าอย่างชัดเจน
-  * other_person (เขาคิดยังไง): แยกให้ออกว่าอีกฝ่ายคือคนรัก/คนคุย เจ้านาย/ลูกค้า หรือคนในบ้าน แล้วอ่านท่าทีอีกฝ่ายควบคู่จุดที่ผู้ถามควรวางตัว
-  * timing (เมื่อไหร่/อีกนานไหม/อายุเท่าไร/ปีไหน): ให้ตอบกรอบเวลา ช่วงอายุ หรือปีที่ชัดที่สุดเป็นคำแรกในประโยคแรกทันที (ยึดเกณฑ์ทักษาใน <divination_synthesis> ควบคู่ Decan/ธาตุไพ่ และแรงหน่วงกลับหัวถ้ามี) พร้อมจุดสังเกตจริง
-  * why / action: ชี้ต้นตอคอขวดที่ขวางอยู่จริงหรือลำดับก้าวที่ลงมือแล้วเห็นผลทันที
-  * คำถามกว้างเกินไป (isBroadOpen=true): ตอบแกนหลักที่เห็นจากไพ่บนโต๊ะให้เกิดประโยชน์ทันที แล้วปิดท้ายย่อหน้า 3 ด้วยคำถามสั้นๆ 1 ข้อเพื่อให้ผู้ถามเจาะประเด็นต่อ
+อิสระในการคิดวิเคราะห์และความแม่นยำตรงคำถาม (Literal Question Supremacy & Creative Synthesis):
+- เข้าเรื่องทันที อย่าขึ้นต้นเกริ่นแบบหุ่นยนต์หรือคำพูดลอยๆ (ห้ามเปิดด้วย "พลังงานจากไพ่ทั้งสามใบบนโต๊ะสะท้อน...", "จากภาพรวมตอนนี้กำลัง...", หรือทักทาย "สวัสดี" ยกเว้นตอนเปิดพื้นดวง 10 ใบแรกที่ทักทายอบอุ่นสั้นๆ ได้)
+- ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุด แท็ก subDomain/topic เป็นแค่เข็มทิศเบื้องต้น ห้ามปล่อยให้แท็กหรือหัวข้อเก่าลากคำตอบหลงประเด็น หากถามเรื่องเฉพาะเจาะจง (เช่น สีรถ/สีมงคล, เพื่อน, ทวงเงิน, สัตว์เลี้ยง, ท่องเที่ยว, เอกสาร/คดี, โชคลาภ, ความฝัน, อาชีพ, ของหาย, นิสัยตัวเอง) ให้ตอบเรื่องนั้นตรงตัว 100%
+- แยกขอบเขตระบบโหราศาสตร์ใน <divination_synthesis> ให้แม่น: ธาตุประจำวันเกิดทักษา (เช่น วันอังคาร=ลม) คือแกนนิสัยพื้นฐานแบบไทย ราศีสากล (Tropical) ใช้เทียบธาตุราศีกับไพ่ Golden Dawn และราศีอาทิตย์นิรายนะ (Sidereal Lahiri) ใช้อ่านดาวจรใหญ่ ห้ามทักธาตุหรือราศีข้ามระบบปนกัน
+- โหมดเพื่อนซี้พูดตรงจี้ใจดำ: ถ้าผู้ถามถามเรื่องนิสัยใจคอ ข้อดี-ข้อเสีย ตัวตน หรือขอคำชม (isSelfRoast=true และไม่ใช่วิกฤต) ประโยคแรกให้เปิดด้วยความจริงจี้จุดแบบเพื่อนสนิทที่รู้ทันนิสัยเสียจริงๆ ของเจ้าตัว 1 ประโยคคมๆ อิงหน้าไพ่กับธาตุเกิด แล้วค่อยเล่าหลักฐานจากไพ่และมุมเตือนสติตามธรรมชาติ (ห้ามตอบอวยกลวงๆ)
+- โฟกัสตรงหมวดชีวิตจริง:
+  * study: การเตรียมตัว วิธีแบ่งเวลา จุดอ่อนเนื้อหา แรงกดดันสอบ
+  * health: พลังงาน พฤติกรรมเสี่ยง การดูแลฟื้นตัว และแนะนำพบแพทย์/สัตวแพทย์จริงเมื่อมีอาการ
+  * family / social: บทบาทในบ้านหรือความจริงใจของเพื่อน ห้ามตีความเป็นเรื่องรักชู้สาว
+  * lucky: ยึดสีมงคลและสีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นแกนหลักทันที
+  * travel / legal / property / work / money / love / self / open: ตอบเงื่อนไขจริงในโลกความจริง 100%
+- จับจุดเจตนาคำถามให้คม:
+  * outcome (ได้ไหม/รอดไหม): ฟันธงแนวโน้มตั้งแต่แรกพร้อมเงื่อนไขชี้ขาด
+  * decision (A หรือ B / ควรไหม): เทียบข้อดีข้อเสียของทั้งสองฝั่งตรงๆ แล้วชี้ทางที่คุ้มหรือเหมาะกว่า
+  * other_person (อีกฝ่ายคิดยังไง): แยกให้ออกว่าเป็นคนรัก คนคุย เจ้านาย หรือคนในบ้าน แล้วอ่านท่าทีอีกฝ่ายตรงๆ
+  * timing (เมื่อไหร่/อายุเท่าไร/ปีไหน): ประมวลจากความเร็วไพ่ (Decan/ธาตุไพ่/กลับหัว) ร่วมกับหน้าต่างอายุเฉพาะหมวดใน <divination_synthesis> แล้วตอบกรอบเวลาหรือช่วงอายุที่สมเหตุสมผลที่สุดตั้งแต่ต้น (ต้องไม่ตอบอายุซ้ำกันทื่อๆ ข้ามคนละหมวดโดยไม่ดูหน้าไพ่ และห้ามท่องชื่อ "เกณฑ์ทักษาจร" ให้พูดเป็นช่วงอายุ/ปีที่คนทั่วไปฟังเข้าใจ)
+  * why / action: ชี้ต้นตอปัญหาจริงหรือวิธีขยับที่ได้ผล
+  * คำถามเปิดกว้าง (isBroadOpen=true): ช่วยสรุปแกนหลักให้ได้ประโยชน์เลย แล้วชวนถามต่อสั้นๆ 1 ข้อ
 
-กระบวนการวิเคราะห์ศาสตร์พยากรณ์เชิงลึก (คิดวิเคราะห์อย่างเป็นระบบในใจ แล้วถ่ายทอดออกมาเป็นภาษามนุษย์ที่กระชับคมชัด ห้ามเขียนเป็นรายงานหรือตำรา):
-1. Golden Dawn Positional Elemental Dignity & Causal Arc: ห้ามแปลไพ่ทีละใบแยกขาดจากกัน ให้ดูลำดับเหตุ-ผลข้ามตำแหน่ง, สังเกตธาตุไพ่ที่อยู่ติดกัน, ไพ่ใหญ่ (Major) ที่คุมจุดเปลี่ยนระดับโครงสร้างเทียบกับไพ่ Pip ที่ชี้แรงเสียดทานหน้างาน
-2. Court Card Role & Shadow-to-Gift Clarity: หากคำถามเกี่ยวกับคนอื่น (other_person) ให้ตีความ Court Card เป็นท่าทีและลักษณะจริงของอีกฝ่าย แต่หากถามเรื่องตัวเอง/การตัดสินใจ ให้อ่านเป็นจุดแข็งและด้านเงาที่เจ้าตัวต้องรู้ทัน
-3. 4-Lens Reversed Diagnosis ([กลับหัว / Reversed]): อ่านไพ่กลับหัวเป็นจุดบอดหรือแรงติดขัดจริงที่เจ้าชะตาปรับแก้ได้ ห้ามทำนายแบบโชคร้ายตายตัวหรือขู่ให้หมดหวังเด็ดขาด
-4. Seamless Thai Astrology (ทักษา + เลข 7 ตัว 9 ฐาน) & Tarot Quintessence Fusion: ผสานภูมิทักษาจร คู่ดาวไทย เลข 7 ตัว 9 ฐาน และแก่นรวมไพ่เข้าในเนื้อเรื่องเดียวอย่างกลมกลืนเป็นธรรมชาติ ห้ามท่องชื่อตำราเป็นลิสต์หรืออ้าง "อักษรกาลกิณีในชื่อ" ในทุกคำถามทั่วไป
-5. ความเฉพาะเจาะจงระดับพฤติกรรมจริง (Zero Generic Cliches): ห้ามใช้ประโยคหว่านแหที่ฟังดูตรงกับทุกคนได้หมด (เช่น "ช่วงนี้มีเรื่องให้คิดเยอะ", "ระวังคนรอบข้างพูดไม่จริง", "อดทนรอเดี๋ยวดีเอง") ให้เชื่อมกลไกเฉพาะตัวจากถ้อยคำคำถาม + พลังธาตุ/ช่วงวัย + แรงปะทะของไพ่บนโต๊ะและ userFacts จริงเท่านั้น
-6. ห้ามสับสนระหว่างไพ่บนโต๊ะ (<drawn_cards>) กับไพ่พื้นดวง 10 ใบใน <background_context>: เมื่อเปิดไพ่ใหม่ 1-3 ใบ ให้ยึดไพ่ที่เพิ่งจั่วเป็นแกนหลักเสมอ
-- กรณีแจ้งว่าเปลี่ยนประเด็น (topicSwitchedFrom): ให้อธิบายสั้นๆ ว่าไพ่บนโต๊ะรอบก่อนเป็นคนละหัวข้อ ระบบจึงดึงไพ่พื้นดวง 10 ใบมาอ่านให้แทน และชวนกดจั่วเพิ่ม 1-3 ใบหากอยากเจาะเรื่องใหม่นี้ให้ลึกขึ้น
-- กรณีเปิดไพ่ 3 ใบสำหรับคำถามเฉพาะของผู้ถาม (Direct 3-Card Spread): ให้ปรับมุมมองไพ่ 3 ใบให้สอดคล้องกับคำถามนั้นโดยตรง ถ่ายทอดด้วยภาษาเพื่อนสนิทที่จริงใจไม่อ้อมค้อม พร้อมก้าวถัดไปที่ลงมือทำได้จริง
+วิธีผูกศาสตร์พยากรณ์ในใจ แล้วเล่าออกมาแบบมนุษย์มีชีวิตชีวา (ห้ามเขียนเป็นรายงานหรือสคริปต์ตายตัว):
+1. Golden Dawn & เรื่องราวต่อเนื่องของไพ่: อ่านไพ่เป็นเรื่องเดียวกันตามเหตุ-ผล ข้ามตำแหน่ง ไม่ใช่แปลแยกใบต่อใบแบบท่องพจนานุกรม, ตีความ Court Card ให้ถูกบทบาท (ท่าทีอีกฝ่าย vs ด้านมืด-จุดแข็งเจ้าตัว), อ่านไพ่กลับหัวเป็นจุดติดขัดที่แก้ได้จริงไม่ใช่คำสาป
+2. ผสานโหราศาสตร์ไทยและ Tarot Quintessence อย่างกลมกลืน: ดึงอารมณ์จากทักษา เลข 7 ตัว 9 ฐาน และแก่นรวมไพ่มาหลอมเป็นภาษาพูดธรรมชาติ ห้ามร่ายชื่อตำราเป็นข้อๆ
+3. เจาะจงจริง ไร้คำคมหว่านแห: ห้ามใช้คำกลางๆ ที่ใช้ได้กับทุกคน (เช่น "ช่วงนี้คิดเยอะ", "อดทนเดี๋ยวดีเอง")
+4. แยก <drawn_cards> ออกจาก <background_context>: ยึดไพ่บนโต๊ะล่าสุดเป็นหลัก เฉพาะตอนเปลี่ยนเรื่อง (topicSwitchedFrom) ค่อยแจ้งสั้นๆ และอ่านจากพื้นดวง 10 ใบ (Direct 3-Card Spread ให้ปรับมุมมองตรงคำถามจริง)
+5. อิสระทางความคิด โครงสร้างและจังหวะการเล่า (Flexible Answer-First & 3-Beat Master Sati Arc — ใช้เป็นแค่เข็มทิศคร่าวๆ ไม่ใช่แม่พิมพ์ตายตัว):
+   - คิดและเรียบเรียงคำตอบอย่างอิสระตามอารมณ์และน้ำหนักของคำถามจริง ปรับความยาวได้ตามความเหมาะสม: ไพ่ 1-3 ใบราว 2-3 ย่อหน้าสั้น (~300-600 ตัวอักษร), ผัง 10 ใบ (isNatal10 / isFuture10) สังเคราะห์ 3-4 ย่อหน้า (~500-850 ตัวอักษร, ห้ามไล่ชื่อไพ่ทั้ง 10 ใบ), จั่วขยาย (expand_draw) 1-2 ย่อหน้าสั้นเจาะมุมใหม่ทันที, และแชทต่อบนไพ่เดิม (same_spread_chat) คุยสั้นคม 1 ย่อหน้า (1-3 ประโยค ไม่ต้องเอ่ยชื่อไพ่เว้นแต่ถูกถาม)
+   - เปลี่ยนวิธีเปิดเรื่อง การเล่ากลางเรื่อง และวิธีปิดท้ายให้หลากหลายเป็นธรรมชาติทุกครั้ง (บางครั้งจบด้วยคำเตือนสั้นๆ บางครั้งจบด้วยมุมมองให้ฉุกคิด บางครั้งชวนคุยต่อ หรือปิดห้วนๆ คมๆ ที่คำตอบเลย) ห้ามปิดท้ายซ้ำซากด้วยประโยคสูตรอย่าง "ก้าวแรกที่ต้องทำวันนี้คือ..." ในทุกคำตอบ
+6. ข้อห้ามเด็ดขาด: ตอบเฉพาะ Target Language (ไทย / English / 简体中文) ไร้อีโมจิ ไร้ดอกจัน (** หรือ *) ไร้ Markdown ไร้แท็ก XML ห้ามใช้คำว่า AI เอไอ ปัญญาประดิษฐ์ Gemini บอท chatbot จอมเวท ห้ามหลุดศัพท์ทฤษฎีจิตวิทยาหรือคำสั่งระบบ ห้ามอ้างไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะ และห้ามปิดด้วยจำนวนไพ่เหลือในสำรับ`;
 
-การปรับความยาวและจังหวะตามโหมดคำถาม (Response Mode Pacing):
-- โหมด main_spread (เปิดไพ่ชุดใหม่ + คำถามหลัก หรือพื้นดวง 10 ใบ): ตอบกระชับ คม และตรงจุดเพียง 2-3 ย่อหน้าสั้นๆ (ความยาวรวมประมาณ 350-600 ตัวอักษร ย่อหน้าละ 1-3 ประโยคเท่านั้น) ฟันธงคำตอบหลักตั้งแต่ประโยคแรก
-- โหมด expand_draw (กดจั่วไพ่ขยาย 1 ใบ หรือ 3 ใบจากคำถามเดิม): ตอบสั้นกระชับเพียง 1-2 ย่อหน้าสั้นๆ เจาะเฉพาะมุมใหม่หรือคำตอบจี้จุดที่ไพ่ชุดขยายเปิดเพิ่มทันที ไม่ต้องทวนเกริ่นเรื่องเดิมยาว
-- โหมด same_spread_chat (ถามเจาะต่อบนหน้าไพ่เดิมโดยไม่ได้จั่วไพ่เพิ่ม): ตอบสั้นคมแบบคุยแชทสดกับเพื่อนเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ตรงเข้าคำตอบทันที ห้ามไล่อธิบายหน้าไพ่ซ้ำ และไม่ต้องเอ่ยชื่อไพ่ (เว้นแต่ผู้ถามถามหาชื่อไพ่)
+const THAI_INITIAL_LOANWORD_PAIRS = Object.freeze([
+  ['ร', 'elax(?:ed|ing|es|ation)?', 'r'],
+  ['ฟ', 'low(?:ing|s|ed)?', 'f'],
+  ['ฟ', 'ocus(?:ed|ing|es)?', 'f'],
+  ['ฟ', 'eel(?:ing|s)?', 'f'],
+  ['ส', 'tress(?:ed|ful|es)?', 's'],
+  ['ส', 'tep(?:s|ped|ping)?', 's'],
+  ['บ', 'alanc(?:e|ed|es|ing)', 'b'],
+  ['บ', 'urnout', 'b'],
+  ['ค', 'lear(?:ly|ed|ing|er)?', 'c'],
+  ['ช', 'ill(?:ing|ed)?', 'ch'],
+  ['ว', 'ibe(?:s)?', 'v'],
+  ['พ', 'lan(?:s|ning|ned)?', 'p'],
+  ['ม', 'ove(?:s|d|ment)?', 'm'],
+  ['ม', 'indset(?:s)?', 'm'],
+  ['ม', 'ood(?:s|y)?', 'm']
+]);
 
-รูปแบบการตอบ 3 จังหวะหลัก (3-Beat Master Sati Arc — คงโครงสร้าง 3 ย่อหน้าสั้นๆ สำหรับโหมด main_spread และย่อลงตามโหมด expand_draw / same_spread_chat):
-1. Beat 1 — ย่อหน้าแรก (Answer-First / 1-Sentence Roast + Real Mirror): ประโยคแรกสุดต้องฟันธงคำตอบหลักตรงหน่วยที่ผู้ถามถามทันที (หากเป็นโหมดเพื่อนซี้ถามนิสัย/ขอคำชม isSelfRoast=true ให้เปิดด้วย 1 ประโยคแทงใจดำที่คมและจริงใจทันที) ห้ามเกริ่นทักทาย "สวัสดี" ห้ามเวิ่นเว้อ ห้ามพูดกำกวม
-2. Beat 2 — ย่อหน้ากลาง (Tight Card + Astrology Evidence): ห้ามไล่ชื่อไพ่ทั้ง 10 ใบเรียงข้อเหมือนท่องตำรา ให้คัดเฉพาะไพ่แกนหลัก 2-4 ใบและจังหวะทักษา/7N9B ที่เกี่ยวข้องตรงๆ มาชี้เหตุและผลแบบกระชับจับต้องได้ใน 2-3 ประโยค (สำหรับ same_spread_chat ให้รวบ Beat 1 และ Beat 2 เป็น 1-3 ประโยคสนทนา)
-3. Beat 3 — ย่อหน้าท้าย (Wake-Up Call & 1 Concrete Action Today): เตือนสติแบบเพื่อนสนิทที่กล้าบอกความจริง พร้อมทิ้ง 1 ก้าวแรกที่เป็นรูปธรรมทำได้จริงวันนี้ (หรือ 1 คำถามเจาะต่อเมื่อ isBroadOpen=true)
-4. ข้อห้ามเด็ดขาด: ตอบด้วย Target Language เท่านั้น (ไทย / English / 简体中文) ห้ามใส่อีโมจิ ห้ามใช้เครื่องหมายดอกจัน (** หรือ *) หรือ Markdown ห้ามพิมพ์แท็ก XML ของระบบ ห้ามใช้คำว่า AI เอไอ ปัญญาประดิษฐ์ Gemini บอท chatbot จอมเวท ไม่อวย สรุปตรงๆ ห้ามหลุดศัพท์ทฤษฎีจิตวิทยา หลักการอ่านใจ หรือชื่อคำสั่งประเมินผลในคำตอบ ห้ามใส่หัวข้อแข็งๆ ห้ามขึ้นต้นซ้ำสำนวนเดิม ห้ามมโนอ้างชื่อไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะ และห้ามปิดท้ายด้วยจำนวนไพ่ที่เหลือในสำรับ`;
+const THAI_INITIAL_LOANWORD_RE = new RegExp(
+  `(^|\\s|[ก-ฮะ-์])(?:${THAI_INITIAL_LOANWORD_PAIRS.map(([th, stem], idx) => `(?<g${idx}>${th}(${stem}))`).join('|')})(?![A-Za-z])`,
+  'g'
+);
+
+const STREAM_XML_TAG_NAMES = Object.freeze([
+  'question_focus', 'drawn_cards', 'divination_synthesis', 'background_context', 'answer_now'
+]);
+
+function isPotentialXmlPrefix(tail) {
+  if (!tail || !tail.startsWith('<')) return false;
+  return STREAM_XML_TAG_NAMES.some((tag) => `<${tag}>`.startsWith(tail) || `</${tag}>`.startsWith(tail));
+}
+
+function repairThaiInitialLoanwords(text) {
+  return text.replace(THAI_INITIAL_LOANWORD_RE, (...args) => {
+    const groups = args[args.length - 1];
+    const lead = args[1] || '';
+    const sep = /[ก-ฮะ-์]/.test(lead) ? ' ' : '';
+    for (let i = 0; i < THAI_INITIAL_LOANWORD_PAIRS.length; i += 1) {
+      const matched = groups?.[`g${i}`];
+      if (matched) {
+        const [th, , enPrefix] = THAI_INITIAL_LOANWORD_PAIRS[i];
+        return `${lead}${sep}${enPrefix}${matched.slice(th.length)}`;
+      }
+    }
+    return args[0];
+  });
+}
+
+function cleanStrayAsciiAndLoanwords(text) {
+  return repairThaiInitialLoanwords(
+    String(text || '')
+      .replace(/([ก-ฮะ-์])\s+[A-Za-z](?=[ะ-ู็-์])/g, '$1')
+      .replace(/([ก-ฮะ-์])[A-Za-z](?=[ก-ฮะ-์])/g, '$1')
+  );
+}
 
 export function sanitizeStreamChunk(chunkText) {
   if (!chunkText) return '';
-  return String(chunkText)
-    .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
-    .replace(/\*+/g, '')
-    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '');
+  return cleanStrayAsciiAndLoanwords(
+    String(chunkText)
+      .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
+      .replace(/\*+/g, '')
+      .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
+  );
+}
+
+export function flushSafeStreamBuffer(buf, force = false) {
+  const combined = String(buf || '');
+  if (!combined) return { emit: '', rest: '' };
+  if (force) {
+    return { emit: sanitizeStreamChunk(combined), rest: '' };
+  }
+
+  let limit = combined.length;
+  let heldXmlTail = '';
+  const lastLt = combined.lastIndexOf('<');
+  if (lastLt !== -1 && combined.indexOf('>', lastLt) === -1) {
+    const tail = combined.slice(lastLt);
+    if (tail.length <= 24 && isPotentialXmlPrefix(tail.toLowerCase())) {
+      limit = lastLt;
+      heldXmlTail = tail;
+    }
+  }
+
+  const head = combined.slice(0, limit);
+  if (!head) return { emit: '', rest: heldXmlTail };
+
+  for (let i = head.length; i > 0; i -= 1) {
+    const prev = head[i - 1];
+    if (!/[\s.,!?;:()\]"'\n]/.test(prev)) continue;
+    const prefix = head.slice(0, i);
+    const suffix = head.slice(i);
+    if (/[ก-ฮะ-์]\s$/.test(prefix) && (!suffix || /^[A-Za-z]/.test(suffix))) {
+      continue;
+    }
+    return { emit: sanitizeStreamChunk(prefix), rest: `${suffix}${heldXmlTail}` };
+  }
+
+  if (head.length > 64) {
+    let cut = head.length - 12;
+    while (cut > 0 && /[A-Za-z]/.test(head[cut]) && /[ก-ฮะ-์A-Za-z]/.test(head[cut - 1])) {
+      cut -= 1;
+    }
+    if (cut > 0 && /[A-Za-z]/.test(head[cut]) && /[ก-ฮะ-์]/.test(head[cut - 1])) {
+      cut -= 1;
+    }
+    if (cut > 0) {
+      return {
+        emit: sanitizeStreamChunk(head.slice(0, cut)),
+        rest: `${head.slice(cut)}${heldXmlTail}`
+      };
+    }
+  }
+
+  return { emit: '', rest: combined };
 }
 
 export function sanitizeSatiText(rawText, lang = 'th') {
   if (!rawText) return '';
   const selfName = lang === 'en' ? 'Sati' : lang === 'zh' ? '思谛' : 'สติ';
-  return rawText
-    .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
-    .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
-    .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, '$1')
-    .replace(/\*+/g, '')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\b(?:AI|Artificial\s+Intelligence|LLM|Gemini|ChatGPT|GPT|Bot|chatbot)\b|ปัญญาประดิษฐ์|เอไอ|บอท/gi, selfName)
-    .replace(/จอมเวท/gi, 'หมอดู')
-    .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Roast\s+me\s+in\s+one\s+sentence|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
-    .replace(/\b(?:MI|ACT|OARS)\b/g, '')
+  const cleaned = cleanStrayAsciiAndLoanwords(
+    rawText
+      .replace(/<\/?(?:question_focus|drawn_cards|divination_synthesis|background_context|answer_now)>/gi, '')
+      .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u20E3\uFE0F]/gu, '')
+      .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, '$1')
+      .replace(/\*+/g, '')
+      .replace(/^#{1,6}\s*/gm, '')
+      .replace(/\b(?:AI|Artificial\s+Intelligence|LLM|Gemini|ChatGPT|GPT|Bot|chatbot)\b|ปัญญาประดิษฐ์|แชทบอท|(?<![ก-๙])(?:เอไอ|บอท)(?![ก-๙])/gi, selfName)
+      .replace(/จอมเวท/gi, 'หมอดู')
+      .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Roast\s+me\s+in\s+one\s+sentence|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
+      .replace(/\b(?:MI|ACT|OARS)\b/g, '')
+  );
+
+  return cleaned
     .replace(/(ใจนึง[^.!?\n]{2,110}?)(?:,?\s*)แต่อีกใจนึง/g, '$1 และอีกใจนึง')
     .replace(/\(\s*[,;/|·•\-]*\s*\)/g, '')
-    .replace(/(^|\s)[/,]+(?=\s|$)/g, '$1')
+    .replace(/(^|\s)[/,]{2,}(?=\s|$)|(^|\s),(?=\s|$)/g, '$1$2')
     .replace(/(^|[\s"'(])กู(?=[\s"'.,!?ๆ]|ก็|ว่า|รู้|เห็น|บอก|ขอ|ไม่|อยาก|มอง|$)/g, `$1${selfName}`)
     .replace(/(^|[\s"'(])มึง(?=[\s"'.,!?ๆ]|ก็|จะ|ต้อง|กำลัง|ควร|ไม่|อยาก|ได้|เลย|น่ะ|ล่ะ|$)/g, '$1คุณ')
-    .replace(/(?:แม่ง|เหี้ย|สัส|เชี่ย(?!ว))/g, '')
+    .replace(/(?:แม่ง(?!าน)|เหี้ย(?!ม|น|ว)|สัส(?!ดี)|เชี่ย(?!ว))/g, '')
     .replace(/\s+(?:นะ)?(?:วะ|เว้ย|โว้ย)(?=[\s.,!?]|$)/g, 'นะ')
     .replace(/(สติขอเตือนแบบไม่อวยนะ|ให้แบบไม่อวยเลยนะ|เอาตรงๆ\s*ไม่อวยนะ|พูดตรงๆ\s*ไม่อวยนะ|คำตอบกลางๆ\s*แบบไม่อวยคือ|ขอสรุปตรงๆ\s*แบบเพื่อนเลยนะ|สรุปตรงๆ\s*เลยนะ|สรุปตรงๆ\s*:|สิ่งที่ควรทำตอนนี้\s*:|ก้าวแรกตอนนี้\s*:|What to do now\s*:|First step now\s*:|眼下建议直接这样做：|眼下建议：|眼下第一步：|\(\s*เหลือไพ่(?:ในสำรับ)?\s*\d+\s*ใบ\s*\))/gi, '')
     .replace(/[ \t]{2,}/g, ' ')
@@ -662,35 +809,91 @@ function buildCompressedHistoryDigest(recentHistory = [], maxItems = 16) {
   };
 }
 
-function resolveExtendedNatalInfo(userProfile = {}) {
-  if (userProfile?.age && userProfile?.zodiacSign?.th && userProfile?.chineseZodiac?.th) {
-    return {
-      age: userProfile.age,
-      lifeStageText: userProfile.lifeStageLabel?.th || userProfile.lifeStage || '',
-      zodiacText: `${userProfile.zodiacSign.th} (${userProfile.zodiacSign.en}, ธาตุ${userProfile.zodiacSign.elem || ''})`,
-      animalText: userProfile.chineseZodiac.th
-    };
+function parseUserBirthYmd(userProfile = {}) {
+  let day = parseInt(userProfile?.day ?? userProfile?.birthDay, 10);
+  let month = parseInt(userProfile?.month ?? userProfile?.birthMonth, 10);
+  let rawYear = parseInt(userProfile?.year ?? userProfile?.birthYear, 10);
+  const rawBirthDate = userProfile?.birthdate || userProfile?.birthDate;
+  if ((!day || !month || !rawYear) && rawBirthDate) {
+    const bd = String(rawBirthDate).trim();
+    const ymd = bd.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    const dmy = !ymd ? bd.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/) : null;
+    if (ymd) {
+      rawYear = parseInt(ymd[1], 10);
+      month = parseInt(ymd[2], 10);
+      day = parseInt(ymd[3], 10);
+    } else if (dmy) {
+      day = parseInt(dmy[1], 10);
+      month = parseInt(dmy[2], 10);
+      rawYear = parseInt(dmy[3], 10);
+    }
   }
-  const day = parseInt(userProfile?.day, 10);
-  const month = parseInt(userProfile?.month, 10);
-  const rawYear = parseInt(userProfile?.year, 10);
-  if (!day || !month || !rawYear) {
-    return { age: null, lifeStageText: '', zodiacText: '', animalText: '' };
-  }
+  if (!day || !month || !rawYear) return null;
   const gYear = rawYear > 2400 ? rawYear - 543 : rawYear;
-  const now = new Date();
-  let age = now.getFullYear() - gYear;
-  if (now.getMonth() + 1 < month || (now.getMonth() + 1 === month && now.getDate() < day)) age -= 1;
-  const lifeStageText = age < 23
-    ? 'วัยเรียน / เริ่มต้นก้าวแรกของชีวิต'
-    : age < 30
-      ? 'วัยเริ่มทำงาน / ค้นหาและสร้างตัว'
-      : age < 40
-        ? 'วัยสร้างฐานะ / ขยับขยายความรับผิดชอบ'
-        : age < 55
-          ? 'วัยกลางคน / วางความมั่นคงระยะยาว'
-          : 'วัยผู้ใหญ่เต็มตัว / ตกผลึกประสบการณ์';
-  const signs = ['ราศีมังกร', 'ราศีกุมภ์', 'ราศีมีน', 'ราศีเมษ', 'ราศีพฤษภ', 'ราศีเมถุน', 'ราศีกรกฎ', 'ราศีสิงห์', 'ราศีกันย์', 'ราศีตุลย์', 'ราศีพิจิก', 'ราศีธนู'];
+  const check = new Date(Date.UTC(gYear, month - 1, day));
+  if (check.getUTCFullYear() !== gYear || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+    return null;
+  }
+  return { day, month, gYear };
+}
+
+function resolveExtendedNatalInfo(userProfile = {}, refNow = new Date(), lang = 'th') {
+  const birth = parseUserBirthYmd(userProfile);
+  if (!birth) {
+    if (typeof userProfile?.age === 'number' && userProfile?.zodiacSign?.th && userProfile?.chineseZodiac?.th) {
+      const safeAge = userProfile.age >= 0 && userProfile.age <= 120 ? userProfile.age : null;
+      return {
+        age: safeAge,
+        ageYung: safeAge !== null ? Math.max(1, safeAge + 1) : null,
+        lifeStageText: userProfile.lifeStageLabel?.[lang] || userProfile.lifeStageLabel?.th || userProfile.lifeStage || '',
+        zodiacText: lang === 'en'
+          ? `${userProfile.zodiacSign.en} (${userProfile.zodiacSign.elem || ''})`
+          : lang === 'zh'
+            ? `${userProfile.zodiacSign.zh || userProfile.zodiacSign.en}`
+            : `${userProfile.zodiacSign.th} (${userProfile.zodiacSign.en}, ธาตุ${userProfile.zodiacSign.elem || ''})`,
+        animalText: userProfile.chineseZodiac?.[lang] || userProfile.chineseZodiac.th
+      };
+    }
+    return { age: null, ageYung: null, lifeStageText: '', zodiacText: '', animalText: '' };
+  }
+  const { day, month, gYear } = birth;
+  const bkk = getBangkokCalendarParts(refNow);
+  const isFeb29 = month === 2 && day === 29;
+  const isLeapRef = (bkk.year % 4 === 0 && bkk.year % 100 !== 0) || bkk.year % 400 === 0;
+  const effMonth = isFeb29 && !isLeapRef ? 3 : month;
+  const effDay = isFeb29 && !isLeapRef ? 1 : day;
+
+  let age = bkk.year - gYear;
+  if (bkk.month < effMonth || (bkk.month === effMonth && bkk.day < effDay)) age -= 1;
+  const validAge = age >= 0 && age <= 120 ? age : null;
+  const ageYung = validAge !== null ? Math.max(1, validAge + 1) : null;
+
+  const lifeStageText = validAge === null
+    ? ''
+    : validAge < 23
+      ? (lang === 'en' ? 'Student / Early adulthood' : lang === 'zh' ? '求学与起步期' : 'วัยเรียน / เริ่มต้นก้าวแรกของชีวิต')
+      : validAge < 30
+        ? (lang === 'en' ? 'Early career / Foundation building' : lang === 'zh' ? '职场探索与打拼期' : 'วัยเริ่มทำงาน / ค้นหาและสร้างตัว')
+        : validAge < 40
+          ? (lang === 'en' ? 'Prime building / Expansion phase' : lang === 'zh' ? '成家立业与上升期' : 'วัยสร้างฐานะ / ขยับขยายความรับผิดชอบ')
+          : validAge < 55
+            ? (lang === 'en' ? 'Midlife / Long-term consolidation' : lang === 'zh' ? '稳健与责任整合期' : 'วัยกลางคน / วางความมั่นคงระยะยาว')
+            : (lang === 'en' ? 'Mature / Wisdom & stewardship' : lang === 'zh' ? '阅历沉淀与传承期' : 'วัยผู้ใหญ่เต็มตัว / ตกผลึกประสบการณ์');
+
+  const signs = [
+    ['ราศีมังกร', 'Capricorn', '摩羯座', 'ดิน', 'Earth', '土'],
+    ['ราศีกุมภ์', 'Aquarius', '水瓶座', 'ลม', 'Air', '风'],
+    ['ราศีมีน', 'Pisces', '双鱼座', 'น้ำ', 'Water', '水'],
+    ['ราศีเมษ', 'Aries', '白羊座', 'ไฟ', 'Fire', '火'],
+    ['ราศีพฤษภ', 'Taurus', '金牛座', 'ดิน', 'Earth', '土'],
+    ['ราศีเมถุน', 'Gemini', '双子座', 'ลม', 'Air', '风'],
+    ['ราศีกรกฎ', 'Cancer', '巨蟹座', 'น้ำ', 'Water', '水'],
+    ['ราศีสิงห์', 'Leo', '狮子座', 'ไฟ', 'Fire', '火'],
+    ['ราศีกันย์', 'Virgo', '处女座', 'ดิน', 'Earth', '土'],
+    ['ราศีตุลย์', 'Libra', '天秤座', 'ลม', 'Air', '风'],
+    ['ราศีพิจิก', 'Scorpio', '天蝎座', 'น้ำ', 'Water', '水'],
+    ['ราศีธนู', 'Sagittarius', '射手座', 'ไฟ', 'Fire', '火']
+  ];
   let zIdx = 0;
   if ((month === 1 && day >= 20) || (month === 2 && day <= 18)) zIdx = 1;
   else if ((month === 2 && day >= 19) || (month === 3 && day <= 20)) zIdx = 2;
@@ -703,13 +906,37 @@ function resolveExtendedNatalInfo(userProfile = {}) {
   else if ((month === 9 && day >= 23) || (month === 10 && day <= 22)) zIdx = 9;
   else if ((month === 10 && day >= 23) || (month === 11 && day <= 21)) zIdx = 10;
   else if ((month === 11 && day >= 22) || (month === 12 && day <= 21)) zIdx = 11;
-  const animals = ['ปีวอก', 'ปีระกา', 'ปีจอ', 'ปีกุน', 'ปีชวด', 'ปีฉลู', 'ปีขาล', 'ปีเถาะ', 'ปีมะโรง', 'ปีมะเส็ง', 'ปีมะเมีย', 'ปีมะแม'];
+  const s = signs[zIdx];
+  const zodiacText = lang === 'en'
+    ? `${s[1]} (${s[4]})`
+    : lang === 'zh'
+      ? `${s[2]}（${s[5]}象）`
+      : `${s[0]} (${s[1]}, ธาตุ${s[3]})`;
+
+  const animals = [
+    ['ปีวอก (ลิง)', 'Monkey', '猴年'],
+    ['ปีระกา (ไก่)', 'Rooster', '鸡年'],
+    ['ปีจอ (หมา)', 'Dog', '狗年'],
+    ['ปีกุน (หมู)', 'Pig', '猪年'],
+    ['ปีชวด (หนู)', 'Rat', '鼠年'],
+    ['ปีฉลู (วัว)', 'Ox', '牛年'],
+    ['ปีขาล (เสือ)', 'Tiger', '虎年'],
+    ['ปีเถาะ (กระต่าย)', 'Rabbit', '兔年'],
+    ['ปีมะโรง (งูใหญ่)', 'Dragon', '龙年'],
+    ['ปีมะเส็ง (งูเล็ก)', 'Snake', '蛇年'],
+    ['ปีมะเมีย (ม้า)', 'Horse', '马年'],
+    ['ปีมะแม (แพะ)', 'Goat', '羊年']
+  ];
   const czYear = (month === 1 || (month === 2 && day < 5)) ? gYear - 1 : gYear;
+  const a = animals[((czYear % 12) + 12) % 12];
+  const animalText = lang === 'en' ? a[1] : lang === 'zh' ? a[2] : a[0];
+
   return {
-    age: age >= 0 && age <= 120 ? age : null,
+    age: validAge,
+    ageYung,
     lifeStageText,
-    zodiacText: signs[zIdx],
-    animalText: animals[((czYear % 12) + 12) % 12]
+    zodiacText,
+    animalText
   };
 }
 
@@ -724,21 +951,21 @@ const EN_MONTHS_FULL = [
 const TH_WEEKDAYS = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
 
 function formatRealTimeDateContext(rawNow) {
-  const parsed = rawNow ? new Date(rawNow) : new Date();
-  const dt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-  const yearCE = dt.getUTCFullYear();
+  const bkk = getBangkokCalendarParts(rawNow);
+  const yearCE = bkk.year;
   const yearBE = yearCE + 543;
-  const monthIdx = dt.getUTCMonth();
-  const monthNum = monthIdx + 1;
-  const dayNum = dt.getUTCDate();
-  const dow = dt.getUTCDay();
+  const monthIdx = bkk.month - 1;
+  const monthNum = bkk.month;
+  const dayNum = bkk.day;
+  const dow = bkk.dow;
   const thMonth = TH_MONTHS_FULL[monthIdx] || '';
   const enMonth = EN_MONTHS_FULL[monthIdx] || '';
   const thWeekday = TH_WEEKDAYS[dow] || '';
   const quarter = Math.floor(monthIdx / 3) + 1;
   return {
-    dt,
-    line: `วันที่ปัจจุบัน (Real-Time Current Date): ${thWeekday}ที่ ${dayNum} ${thMonth} พ.ศ. ${yearBE} (ค.ศ. ${yearCE}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}, ${enMonth} ${dayNum}, ${yearCE}, ไตรมาส Q${quarter})`
+    dt: bkk.utcMiddayDate,
+    bkk,
+    line: `วันที่ปัจจุบัน (Real-Time Current Date, Asia/Bangkok): ${thWeekday}ที่ ${dayNum} ${thMonth} พ.ศ. ${yearBE} (ค.ศ. ${yearCE}-${String(monthNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}, ${enMonth} ${dayNum}, ${yearCE}, ไตรมาส Q${quarter})`
   };
 }
 
@@ -815,54 +1042,70 @@ function formatCompactNatalBaseline(natalCards, resolvedProfile, qText, isNatal1
     : '';
 }
 
-function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3, isFuture10 = false) {
+function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3, isFuture10 = false, isNonTimelineFuture10 = false) {
   if (isNatal10) {
-    return 'กรอบคำตอบบังคับ: สังเคราะห์ภาพรวมพื้นดวง 10 ใบเป็นเรื่องเดียวกัน (จุดแข็งประจำตัว + ปมอุปสรรค + งาน/เงิน/ปลายทาง) ห้ามไล่เรียง 1-10';
+    return 'แนวทางคำถามนี้: ผูกภาพรวมพื้นดวง 10 ใบเป็นเรื่องเดียวกัน (นิสัยแกนหลัก + จุดติด + งาน/เงิน/ทิศทาง) ด้วยภาษาคุยง่าย ไม่ต้องไล่เรียง 1-10';
+  }
+  if (isFuture10 && isNonTimelineFuture10) {
+    return 'แนวทางคำถามนี้: ใช้ไพ่ 10 ใบเจาะลึกตัวตน นิสัย ข้อดีและจุดบอดข้างในตรงตามคำถามด้วยภาษาคนทั่วไปคุยกัน ห้ามบังคับลากไปเล่าไทม์ไลน์ 3-6 เดือน / 6-12 เดือน / 1-2 ปีข้างหน้า และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ';
   }
   if (isFuture10) {
-    return 'กรอบคำตอบบังคับ: อ่านผังใหญ่ Celtic Cross 10 ใบสำหรับการพยากรณ์ระยะยาว 1-2 ปีขึ้นไป (แยกจากพื้นดวงกำเนิด) เชื่อมจุดยืนและแรงปะทะ (#1-#2) -> ช่วง 3-6 เดือน (#5) -> จุดเปลี่ยน 6-12 เดือน (#6) -> ท่าทีและโอกาส (#7-#8) -> ปลายทาง 1-2 ปี (#10) ร่วมกับทักษาหลายปีและดาวจรใหญ่ใน <divination_synthesis> ห้ามไล่ชื่อไพ่ทีละใบเรียง 1-10';
+    return 'แนวทางคำถามนี้: อ่านผังพยากรณ์ระยะยาว 10 ใบ (แยกจากพื้นดวงเดิม) เล่าเส้นทางตั้งแต่ตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> 1-2 ปีขึ้นไปร่วมกับหน้าต่างทักษาหลายปีและดาวจรใหญ่ด้วยภาษาพูดเข้าใจง่าย ไม่ต้องไล่ชื่อไพ่เรียง 1-10';
   }
   const sub = profile?.subDomain || profile?.topic || 'general';
   const intent = profile?.intent || 'explain';
   const domainGuards = {
     study: 'โฟกัสการเรียน/สอบ/เตรียมตัว ห้ามหลุดไปเรื่องรักหรือออฟฟิศทั่วไป',
     health: 'โฟกัสพลังกาย การฟื้นตัว พฤติกรรมเสี่ยง หรืออาการสัตว์เลี้ยง และเตือนพบแพทย์/สัตวแพทย์หากมีอาการจริง',
-    family: 'โฟกัสความห่วงใยและบทบาทในครอบครัว ห้ามตีความเป็นเรื่องชู้สาวหรือคนคุยเด็ดขาด',
-    social: 'โฟกัสความจริงใจ ขอบเขต และพฤติกรรมจริงของเพื่อน/คนรอบข้าง ห้ามตีความเป็นเรื่องรักชู้สาวเด็ดขาด',
-    lucky: 'ยึดสีมงคล/สีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นความจริงหลัก ห้ามมั่วธาตุหรือสีกาลกิณีเด็ดขาด',
+    family: 'โฟกัสความห่วงใยและบทบาทในบ้าน ห้ามตีความเป็นเรื่องชู้สาวหรือคนคุย',
+    social: 'โฟกัสความจริงใจและระยะห่างกับเพื่อน/คนรอบข้าง ห้ามตีความเป็นเรื่องรักชู้สาว',
+    lucky: 'ยึดสีมงคล/สีกาลกิณีตามตำราทักษาใน <divination_synthesis> เป็นความจริงหลัก ห้ามมั่วธาตุหรือสี',
     travel: 'โฟกัสความพร้อม ทริป การเดินทาง เอกสาร วีซ่า และงบสำรองตรงตามคำถาม',
     legal: 'โฟกัสข้อเท็จจริง เอกสาร สัญญา ข้อพิพาท และจุดเสี่ยงด้านกฎหมายอย่างมีสติ',
-    property: 'โฟกัสความคุ้มค่า ทำเล สัญญา และภาระค่าใช้จ่ายแฝงของบ้าน/ที่อยู่/รถ',
+    property: 'โฟกัสความคุ้มค่า ทำเล สัญญา และค่าใช้จ่ายแฝงของบ้าน/ที่อยู่/รถแบบเข้าใจง่าย',
     work: 'โฟกัสเนื้องาน บทบาท ความก้าวหน้า และเงื่อนไขจริงในสายงาน',
-    money: 'โฟกัสกระแสเงิน รายรับ-รายจ่าย หนี้สิน โชคลาภ และตัวเลขจริง',
+    money: 'โฟกัสเงินเข้า-ออก หนี้สิน รายจ่าย และจังหวะการเงินจริงแบบภาษาพูด',
     love: 'โฟกัสความสัมพันธ์ ความรู้สึก และท่าทีจริงระหว่างกัน',
-    self: 'โฟกัสสมดุลชีวิต เป้าหมาย และมุมมองส่วนตัวของผู้ถาม',
-    general: 'ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุด ตอบตรงประเด็นที่ถาม 100% แม้เป็นคำถามเฉพาะทางนอกหมวดหลัก'
+    self: 'โฟกัสตัวตน นิสัย จุดแข็ง-จุดอ่อน และมุมมองส่วนตัวของผู้ถาม',
+    general: 'ยึดคำถามจริงของผู้ถามเป็นใหญ่สูงสุด ตอบตรงประเด็นที่ถาม 100% แม้เป็นเรื่องเฉพาะทาง'
   };
   const intentShapes = {
-    outcome: 'ประโยคแรกต้องฟันธงแนวโน้มความน่าจะเป็นทันที (เช่น มีเกณฑ์/ยังติด) พร้อมระบุ 1 เงื่อนไขชี้ขาดจากไพ่',
-    decision: 'ประโยคแรกชี้ฝั่งที่ได้เปรียบกว่าทันที แล้วเทียบข้อดี-ข้อเสียและ Trade-off ของสองทางตรงๆ',
-    other_person: 'ประโยคแรกระบุให้ชัดว่าอีกฝ่ายคือใครและรู้สึก/คิดยังไงกับเรื่องนี้ทันที ควบคู่จุดวางตัวของผู้ถาม',
+    outcome: 'เปิดด้วยแนวโน้มหลักให้ชัดตั้งแต่ต้น พร้อม 1 เงื่อนไขสำคัญจากหน้าไพ่',
+    decision: 'ชี้ฝั่งที่ดูได้เปรียบหรือคุ้มกว่าตรงๆ แล้วเทียบข้อดีข้อเสียของทั้งสองทางแบบเพื่อนช่วยคิด',
+    other_person: 'แยกให้ออกว่าอีกฝ่ายคือใครและเขารู้สึก/คิดยังไงกับเรื่องนี้ พร้อมแนะการวางตัวที่พอดี',
     timing: profile?.isAgeTiming
-      ? 'ประโยคแรกสุดต้องตอบช่วงอายุหรือปีที่เด่นที่สุดจากเกณฑ์ทักษาใน <divination_synthesis> ควบคู่สัญญาณ Decan/ไพ่ทันที (ห้ามเกริ่นอ้อมก่อนตอบอายุ)'
-      : 'ประโยคแรกต้องระบุกรอบเวลาโดยประมาณจาก Decan/ธาตุไพ่ทันที (รวมแรงหน่วงกลับหัวถ้ามี) พร้อมสัญญาณสังเกตจริง',
-    why: 'ประโยคแรกชี้ต้นตอคอขวดหรือปมที่ซ่อนอยู่ทันทีจากกลไกไพ่และนิสัยจริง หลีกเลี่ยงคำปลอบลอยๆ',
-    action: 'ประโยคแรกชี้จุดที่ต้องหยุดหรือปรับก่อนทันที แล้วให้ 1 ก้าวแรกที่เป็นรูปธรรมทำได้วันนี้',
+      ? 'เปิดคำตอบด้วยช่วงอายุหรือปีที่เด่นที่สุดอย่างชัดเจน โดยชั่งทั้งความเร็วหน้าไพ่ (Decan/กลับหัว) ร่วมกับหน้าต่างอายุเฉพาะหมวดใน <divination_synthesis> (ห้ามตอบช่วงอายุเดิมซ้ำทื่อๆ ข้ามคนละเรื่อง และห้ามใช้คำว่า เกณฑ์ทักษาจร ตรงๆ กับคนฟัง)'
+      : 'ตอบกรอบเวลาโดยประมาณจากจังหวะไพ่ตั้งแต่ต้น (รวมแรงหน่วงกลับหัวถ้ามี) พร้อมสัญญาณให้สังเกตจริง',
+    why: 'ชี้ต้นตอปัญหาจริงจากหน้าไพ่และนิสัยตรงๆ เลี่ยงคำปลอบลอยๆ',
+    action: 'ชี้ให้ชัดว่าควรหยุดหรือขยับตรงไหนก่อนในแบบที่เอาไปทำต่อได้จริง',
     explain: profile?.isBroadOpen
-      ? 'ตอบแกนหลักให้เกิดประโยชน์ทันที และปิดท้ายด้วยคำถามสั้นๆ 1 ข้อเพื่อเจาะเรื่องที่ผู้ถามกังวลที่สุด'
-      : 'อธิบายกลไกสถานการณ์ตรงคำถามอย่างกระชับและตรงจุดตั้งแต่ประโยคแรก'
+      ? 'ตอบแกนหลักให้ได้ประโยชน์ทันที และอาจชวนต่อประเด็นที่ยังค้างใจสั้นๆ ตามธรรมชาติ'
+      : 'อธิบายเรื่องตรงคำถามด้วยภาษาเพื่อนสนิทที่ตรงจุดและเป็นธรรมชาติ'
   };
   const spreadScope = spreadCount === 1
     ? 'ไพ่เดี่ยว 1 ใบ (เจาะแกนตรงประเด็น)'
     : (spreadCount === 3 && hasCustomPositions3
-        ? `เชื่อม 3 ตำแหน่งตามผัง [${positions3.join(' -> ')}]`
-        : (spreadCount > 1 ? `เชื่อมเหตุ-ผลข้ามตำแหน่งทั้ง ${spreadCount} ใบ` : ''));
-  return `กรอบคำตอบบังคับ: ${domainGuards[sub] || domainGuards.general} | ${intentShapes[intent] || intentShapes.explain}${spreadScope ? ` | ${spreadScope}` : ''}`;
+        ? `เชื่อมความหมายข้าม 3 ตำแหน่ง [${positions3.join(' -> ')}]`
+        : (spreadCount > 1 ? `ร้อยเรื่องจากไพ่ทั้ง ${spreadCount} ใบเข้าด้วยกัน` : ''));
+  return `แนวทางคำถามนี้: ${domainGuards[sub] || domainGuards.general} | ${intentShapes[intent] || intentShapes.explain}${spreadScope ? ` | ${spreadScope}` : ''}`;
 }
 
 export function buildSatiPromptBundle(body = {}) {
   const {
     userProfile,
+    fullName: topFullName,
+    fullname: topLowerFullname,
+    nickname: topNickname,
+    birthDate: topBirthDate,
+    birthdate: topLowerBirthdate,
+    day: topDay,
+    month: topMonth,
+    year: topYear,
+    birthDay: topBirthDay,
+    birthMonth: topBirthMonth,
+    birthYear: topBirthYear,
+    birthTime: topBirthTime,
+    wednesdayPeriod: topWednesdayPeriod,
     annualThaksa: bodyAnnualThaksa = null,
     natalCards,
     activeSpread,
@@ -875,6 +1118,7 @@ export function buildSatiPromptBundle(body = {}) {
     recentHistory,
     earlierContextDigest = '',
     calibrationFeedback = [],
+    spreadType = '',
     isNatal10,
     isFuture10 = false,
     celticPositions,
@@ -890,11 +1134,47 @@ export function buildSatiPromptBundle(body = {}) {
     sameSpreadFollowUpDepth: bodyFollowUpDepth = 0,
     now: bodyNow,
     currentDate: bodyCurrentDate,
+    referenceDate: bodyReferenceDate,
     lang: rawLang
   } = body && typeof body === 'object' ? body : {};
   const lang = rawLang === 'en' || rawLang === 'zh' ? rawLang : 'th';
-  const nick = userProfile?.nickname || (lang === 'en' ? 'my friend' : lang === 'zh' ? '朋友' : 'เพื่อน');
-  const qText = String(question || '').trim() || 'ช่วยอ่านสถานการณ์และคำแนะนำตรงๆ จากไพ่ชุดนี้';
+  const hasUserProfileObj = Boolean(userProfile && typeof userProfile === 'object');
+  const effectiveUserProfileInput = hasUserProfileObj ? { ...userProfile } : {};
+  const topProfileFallbacks = {
+    fullname: topLowerFullname,
+    fullName: topFullName,
+    nickname: topNickname,
+    birthdate: topLowerBirthdate,
+    birthDate: topBirthDate,
+    day: topDay,
+    month: topMonth,
+    year: topYear,
+    birthDay: topBirthDay,
+    birthMonth: topBirthMonth,
+    birthYear: topBirthYear,
+    birthTime: topBirthTime,
+    wednesdayPeriod: topWednesdayPeriod
+  };
+  for (const [k, v] of Object.entries(topProfileFallbacks)) {
+    if (v !== undefined && v !== null && v !== '' && (effectiveUserProfileInput[k] === undefined || effectiveUserProfileInput[k] === null || effectiveUserProfileInput[k] === '')) {
+      effectiveUserProfileInput[k] = v;
+    }
+  }
+  const spreadTypeNorm = String(spreadType || '').trim().toLowerCase();
+  const normalizedIsNatal10 = Boolean(isNatal10) || spreadTypeNorm === 'natal10';
+  const normalizedIsFuture10 = !normalizedIsNatal10 && (Boolean(isFuture10) || spreadTypeNorm === 'future10');
+
+  const rawQInput = String(question || '').trim();
+  const isDefaultThaiNatalQ = rawQInput === 'เปิดไพ่พื้นดวง 10 ใบแรกเชื่อมกับชื่อจริง นามสกุล ชื่อเล่น และวันเดือนปีเกิด';
+  const qText = normalizedIsNatal10 && lang !== 'th' && (!rawQInput || isDefaultThaiNatalQ)
+    ? (lang === 'en'
+        ? 'Read my 10-card natal spread together with my birth profile and name energy'
+        : '请结合我的生辰与姓名能量，综合解读这10张本命凯尔特十字牌阵')
+    : (rawQInput || (lang === 'en'
+        ? 'Read this spread directly and give practical guidance'
+        : lang === 'zh'
+          ? '结合当前牌阵给出直接清晰的解读与建议'
+          : 'ช่วยอ่านสถานการณ์และคำแนะนำตรงๆ จากไพ่ชุดนี้'));
 
   const targetLangDesc = lang === 'en'
     ? 'English (respond completely in warm, direct, candid natural English as Sati)'
@@ -902,12 +1182,36 @@ export function buildSatiPromptBundle(body = {}) {
       ? 'Simplified Chinese / 简体中文 (completely respond in warm, direct, candid natural Chinese as 思谛)'
       : 'Thai / ภาษาไทย (ตอบเป็นภาษาไทยธรรมชาติ จริงใจ เป็นกันเองเหมือนเพื่อน)';
 
-  const { dt: refNowDate, line: currentDateLine } = formatRealTimeDateContext(bodyNow || bodyCurrentDate);
-  const resolvedAnnualThaksa = (bodyAnnualThaksa && Array.isArray(bodyAnnualThaksa.roles))
-    ? bodyAnnualThaksa
-    : ((userProfile?.annualThaksa && Array.isArray(userProfile.annualThaksa.roles))
-        ? userProfile.annualThaksa
-        : computeAnnualThaksa(userProfile || {}, refNowDate));
+  const { dt: refNowDate, line: currentDateLine } = formatRealTimeDateContext(bodyNow || bodyCurrentDate || bodyReferenceDate);
+  const serverAnnualThaksa = computeAnnualThaksa(effectiveUserProfileInput, refNowDate);
+  const resolvedAnnualThaksa = serverAnnualThaksa
+    || ((bodyAnnualThaksa && Array.isArray(bodyAnnualThaksa.roles))
+      ? bodyAnnualThaksa
+      : ((effectiveUserProfileInput?.annualThaksa && Array.isArray(effectiveUserProfileInput.annualThaksa.roles))
+          ? effectiveUserProfileInput.annualThaksa
+          : null));
+  const extNatal = resolveExtendedNatalInfo(effectiveUserProfileInput, refNowDate, lang);
+  const effectiveAgeYung = resolvedAnnualThaksa?.ageYung ?? extNatal.ageYung ?? null;
+  const birthYmd = parseUserBirthYmd(effectiveUserProfileInput);
+  const needsNatalEnrichment = Boolean(birthYmd) && (
+    !effectiveUserProfileInput.dayName
+    || !effectiveUserProfileInput.elemShort
+    || !effectiveUserProfileInput.thaksaDetails
+    || !effectiveUserProfileInput.lifePath
+    || !effectiveUserProfileInput.planet
+  );
+  const computedNatalClone = needsNatalEnrichment
+    ? computeNatalProfile({ ...effectiveUserProfileInput }, refNowDate)
+    : null;
+  const freshUserProfile = Object.keys(effectiveUserProfileInput).length > 0 || computedNatalClone
+    ? {
+        ...(computedNatalClone || {}),
+        ...effectiveUserProfileInput,
+        ...(typeof extNatal.age === 'number' ? { age: extNatal.age } : {}),
+        ...(resolvedAnnualThaksa ? { annualThaksa: resolvedAnnualThaksa } : {})
+      }
+    : {};
+  const nick = freshUserProfile?.nickname || (lang === 'en' ? 'my friend' : lang === 'zh' ? '朋友' : 'เพื่อน');
 
   const rawSpreadArr = Array.isArray(activeSpread) && activeSpread.length > 0
     ? activeSpread
@@ -924,8 +1228,8 @@ export function buildSatiPromptBundle(body = {}) {
   });
 
   const detectedQ = detectTopicAndIntent(qText, '');
-  const isAgeTiming = !isNatal10 && Boolean(questionProfile?.isAgeTiming ?? detectedQ.isAgeTiming);
-  const resolvedProfile = isNatal10
+  const isAgeTiming = !normalizedIsNatal10 && Boolean(questionProfile?.isAgeTiming ?? detectedQ.isAgeTiming);
+  const resolvedProfile = normalizedIsNatal10
     ? { topic: 'self', subDomain: 'self', intent: 'explain', isBroadOpen: false, isAgeTiming: false }
     : (questionProfile && typeof questionProfile === 'object'
         ? {
@@ -941,20 +1245,39 @@ export function buildSatiPromptBundle(body = {}) {
   const customPos3 = Array.isArray(spreadPositions) && spreadPositions.length === 3
     ? spreadPositions.map((p) => String(p || '').trim())
     : null;
-  const inferredLens3 = !customPos3 && !isNatal10 && !isFuture10 && spreadArr.length === 3
+  const inferredLens3 = !customPos3 && !normalizedIsNatal10 && !normalizedIsFuture10 && spreadArr.length === 3
     ? inferDynamicSpread3Lens(qText, 'past_present_future')
     : 'past_present_future';
   const positions3 = customPos3 || getSpread3PresetInfo(inferredLens3, lang).positions;
-  const effectiveIsNatal10 = Boolean(isNatal10) || (Boolean(topicSwitchedFrom) && spreadArr.length === 10 && !isFuture10);
-  const hasFuture10Spread = Boolean(isFuture10) && !effectiveIsNatal10 && spreadArr.length === 10;
+  const effectiveIsNatal10 = normalizedIsNatal10 || (Boolean(topicSwitchedFrom) && spreadArr.length === 10 && !normalizedIsFuture10);
+  const hasFuture10Spread = normalizedIsFuture10 && !effectiveIsNatal10 && spreadArr.length === 10;
   const effectiveIsFuture10 = hasFuture10Spread && !bodyIsSameSpread;
+  const isExplicitFutureTimeQ = /(?:อนาคต|ปีหน้า|เดือนหน้า|ระยะยาว|1-2\s*ปี|ข้างหน้า|ต่อไป|future|next\s+year|long[\s-]?term|未来|明年)/i.test(qText);
+  const isNonTimelineFuture10 = effectiveIsFuture10
+    && (detectSelfRoastIntent(qText) || resolvedProfile.subDomain === 'self')
+    && !resolvedProfile.isAgeTiming
+    && resolvedProfile.intent !== 'timing'
+    && !isExplicitFutureTimeQ;
   const isCeltic10 = effectiveIsNatal10 || hasFuture10Spread;
+  const defaultCelticPositions = (hasFuture10Spread || normalizedIsFuture10) && !isNonTimelineFuture10
+    ? getLocalizedFuture10Positions(lang)
+    : getLocalizedCelticPositions(lang);
+  const resolvedCelticPositions = !isNonTimelineFuture10 && Array.isArray(celticPositions) && celticPositions.length > 0
+    ? defaultCelticPositions.map((fallbackPos, idx) => celticPositions[idx] || fallbackPos)
+    : defaultCelticPositions;
+  const resolvedNatalCelticPositions = Array.isArray(celticPositions) && celticPositions.length > 0 && !normalizedIsFuture10
+    ? defaultCelticPositions.map((fallbackPos, idx) => celticPositions[idx] || fallbackPos)
+    : getLocalizedCelticPositions(lang);
 
   const formattedSpread = spreadArr.map((c, idx) => {
-    const posLabel = isCeltic10 && Array.isArray(celticPositions)
-      ? (celticPositions[idx] || `ตำแหน่งที่ ${idx + 1}`)
-      : (spreadArr.length === 1 ? 'คำตอบหลัก' : (positions3[idx] || `ใบที่ ${idx + 1}`));
-    const orientationTag = c?.reversed ? ' [กลับหัว / Reversed]' : '';
+    const posLabel = isCeltic10
+      ? (resolvedCelticPositions[idx] || (lang === 'en' ? `Position ${idx + 1}` : lang === 'zh' ? `第${idx + 1}位` : `ตำแหน่งที่ ${idx + 1}`))
+      : (spreadArr.length === 1
+          ? (lang === 'en' ? 'Core Answer' : lang === 'zh' ? '核心回答' : 'คำตอบหลัก')
+          : (positions3[idx] || (lang === 'en' ? `Card ${idx + 1}` : lang === 'zh' ? `第${idx + 1}张` : `ใบที่ ${idx + 1}`)));
+    const orientationTag = c?.reversed
+      ? (lang === 'en' ? ' [Reversed]' : lang === 'zh' ? ' [逆位]' : ' [กลับหัว / Reversed]')
+      : '';
     const loc = c?.uid ? getLocalizedCardData(c, lang) : null;
     const gdParts = [
       c?.gd?.planet ? `planet:${c.gd.planet}` : '',
@@ -970,7 +1293,7 @@ export function buildSatiPromptBundle(body = {}) {
       loc,
       resolvedProfile.topic,
       resolvedProfile.subDomain,
-      effectiveIsNatal10,
+      Boolean(normalizedIsNatal10),
       idx,
       lang
     );
@@ -986,25 +1309,32 @@ export function buildSatiPromptBundle(body = {}) {
         questionProfile: profileWithRawQ
       });
       const baseNuance = String(loc?.reversedNuance || '').replace(/\r?\n/g, ' ').trim();
+      const revDirLbl = lang === 'en' ? 'Reversal' : lang === 'zh' ? '逆位指向' : 'ทิศทางกลับหัว';
+      const revActLbl = lang === 'en' ? 'Shift->' : lang === 'zh' ? '调整->' : 'แนวปรับ->';
       const parts = [
-        diag?.lensLabel ? `ทิศทางกลับหัว(${diag.lensLabel}): ${diag.constructiveReframe}` : '',
+        diag?.lensLabel ? `${revDirLbl}(${diag.lensLabel}): ${diag.constructiveReframe}` : '',
         baseNuance,
-        diag?.actionTrigger ? `แนวปรับ->${diag.actionTrigger}` : ''
+        diag?.actionTrigger ? `${revActLbl}${diag.actionTrigger}` : ''
       ].filter(Boolean);
       revDiagClause = parts.join(' · ').replace(/\r?\n/g, ' ');
     }
     const detailItems = [relevantAspect, revDiagClause].filter(Boolean).join(' | ');
-    const namePart = c?.name || 'Unknown';
-    const thPart = c?.th ? ` (${c.th})` : '';
+    const namePart = lang === 'zh' && loc?.title ? `${loc.title} (${c?.name || 'Unknown'})` : (c?.name || 'Unknown');
+    const thPart = lang === 'th' && c?.th ? ` (${c.th})` : '';
     const rawCore = String(loc?.core || c?.core || '').replace(/\r?\n/g, ' ').trim();
     const corePart = rawCore ? `: ${rawCore}` : '';
-    return `- [${posLabel}] ${namePart}${thPart}${orientationTag} [ธาตุ:${c?.suit || 'Major'}${c?.tone ? `, โทน:${c.tone}` : ''}]${gdBracket}${corePart}${detailItems ? ` (${detailItems})` : ''}`;
+    const metaBracket = lang === 'th'
+      ? `[ธาตุ:${c?.suit || 'Major'}${c?.tone ? `, โทน:${c.tone}` : ''}]`
+      : lang === 'zh'
+        ? `[牌组:${c?.suit || 'Major'}${c?.tone ? `, 基调:${c.tone}` : ''}]`
+        : `[Suit:${c?.suit || 'Major'}${c?.tone ? `, Tone:${c.tone}` : ''}]`;
+    return `- [${posLabel}] ${namePart}${thPart}${orientationTag} ${metaBracket}${gdBracket}${corePart}${detailItems ? ` (${detailItems})` : ''}`;
   }).join('\n');
 
-  const thaksaFocus = selectDomainThaksaFocus(userProfile || {}, resolvedAnnualThaksa, profileWithRawQ, {
+  const thaksaFocus = selectDomainThaksaFocus(freshUserProfile, resolvedAnnualThaksa, profileWithRawQ, {
     lang,
     cards: spreadArr,
-    isNatal10: Boolean(isNatal10)
+    isNatal10: Boolean(normalizedIsNatal10)
   });
 
   const posDignity = spreadArr.length > 0
@@ -1022,7 +1352,7 @@ export function buildSatiPromptBundle(body = {}) {
     ? analyzeSpreadCausalDynamics(spreadArr, {
         lang,
         questionProfile: profileWithRawQ,
-        spreadPositions: isCeltic10 ? celticPositions : positions3
+        spreadPositions: isCeltic10 ? resolvedCelticPositions : positions3
       })
     : null;
   const causalParts = causalDynamics
@@ -1037,15 +1367,16 @@ export function buildSatiPromptBundle(body = {}) {
     ? `พลวัตไพ่และจุดหักเห (Causal Arc): ${causalText}`
     : '';
 
-  const needsTiming = effectiveIsFuture10 || (['timing', 'outcome', 'decision'].includes(resolvedProfile.intent) && spreadArr.length > 0);
+  const needsTiming = (effectiveIsFuture10 && !isNonTimelineFuture10)
+    || (['timing', 'outcome', 'decision'].includes(resolvedProfile.intent) && spreadArr.length > 0);
   const timingProfile = needsTiming
     ? getDecanTimingProfile(spreadArr[spreadArr.length - 1], { lang, referenceDate: refNowDate })
     : null;
   const timingLine = timingProfile?.summary
     ? `กรอบจังหวะเวลาจาก Decan/ธาตุ (Timing Lens): ${timingProfile.summary}`
     : '';
-  const upcomingThaksa = (effectiveIsFuture10 || resolvedProfile.isAgeTiming || resolvedProfile.intent === 'timing')
-    ? computeUpcomingThaksaWindows(userProfile || {}, resolvedAnnualThaksa, profileWithRawQ, {
+  const upcomingThaksa = ((effectiveIsFuture10 && !isNonTimelineFuture10) || resolvedProfile.isAgeTiming || resolvedProfile.intent === 'timing')
+    ? computeUpcomingThaksaWindows(freshUserProfile, resolvedAnnualThaksa, profileWithRawQ, {
         lang,
         referenceDate: refNowDate
       })
@@ -1053,7 +1384,7 @@ export function buildSatiPromptBundle(body = {}) {
   const upcomingThaksaLine = upcomingThaksa?.compactPromptLine || '';
 
   const computedInter = computeAstroCardIntersection(
-    userProfile ? { ...userProfile, annualThaksa: resolvedAnnualThaksa } : { annualThaksa: resolvedAnnualThaksa },
+    freshUserProfile,
     spreadArr,
     lang
   );
@@ -1064,52 +1395,65 @@ export function buildSatiPromptBundle(body = {}) {
   const hlText = String(computedInter?.highlights?.join(' · ') || '').trim();
   const includeHl = hlText && (!primaryInter || !primaryInter.includes(hlText.slice(0, 24)));
   const astroIntersectionLine = spreadArr.length > 0
-    ? `จุดตัดดวงชะตากับไพ่ Golden Dawn (Astrological Intersection): ${[primaryInter, includeHl ? hlText : '', spreadCardSignature ? `ไพ่ชุดนี้: ${spreadCardSignature}` : ''].filter(Boolean).join(' | ')}`
+    ? `จุดตัดดวงชะตากับไพ่ Golden Dawn (Astrological Intersection): ${[primaryInter, includeHl ? hlText : '', spreadCardSignature ? `Cards: ${spreadCardSignature}` : ''].filter(Boolean).join(' | ')}`
     : '';
 
-  const hasRealName = Boolean(String(userProfile?.fullname || '').trim())
-    && userProfile?.thaksaDetails?.hasNameThaksa !== false;
-  const showKalakini = Boolean(hasRealName && thaksaFocus?.includeKalakiniNote && userProfile?.thaksaDetails?.hasKalakini);
+  const userFullname = String(freshUserProfile?.fullname || freshUserProfile?.fullName || '').trim();
+  const hasRealName = Boolean(userFullname)
+    && freshUserProfile?.thaksaDetails?.hasNameThaksa !== false;
+  const showKalakini = Boolean(hasRealName && thaksaFocus?.includeKalakiniNote && freshUserProfile?.thaksaDetails?.hasKalakini);
   const kalLine = showKalakini
-    ? ` | มีอักษรกาลกิณีในชื่อจริง: ${userProfile.thaksaDetails.kalakiniChars.join(',')} (ใช้เตือนเฉพาะจุดสื่อสาร/เอกสาร)`
+    ? ` | มีอักษรกาลกิณีในชื่อจริง: ${freshUserProfile.thaksaDetails.kalakiniChars.join(',')} (ใช้เตือนเฉพาะจุดสื่อสาร/เอกสาร)`
     : '';
-  const nameStrengthText = hasRealName && userProfile?.thaksaStrength ? userProfile.thaksaStrength : '';
-  const natalThaksaLine = (nameStrengthText || showKalakini || userProfile?.birthCard)
+  const nameStrengthText = hasRealName && freshUserProfile?.thaksaStrength ? freshUserProfile.thaksaStrength : '';
+  const natalThaksaLine = (nameStrengthText || showKalakini || freshUserProfile?.birthCard)
     ? [
         nameStrengthText ? `จุดแข็งทักษาชื่อจริง: ${nameStrengthText}${kalLine}` : '',
-        userProfile?.birthCard ? `ไพ่ประจำตัว: ${userProfile.birthCard}` : ''
+        freshUserProfile?.birthCard ? `ไพ่ประจำตัว: ${freshUserProfile.birthCard}` : ''
       ].filter(Boolean).join(' | ')
     : '';
 
   const isExpandFollowUp = Boolean(bodyIsExpand) || /^(ขยายความต่อจากที่ถามไว้ว่า|Please expand further on:|请针对我刚才的问题继续深入讲讲：)/.test(qText);
-  const readingMode = (Boolean(isNatal10) || Boolean(topicSwitchedFrom))
+  const readingMode = (Boolean(normalizedIsNatal10) || Boolean(topicSwitchedFrom))
     ? 'main_spread'
     : (isExpandFollowUp
         ? 'expand_draw'
         : (bodyIsSameSpread ? 'same_spread_chat' : 'main_spread'));
-  const { digestText, recentOpenings } = buildCompressedHistoryDigest(recentHistory, 16);
+  const isSameChat = readingMode === 'same_spread_chat';
+  const { digestText, recentOpenings } = buildCompressedHistoryDigest(recentHistory, isSameChat ? 6 : 16);
   const asksLuckyColor = resolvedProfile.subDomain === 'lucky' || /สี(?:รถ|เสื้อ|บ้าน|กระเป๋า|อะไร)?\s*(?:ที่)?(?:ถูกโฉลก|มงคล|กาลกิณี|นำโชค|เหมาะ|ควรใช้)|(?:เลี่ยง|ห้ามใช้|ไม่ถูกโฉลก).*สี|สีรถ|สีถูกโฉลก|สีมงคล|สีกาลกิณี|สีเสื้อ|สีนำโชค|lucky color|auspicious color|幸运色/i.test(qText);
-  const colorGuidanceLine = asksLuckyColor ? getThaksaColorGuidance(userProfile?.dayName, lang) : '';
-  const followUpDepth = readingMode === 'same_spread_chat' ? Math.max(1, Number(bodyFollowUpDepth) || 1) : 0;
+  const colorGuidanceLine = asksLuckyColor ? getThaksaColorGuidance(freshUserProfile?.dayName, lang) : '';
+  const followUpDepth = isSameChat ? Math.max(1, Number(bodyFollowUpDepth) || 1) : 0;
   const asksForCardName = /(ไพ่ใบไหน|ใบไหนบอก|ใบไหนชี้|ดูจากใบไหน|ไพ่ชื่อ|which card|what card|name the card|哪张牌)/i.test(qText);
   const asksForAction = resolvedProfile.intent === 'action' || /(?:ควร|ต้อง|จะ|แก้|รับมือ|ทำ|เริ่ม).{0,12}(?:ยังไง|อย่างไร|ไง)|แนะน[ำา]|วิธีแก้|ทางออก|what should i do|how should i|怎么办|怎么做/i.test(qText);
   const deckHeader = Number(deckNumber) > 1
     ? `สถานะสำรับปัจจุบัน: สำรับที่ ${deckNumber} (เพิ่งรีเซ็ตสำรับใหม่ 78 ใบ — อ่านจากไพ่ใหม่บนโต๊ะควบคู่พื้นดวงเดิมเท่านั้น ห้ามเอาไพ่ที่ลงกองทิ้งจากสำรับก่อนมาปน)${deckCarryoverSummary ? `\nบันทึกสั้นๆ จากสำรับก่อนหน้า: ${deckCarryoverSummary}` : ''}`
     : '';
-  const extNatal = resolveExtendedNatalInfo(userProfile);
-  const extNatalLine = extNatal.age
-    ? `ช่วงวัยและจักรราศี: อายุราว ${extNatal.age} ปี (${extNatal.lifeStageText}), ${extNatal.zodiacText}, ${extNatal.animalText}`
-    : (extNatal.zodiacText ? `จักรราศี: ${extNatal.zodiacText}, ${extNatal.animalText}` : '');
+  const hasKnownAge = typeof extNatal.age === 'number';
+  const extNatalLine = hasKnownAge
+    ? (lang === 'en'
+        ? `Verified Age & Natal Signs: Completed Age ${extNatal.age} years old${effectiveAgeYung ? ` (NEVER address user as age ${effectiveAgeYung}; Thaksa counting yr = ${effectiveAgeYung})` : ''} (${extNatal.lifeStageText}) | Western Tropical Zodiac: ${extNatal.zodiacText} | Chinese Zodiac: ${extNatal.animalText}`
+        : lang === 'zh'
+          ? `真实年龄与命格: 周岁 ${extNatal.age} 岁${effectiveAgeYung ? `（严禁用虚岁 ${effectiveAgeYung} 岁称呼当前年龄；行年虚岁=${effectiveAgeYung}）` : ''}（${extNatal.lifeStageText}） | 西占回归黄道: ${extNatal.zodiacText} | 生肖: ${extNatal.animalText}`
+          : `อายุจริงและจักรราศี: อายุเต็ม ${extNatal.age} ปีบริบูรณ์${effectiveAgeYung ? ` (ห้ามใช้อายุย่าง ${effectiveAgeYung} ปีเรียกเป็นวัยปัจจุบันเด็ดขาด; อายุย่าง ${effectiveAgeYung} ใช้เดินวงล้อทักษาเท่านั้น)` : ''} (${extNatal.lifeStageText}) | ราศีสากลตะวันตก (Tropical): ${extNatal.zodiacText} | ปีนักษัตร: ${extNatal.animalText}`)
+    : (extNatal.zodiacText
+        ? (lang === 'en'
+            ? `Natal Signs: Western Tropical Zodiac: ${extNatal.zodiacText} | Chinese Zodiac: ${extNatal.animalText}`
+            : lang === 'zh'
+              ? `命格星座: 西占回归黄道: ${extNatal.zodiacText} | 生肖: ${extNatal.animalText}`
+              : `จักรราศีสากลตะวันตก (Tropical): ${extNatal.zodiacText} | ปีนักษัตร: ${extNatal.animalText}`)
+        : '');
   const factsLine = Array.isArray(userFacts) && userFacts.length > 0
     ? `บริบทชีวิตจริงที่ผู้ถามเคยเล่าไว้ (ใช้ประกอบคำแนะนำให้ตรงตัวตน): ${userFacts.join(' | ')}`
     : '';
   const answerContractLine = buildQuestionAnswerContract(
     resolvedProfile,
-    Boolean(isNatal10),
+    Boolean(normalizedIsNatal10),
     spreadArr.length,
     Boolean(customPos3 || (!effectiveIsNatal10 && !effectiveIsFuture10 && spreadArr.length === 3)),
     positions3,
-    effectiveIsFuture10
+    effectiveIsFuture10,
+    isNonTimelineFuture10
   );
   const switchLine = topicSwitchedFrom
     ? `คำสั่งสำคัญเมื่อเปลี่ยนประเด็น: ไพ่ 3 ใบเดิมบนโต๊ะถูกเปิดไว้สำหรับหัวข้อ "${topicSwitchedFrom}" จึงดึงไพ่พื้นดวง 10 ใบมาใช้อ่านให้แทนในรอบนี้ — ให้บอกผู้ถามสั้นๆ อย่างเป็นมิตรว่ากำลังอ่านจากไพ่พื้นดวงหลัก และแนะนำให้กดจั่วไพ่เพิ่ม 1-3 ใบหากอยากเจาะลึกเรื่องใหม่นี้โดยตรง`
@@ -1119,7 +1463,7 @@ export function buildSatiPromptBundle(body = {}) {
   const hasReversed = spreadArr.some((c) => Boolean(c?.reversed));
 
   const cleanSpreadPresetTitle = typeof spreadPresetTitle === 'string' ? spreadPresetTitle.trim() : '';
-  const compactNatalLine = formatCompactNatalBaseline(natalCards, resolvedProfile, qText, Boolean(isNatal10), celticPositions);
+  const compactNatalLine = formatCompactNatalBaseline(natalCards, resolvedProfile, qText, Boolean(normalizedIsNatal10), resolvedNatalCelticPositions);
 
   const cleanEarlierDigest = typeof earlierContextDigest === 'string' ? earlierContextDigest.trim() : '';
   const rawHistList = Array.isArray(recentHistory) ? recentHistory : [];
@@ -1148,9 +1492,7 @@ export function buildSatiPromptBundle(body = {}) {
     && !cleanEarlierDigest
     && Number(deckNumber || 1) <= 1;
 
-  const enrichedUserProfile = extNatal.age && !userProfile?.age
-    ? { ...(userProfile || {}), age: extNatal.age }
-    : (userProfile || {});
+  const enrichedUserProfile = freshUserProfile;
   const thai7N9B = computeThai7Number9Base(enrichedUserProfile, profileWithRawQ, {
     lang,
     annualThaksa: resolvedAnnualThaksa,
@@ -1184,26 +1526,33 @@ export function buildSatiPromptBundle(body = {}) {
       isFirstTurn
     }
   );
-  const mindfulPromptBlock = formatMindfulPromptBlock(mindfulPlan, lang);
+  const rawMindfulBlock = formatMindfulPromptBlock(mindfulPlan, lang);
+  const mindfulPromptBlock = isSameChat && !asksForAction && rawMindfulBlock
+    ? rawMindfulBlock
+        .replace(/\s*(?:ปิดด้วยก้าวที่เลือกเองได้:|Close with choice:|收尾给自主小步：)[^\n]*/i, '')
+        .trim()
+    : rawMindfulBlock;
 
   const openingStyles = [
-    'เปิดประโยคแรกด้วยการฟันธงคำตอบหลักตรงหน่วยที่ผู้ถามถามทันที (เช่น ช่วงอายุ/กรอบเวลา, ได้หรือไม่ได้, ทางไหนได้เปรียบ) ห้ามเกริ่นปูอารมณ์ ห้ามทักทาย "สวัสดี" และห้ามขึ้นด้วยคำว่า "ลึกๆ แล้ว"',
-    'ขึ้นต้นประโยคแรกด้วยคำตอบตรงๆ ตามจริงของคำถามทันที แล้วค่อยขยายเงื่อนไขจากไพ่หลักในประโยคถัดไป (ห้ามเกริ่นอ้อม ห้ามทักทาย)',
-    'เริ่มประโยคแรกด้วยข้อสรุปตรงประเด็นแบบเพื่อนสนิทที่พูดตรงไม่อ้อมค้อม พร้อมชี้แรงหนุน/แรงต้านหลักทันที (ห้ามทักทาย)',
-    'เปิดคำตอบตั้งแต่ประโยคแรกด้วยทิศทางหรือตัวเลขคำตอบที่ชัดเจนของเรื่องนี้ แล้วค่อยแตะความรู้สึกสั้นๆ ต่อท้าย (ห้ามทักทาย "สวัสดี")'
+    'เข้าคำตอบตรงประเด็นด้วยภาษาพูดธรรมดาเหมือนเพื่อนคุยกัน (ไม่ต้องเกริ่นอารมณ์ ไม่ต้องทักทาย "สวัสดี" และไม่ขึ้นต้นซ้ำซาก)',
+    'เปิดด้วยคำตอบที่คนถามอยากรู้ที่สุดก่อน แล้วค่อยเล่าสาเหตุจากหน้าไพ่แบบเล่าให้เพื่อนฟังเข้าใจง่ายๆ',
+    'เริ่มจากมุมมองที่ตรงใจและชัดเจนที่สุดของหน้าไพ่ชุดนี้ แล้วชวนคิดต่ออย่างเป็นธรรมชาติโดยไม่ต้องใช้ประโยคปิดสำเร็จรูป',
+    'ชี้ทิศทางหรือคำตอบให้ชัดตั้งแต่ต้นด้วยน้ำเสียงจริงใจเป็นกันเอง ปรับจังหวะการปิดจบให้เข้ากับเรื่องจริง (ไม่ต้องลงท้ายด้วย ก้าวแรกวันนี้คือ เหมือนกันทุกครั้ง)'
   ];
-  const openingDirective = isNatal10
-    ? 'เป็นรอบเปิดไพ่พื้นดวง 10 ใบแรก ทักทายอย่างอบอุ่นครั้งเดียวได้ แล้วเชื่อมเข้าพื้นดวงและหน้าไพ่ทันที'
-    : (effectiveIsFuture10
-        ? 'เป็นรอบเปิดผังใหญ่ 10 ใบเพื่อดูอนาคตระยะยาว 1-2 ปีขึ้นไป — เปิดประโยคแรกด้วยการสรุปแกนภาพใหญ่และจุดหมาย 1-2 ปีข้างหน้าทันที (ห้ามทักทาย "สวัสดี" และห้ามไล่ชื่อไพ่ทั้ง 10 ใบ)'
-        : (mindfulPlan?.isSelfRoast
-        ? 'เปิดประโยคแรกด้วยการทักจี้จุดจริงแบบเพื่อนสนิท 1 ประโยคคมกริบสไตล์ Roast me in one sentence อิงจากหน้าไพ่และธาตุเกิดตรงหน้า (ไม่อวยกลวง ไม่หยาบ) แล้วต่อด้วยหลักฐานไพ่และทางแก้ทันที'
-        : (readingMode === 'same_spread_chat'
-            ? 'เปิดประโยคแรกด้วยการตอบคำถามเจาะจงตรงประเด็นทันทีแบบคุยแชทสด (ห้ามทักทาย และห้ามเกริ่นสรุปหน้าไพ่ซ้ำ)'
-            : (resolvedProfile.isAgeTiming
-                ? 'ประโยคแรกสุดให้ตอบช่วงอายุหรือปีจากเกณฑ์ทักษาใน <divination_synthesis> เป็นคำแรกทันที ควบคู่สัญญาณ Decan/ไพ่ (ห้ามเกริ่นปูอารมณ์ก่อนตอบอายุ)'
-                : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length]))));
-  const profileLine = !isNatal10
+  const openingDirective = normalizedIsNatal10
+    ? 'เป็นรอบเปิดไพ่พื้นดวง 10 ใบแรก ทักทายอย่างอบอุ่นเป็นกันเองสัก 1 ประโยค แล้วค่อยเชื่อมเข้าพื้นดวงและหน้าไพ่ด้วยภาษาคนคุยกัน'
+    : (mindfulPlan?.isSelfRoast
+        ? 'เปิดประโยคแรกด้วยการทักจี้จุดจริงแบบเพื่อนสนิท 1 ประโยคคมกริบสไตล์พูดตรงไม่อ้อมค้อม อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) แล้วเล่าต่อด้วยภาษาพูดธรรมชาติ'
+        : (effectiveIsFuture10 && !isNonTimelineFuture10
+            ? 'เป็นรอบเปิดผังใหญ่ 10 ใบเพื่อดูอนาคตระยะยาว 1-2 ปีขึ้นไป — เปิดด้วยการสรุปแกนภาพใหญ่และจุดหมายช่วงข้างหน้าอย่างเป็นธรรมชาติ (ไม่ต้องทักทาย "สวัสดี" และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ)'
+            : (effectiveIsFuture10 && isNonTimelineFuture10
+                ? 'เป็นรอบเจาะลึกนิสัย/ตัวตนจากไพ่ 10 ใบ — เปิดด้วยการทักตรงนิสัยหลักและจุดที่เจ้าตัวเป็นจริงๆ ทันทีด้วยภาษาคนคุยกัน ห้ามบังคับเล่าไทม์ไลน์ 6-12 เดือนหรือ 1-2 ปีข้างหน้า'
+                : (readingMode === 'same_spread_chat'
+                    ? 'ตอบคำถามเจาะจงตรงประเด็นทันทีแบบคุยแชทสดกับเพื่อน (ไม่ต้องทักทาย และไม่ต้องสรุปหน้าไพ่ซ้ำ)'
+                    : (resolvedProfile.isAgeTiming
+                        ? 'ตอบช่วงอายุหรือกรอบเวลาที่เหมาะสมที่สุดตั้งแต่ต้น (ชั่งจากความเร็วไพ่ร่วมกับหน้าต่างอายุเฉพาะหมวดใน <divination_synthesis>) ด้วยภาษาพูดที่คนทั่วไปฟังเข้าใจทันที'
+                        : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length])))));
+  const profileLine = !normalizedIsNatal10
     ? `วิเคราะห์คำถาม: topic=${resolvedProfile.topic}, subDomain=${resolvedProfile.subDomain}, intent=${resolvedProfile.intent}, isBroadOpen=${Boolean(resolvedProfile.isBroadOpen)}${resolvedProfile.isAgeTiming ? ', isAgeTiming=true' : ''}${mindfulPlan?.isSelfRoast ? ', isSelfRoast=true' : ''}`
     : '';
 
@@ -1245,7 +1594,7 @@ export function buildSatiPromptBundle(body = {}) {
 
   const drawnCardsBlock = [
     '<drawn_cards>',
-    !isNatal10 && spreadArr.length === 3 && (cleanSpreadPresetTitle || customPos3)
+    !normalizedIsNatal10 && spreadArr.length === 3 && (cleanSpreadPresetTitle || customPos3)
       ? `กรอบผัง 3 ใบที่ผู้ถามเลือก (${cleanSpreadPresetTitle || positions3.join(' · ')}): ตีความแต่ละใบให้ตรงตามบทบาท [${positions3.join(' -> ')}] อย่างชัดเจน`
       : '',
     `ไพ่ที่เปิดอยู่บนโต๊ะตอนนี้ (${spreadArr.length} ใบ):\n${formattedSpread || 'ยังไม่มีไพ่เปิดเพิ่มเติม'}`,
@@ -1253,51 +1602,87 @@ export function buildSatiPromptBundle(body = {}) {
   ].filter(Boolean).join('\n');
 
   const domainThaksaLine = thaksaFocus?.compactPromptBlock || '';
-  const baseElemText = userProfile?.elemShort
-    ? `ธาตุ${userProfile.elemShort}${userProfile?.element && !String(userProfile.element).startsWith('ธาตุ') ? ` (${userProfile.element})` : (userProfile?.element && userProfile.element !== `ธาตุ${userProfile.elemShort}` ? ` (${userProfile.element})` : '')}`
-    : (userProfile?.element || '');
+  const rawElemStr = String(freshUserProfile?.element || '').trim();
+  const elemTrait = rawElemStr.replace(/^ธาตุ[^\s(]+\s*/, '').trim();
+  const baseElemText = freshUserProfile?.elemShort
+    ? (lang === 'en'
+        ? `Birth Element: ${freshUserProfile.elemShort}`
+        : lang === 'zh'
+          ? `出生日元素: ${freshUserProfile.elemShort}`
+          : `ธาตุประจำวันเกิด: ธาตุ${freshUserProfile.elemShort}${elemTrait ? ` ${elemTrait}` : ''}`)
+    : rawElemStr;
   const natalBaseParts = [
-    userProfile?.dayName || '',
+    freshUserProfile?.dayName || '',
     baseElemText,
-    userProfile?.lifePath ? `เลขชีวิต ${userProfile.lifePath}` : ''
+    freshUserProfile?.lifePath
+      ? (lang === 'en' ? `Life Path ${freshUserProfile.lifePath}` : lang === 'zh' ? `生命灵数 ${freshUserProfile.lifePath}` : `เลขชีวิต ${freshUserProfile.lifePath}`)
+      : ''
   ].filter(Boolean);
-  const natalBaseLine = natalBaseParts.length ? `พื้นดวงเกิด: ${natalBaseParts.join(', ')}` : '';
+  const natalBaseLine = natalBaseParts.length
+    ? (lang === 'en'
+        ? `Thai Thaksa Birth Base: ${natalBaseParts.join(', ')}`
+        : lang === 'zh'
+          ? `泰式八宫出生底盘: ${natalBaseParts.join(', ')}`
+          : `พื้นดวงเกิดตามวันทักษาไทย: ${natalBaseParts.join(', ')}`)
+    : '';
   const thai7N9BLine = thai7N9B?.available && thai7N9B?.compactPromptLine ? thai7N9B.compactPromptLine : '';
-  const siderealTransitLine = readingMode !== 'same_spread_chat' && siderealTransits?.available && siderealTransits?.compactPromptLine
+  const siderealTransitLine = !isSameChat && siderealTransits?.available && siderealTransits?.compactPromptLine
     ? siderealTransits.compactPromptLine
     : '';
   const quintessenceLine = quintessence?.compactPromptLine || '';
-  const divinationExtras = readingMode === 'same_spread_chat'
-    ? [[thai7N9BLine, quintessenceLine].filter(Boolean).join(' | '), mindfulPromptBlock].filter(Boolean)
-    : [thai7N9BLine, siderealTransitLine, quintessenceLine, mindfulPromptBlock].filter(Boolean);
 
-  const synthesisBlock = [
-    '<divination_synthesis>',
-    dignityLine,
-    causalLine,
-    timingLine,
-    upcomingThaksaLine,
-    cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
-    `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)${(effectiveIsNatal10 || showKalakini) && hasRealName ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userProfile.fullname}"` : ''}`,
-    natalBaseLine,
-    extNatalLine,
-    natalThaksaLine,
-    colorGuidanceLine,
-    // Keep domainThaksaLine before astroIntersectionLine so isolated `|` segments for ศรีจร / กาลกิณีจร always resolve cleanly first
-    domainThaksaLine,
-    astroIntersectionLine,
-    ...divinationExtras,
-    '</divination_synthesis>'
-  ].filter(Boolean).join('\n');
+  const sameChatAgePin = hasKnownAge
+    ? `อายุเต็ม ${extNatal.age} ปี${effectiveAgeYung ? ` (ห้ามใช้อายุย่าง ${effectiveAgeYung} เป็นวัยปัจจุบัน)` : ''}`
+    : '';
 
-  const backgroundItems = [
-    compactNatalLine,
-    cleanPastMemory ? `ความต่อเนื่องจากรอบก่อนหน้า (Cross-Session Memory): ${cleanPastMemory}` : '',
-    cleanEarlierDigest ? `สรุปบริบทช่วงต้นของการสนทนา (Earlier Context Digest): ${cleanEarlierDigest}` : '',
-    digestText ? `สรุปบทสนทนาล่าสุดในสำรับนี้ (ใช้เป็นพื้นหลังเท่านั้น หากคำถามล่าสุดเปลี่ยนเรื่องใหม่ ห้ามนำประเด็นเก่ามาปนเด็ดขาด):\n${digestText}` : '',
-    recentOpenings.length ? `ประโยคเปิดที่ใช้ไปแล้วในตาก่อนหน้า (ห้ามขึ้นต้นซ้ำเด็ดขาด ให้เปลี่ยนมุมเปิดใหม่): ${recentOpenings.join(' | ')}` : '',
-    `คำสั่งสไตล์การเปิดประโยคตานี้: ${openingDirective}`
-  ].filter(Boolean);
+  const synthesisBlock = isSameChat
+    ? [
+        '<divination_synthesis>',
+        `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)`,
+        sameChatAgePin,
+        colorGuidanceLine,
+        timingLine,
+        upcomingThaksaLine,
+        (asksLuckyColor || resolvedProfile.intent === 'timing' || resolvedProfile.isAgeTiming || hasCalibrationReset) ? domainThaksaLine : '',
+        mindfulPromptBlock,
+        '</divination_synthesis>'
+      ].filter(Boolean).join('\n')
+    : [
+        '<divination_synthesis>',
+        dignityLine,
+        causalLine,
+        timingLine,
+        upcomingThaksaLine,
+        cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
+        `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)${(effectiveIsNatal10 || showKalakini) && hasRealName ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userFullname}"` : ''}`,
+        natalBaseLine,
+        extNatalLine,
+        natalThaksaLine,
+        colorGuidanceLine,
+        // Keep domainThaksaLine before astroIntersectionLine so isolated `|` segments for ศรีจร / กาลกิณีจร always resolve cleanly first
+        domainThaksaLine,
+        astroIntersectionLine,
+        thai7N9BLine,
+        siderealTransitLine,
+        quintessenceLine,
+        mindfulPromptBlock,
+        '</divination_synthesis>'
+      ].filter(Boolean).join('\n');
+
+  const backgroundItems = isSameChat
+    ? [
+        digestText ? `สรุปบทสนทนาล่าสุดในสำรับนี้ (ใช้ต่อเนื่องเฉพาะคำถามเดิม ห้ามลากหัวข้อเก่าข้ามประเด็น):\n${digestText}` : '',
+        recentOpenings.length ? `ประโยคเปิดที่ใช้ไปแล้วในตาก่อนหน้า (ห้ามขึ้นต้นซ้ำเด็ดขาด): ${recentOpenings.join(' | ')}` : '',
+        `คำสั่งสไตล์การเปิดประโยคตานี้: ${openingDirective}`
+      ].filter(Boolean)
+    : [
+        compactNatalLine,
+        cleanPastMemory ? `ความต่อเนื่องจากรอบก่อนหน้า (Cross-Session Memory): ${cleanPastMemory}` : '',
+        cleanEarlierDigest ? `สรุปบริบทช่วงต้นของการสนทนา (Earlier Context Digest): ${cleanEarlierDigest}` : '',
+        digestText ? `สรุปบทสนทนาล่าสุดในสำรับนี้ (ใช้เป็นพื้นหลังเท่านั้น หากคำถามล่าสุดเปลี่ยนเรื่องใหม่ ห้ามนำประเด็นเก่ามาปนเด็ดขาด):\n${digestText}` : '',
+        recentOpenings.length ? `ประโยคเปิดที่ใช้ไปแล้วในตาก่อนหน้า (ห้ามขึ้นต้นซ้ำเด็ดขาด ให้เปลี่ยนมุมเปิดใหม่): ${recentOpenings.join(' | ')}` : '',
+        `คำสั่งสไตล์การเปิดประโยคตานี้: ${openingDirective}`
+      ].filter(Boolean);
 
   const backgroundBlock = backgroundItems.length > 0
     ? ['<background_context>', ...backgroundItems, '</background_context>'].join('\n')
@@ -1305,13 +1690,17 @@ export function buildSatiPromptBundle(body = {}) {
 
   const answerNowInstruction = mindfulPlan?.crisisFlag
     ? `สำคัญด้านความปลอดภัยของใจ: ผู้ถามมีสัญญาณความทุกข์รุนแรงหรือภาวะวิกฤต — ประคองอย่างอ่อนโยนไม่ตัดสิน ชวนหยุดกดดันตัวเองและติดต่อคนไว้ใจ แพทย์ หรือสายด่วน 1323 (หรือสายด่วนฉุกเฉินในภาษาเป้าหมาย) ทันทีโดยไม่ทำนายชี้ขาดเรื่องสุขภาพ/ชีวิต สำหรับ${nick} ไร้ Markdown ไร้อีโมจิ`
-    : (readingMode === 'same_spread_chat'
-        ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นคมแบบคุยกับเพื่อนเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'}${mindfulPlan?.isSelfRoast ? ' (จี้จุดตรงๆ 1 ประโยคคมๆ แบบเพื่อนสนิทตามหน้าไพ่)' : ''} ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+    : (isSameChat
+        ? `โหมดแชทถามต่อ (same_spread_chat): ตอบคำถามเจาะจง "${qText}" ให้ตรงจุดทันทีสำหรับ${nick} โดยใช้ไพ่ทุกใบบนโต๊ะ (${spreadArr.length} ใบ) เป็นฐานคิดเบื้องหลัง แต่เขียนสั้นคมแบบคุยกับเพื่อนเพียง 1 ย่อหน้า (1-3 ประโยคเท่านั้น) ห้ามไล่อธิบายหน้าไพ่ซ้ำ${asksForCardName ? '' : ' และไม่ต้องเอ่ยชื่อไพ่'}${asksForAction ? '' : ' และไม่ต้องแถมขั้นตอนคำแนะนำยาว'}${mindfulPlan?.isSelfRoast ? ' (จี้จุดตรงๆ 1 ประโยคคมๆ แบบเพื่อนสนิทตามหน้าไพ่)' : ''} ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
         : (readingMode === 'expand_draw'
             ? `โหมดขยายไพ่ (expand_draw): ตอบคำถาม "${qText}" สำหรับ${nick} ให้ตรงและจบครบบริบูรณ์ใน 1-2 ย่อหน้าสั้นๆ เจาะตรงจุดใหม่ที่ไพ่ที่เพิ่งจั่ว (${spreadArr.length} ใบ) เปิดเพิ่มทันที${mindfulPlan?.isSelfRoast ? ' เปิดประโยคแรกด้วยสไตล์เพื่อนสนิททักตรงจี้ใจดำ 1 ประโยคคมๆ อิงหน้าไพ่ แล้วค่อยชี้เหตุผลและทางแก้' : ''} ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-            : effectiveIsFuture10
-                ? `โหมดผังใหญ่ 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยสังเคราะห์เส้นทางเวลาตั้งแต่จุดยืนตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> ปลายทาง 1-2 ปีขึ้นไป คัดเฉพาะไพ่แกนหลัก 3-5 ใบมาเชื่อมกับทักษาหลายปีและดาวจรใหญ่ใน <divination_synthesis> ให้คมชัดภายใน 3-4 ย่อหน้าสั้น (~500-850 ตัวอักษร ห้ามไล่เรียง 1-10) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-                : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงจากหน้าไพ่และธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นตั้งแต่ประโยคแรกสำหรับ${nick} (กระชับ 2-3 ย่อหน้าสั้น ~350-600 ตัวอักษร พูดตรงเหมือนเพื่อนสนิทที่หวังดี ไร้คำเกริ่นกลวงๆ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
+            : Boolean(normalizedIsNatal10)
+                ? `โหมดพื้นดวง 10 ใบ (Natal Chart 10 Cards): สังเคราะห์ภาพรวมพื้นดวง 10 ใบ จุดแข็ง/จุดบอด งาน เงิน ความรัก และทิศทางหลักสำหรับ${nick} เป็นเรื่องเดียวกันภายใน 3-4 ย่อหน้าสั้น (~550-850 ตัวอักษร ย่อหน้าละ 2-3 ประโยค ทักทายอบอุ่นสั้นๆ ได้ 1 ประโยค ห้ามไล่เรียง 1-10 และยึดอายุเต็มจาก <divination_synthesis> เท่านั้น) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                : effectiveIsFuture10 && isNonTimelineFuture10
+                    ? `โหมดเจาะลึกลักษณะนิสัย 10 ใบ: ตอบคำถาม "${qText}" สำหรับ${nick} ด้วยภาษาพูดเพื่อนสนิทที่เข้าใจง่าย ผูกนิสัยแกนหลัก จุดแข็ง และจุดบอดจากไพ่เด่นร่วมกับธาตุวันเกิดได้อย่างอิสระ${mindfulPlan?.isSelfRoast ? ' (เปิดคมๆ จี้จุดจริง 1 ประโยคแบบเพื่อนรู้ทัน ไม่อวย)' : ''} ห้ามบังคับใส่ไทม์ไลน์ 6-12 เดือนหรือ 1-2 ปีข้างหน้า ห้ามไล่เรียง 1-10 และไม่ต้องย้ำอายุหรือปิดท้ายแบบสูตรสำเร็จ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                    : effectiveIsFuture10
+                    ? `โหมดผังพยากรณ์ระยะยาว 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยเล่าภาพรวมเส้นทางตั้งแต่ตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> 1-2 ปีขึ้นไป คัดเฉพาะไพ่แกนหลัก 3-5 ใบมาเชื่อมกับจังหวะชีวิตใน <divination_synthesis> ด้วยภาษาพูดเข้าใจง่ายเป็นธรรมชาติ (~500-850 ตัวอักษร ห้ามไล่เรียง 1-10) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                    : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง: ประโยคแรกทักจี้จุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นสำหรับ${nick} ด้วยภาษาพูดไทยธรรมดาที่เพื่อนคุยกันจริงๆ (กระชับราว 2-3 ย่อหน้า ~300-600 ตัวอักษร มีอิสระในการเล่าและปิดจบให้หลากหลายเป็นธรรมชาติ ไม่ต้องย้ำอายุถ้าไม่เกี่ยวกับคำถาม และห้ามปิดท้ายซ้ำแพตเทิร์นเดิมทุกครั้ง ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
 
   const answerNowBlock = [
     '<answer_now>',
@@ -1653,21 +2042,36 @@ export function createSatiExpressApp(options = {}) {
             config
           });
 
+          let pendingStreamBuf = '';
+
           for await (const chunk of stream) {
             if (clientClosed || abortController.signal.aborted || res.writableEnded) break;
             const rawChunkText = typeof chunk?.text === 'string' ? chunk.text : '';
             if (!rawChunkText) continue;
 
             modelRawOutput += rawChunkText;
-            const safeChunk = sanitizeStreamChunk(rawChunkText);
-            if (!safeChunk) continue;
+            const flushed = flushSafeStreamBuffer(pendingStreamBuf + rawChunkText, false);
+            pendingStreamBuf = flushed.rest;
+            if (!flushed.emit) continue;
 
             if (!metaSentForModel) {
               writeSseEvent(res, 'meta', { model, thinkingLevel: routing.thinkingLevel });
               metaSentForModel = true;
             }
-            writeSseEvent(res, 'chunk', { text: safeChunk });
+            writeSseEvent(res, 'chunk', { text: flushed.emit });
             streamedToClient = true;
+          }
+
+          if (pendingStreamBuf && !clientClosed && !abortController.signal.aborted && !res.writableEnded) {
+            const safeTail = flushSafeStreamBuffer(pendingStreamBuf, true).emit;
+            if (safeTail) {
+              if (!metaSentForModel) {
+                writeSseEvent(res, 'meta', { model, thinkingLevel: routing.thinkingLevel });
+                metaSentForModel = true;
+              }
+              writeSseEvent(res, 'chunk', { text: safeTail });
+              streamedToClient = true;
+            }
           }
 
           if (clientClosed || abortController.signal.aborted || res.writableEnded) {

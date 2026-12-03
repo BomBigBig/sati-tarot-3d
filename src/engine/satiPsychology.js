@@ -16,7 +16,21 @@ const ARCHETYPE_IDS = Object.freeze([
   'grieving_or_scared'
 ]);
 
-const SELF_ROAST_RE = /นิสัยใจคอ|นิสัยของ(?:ฉัน|เรา|ผม|หนู|ตัวเอง|[\u0E00-\u0E7Fa-zA-Z]{1,20})|นิสัย(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|ตัวตน(?:ฉัน|เรา|ผม|หนู|จริง)|จุดอ่อน(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|ข้อเสีย(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|(?:ฉัน|เรา|ผม|หนู)เป็นคน(?:ยังไง|อย่างไร|แบบไหน|ดีไหม)|ดูนิสัย|ชม(?:ฉัน|เรา|ผม|หนู)?หน่อย|ฉันเก่งไหม|เราเก่งไหม|ผมเก่งไหม|สวยไหม|หล่อไหม|ด่า(?:เรา|ฉัน|ผม)?มาเลย|แทงใจดำ|\broast me\b|what kind of person am i|judge my personality|tell me honestly about my flaws|be brutally honest about me|我是什么性格|我这人怎么样|吐槽我|我的缺点|夸夸我/i;
+const SELF_ROAST_RE = /นิสัยใจคอ|นิสัยของ(?!เขา|เธอ|เค้า|แฟน|คนคุย|คนรัก|คู่|อีกฝ่าย|เจ้านาย|หัวหน้า|ลูกน้อง|เพื่อน|พ่อ|แม่|พี่|น้อง|ลูก|ลูกค้า|คนอื่น|he\b|she\b|him\b|her\b|partner\b|boss\b|ex\b)(?:ฉัน|เรา|ผม|หนู|ตัวเอง|[\u0E00-\u0E7Fa-zA-Z]{2,20})|นิสัย(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|ตัวตน(?:ฉัน|เรา|ผม|หนู|จริง)|(?:จุดอ่อน|ข้อเสีย)(?:ของ)?(?:ฉัน|เรา|ผม|หนู|ตัวเอง)|(?:ฉัน|เรา|ผม|หนู)เป็นคน(?:ยังไง|อย่างไร|แบบไหน|ดีไหม)|ดูนิสัย|(?<!รอ|เดิน|เข้า|เยี่ยม|รับ|ดู|ชื่น)ชม(?:ฉัน|เรา|ผม|หนู)?หน่อย|ฉันเก่งไหม|เราเก่งไหม|ผมเก่งไหม|(?:ฉัน|เรา|ผม|หนู|ตัวเอง|หน้าตา)\s*(?:ดู)?(?:สวย|หล่อ)ไหม|^(?:สวย|หล่อ)ไหม|ด่า(?:เรา|ฉัน|ผม)?มาเลย|แทงใจดำ|\broast me\b|what kind of person am i|judge my personality|tell me honestly about my flaws|be brutally honest about me|我是什么性格|我这人怎么样|吐槽我|我的缺点|夸夸我/i;
+const THIRD_PARTY_PERSONALITY_RE = /(?:นิสัยใจคอ|นิสัย|ตัวตน|จุดอ่อน|ข้อเสีย).{0,20}(?:ของ)?(?:เขา|เธอ|เค้า|แฟน|คนคุย|เจ้านาย|หัวหน้า|เพื่อน|ลูกน้อง|อีกฝ่าย)/i;
+const CAREER_FLAW_CONTEXT_RE = /(?:งานนี้|โปรเจกต์|บริษัท|สัมภาษณ์|แผนนี้|ข้อตกลง|สัญญา)/i;
+
+const EXPLICIT_CRISIS_RE = /(?:ไม่อยากอยู่(?:บนโลก|ในโลก)|อยากตาย|ฆ่าตัวตาย|ทำร้ายตัวเอง|จบชีวิต|ลาโลก|ไม่อยากมีชีวิต|กรีดข้อมือ|กินยาเกินขนาด|ผูกคอ|โดดตึก|อยู่ไปก็ไม่มีความหมาย|แพนิกจนหายใจไม่ออก|หายใจไม่ออก.*จะเป็นลม|\b(?:kill myself|suicide|suicidal|end my life|take my own life|want to die|don'?t want to live|hurt myself|self[- ]harm|overdose|no reason to live|can'?t go on|medical emergency)\b|想死|自杀|不想活(?:了)?|结束生命|伤害自己|轻生|活不下去了|割腕|喘不上气.*救命)/i;
+const AMBIGUOUS_STAY_RE = /ไม่อยากอยู่(?:แล้ว|ต่อ)/i;
+const NON_SUICIDAL_DEPARTURE_RE = /(?:บริษัท|ออฟฟิศ|ที่ทำงาน|งานนี้|ลาออก|ย้ายงาน|ย้ายหอ|ย้ายบ้าน|ห้องนี้|บ้านนี้|คบต่อ|คนนี้)/i;
+
+function hasCrisisSignal(text) {
+  const raw = cleanInlineText(text);
+  if (!raw) return false;
+  if (EXPLICIT_CRISIS_RE.test(raw)) return true;
+  if (AMBIGUOUS_STAY_RE.test(raw) && !NON_SUICIDAL_DEPARTURE_RE.test(raw)) return true;
+  return false;
+}
 
 /**
  * Detects whether a querent is asking for personality reflection, honest flaws,
@@ -24,7 +38,13 @@ const SELF_ROAST_RE = /นิสัยใจคอ|นิสัยของ(?:�
  */
 export function detectSelfRoastIntent(qText = '') {
   const raw = cleanInlineText(qText);
-  if (!raw || CRISIS_REGEX.test(raw)) return false;
+  if (!raw || hasCrisisSignal(raw)) return false;
+  if (THIRD_PARTY_PERSONALITY_RE.test(raw) && !/(?:ฉัน|เรา|ผม|หนู|ตัวเอง|\broast me\b)/i.test(raw)) {
+    return false;
+  }
+  if (CAREER_FLAW_CONTEXT_RE.test(raw) && !/นิสัย|ตัวตน|\broast me\b/i.test(raw)) {
+    return false;
+  }
   return SELF_ROAST_RE.test(raw);
 }
 
@@ -97,31 +117,29 @@ export const EMOTION_ARCHETYPES = Object.freeze({
   })
 });
 
-const CRISIS_REGEX = /(?:ไม่อยากอยู่(?:บนโลก|แล้ว|ต่อ|ในโลก)|อยากตาย|ฆ่าตัวตาย|ทำร้ายตัวเอง|จบชีวิต|ลาโลก|ไม่อยากมีชีวิต|กรีดข้อมือ|กินยาเกินขนาด|ผูกคอ|โดดตึก|อยู่ไปก็ไม่มีความหมาย|แพนิกจนหายใจไม่ออก|หายใจไม่ออก.*จะเป็นลม|\b(?:kill myself|suicide|suicidal|end my life|take my own life|want to die|don'?t want to live|hurt myself|self[- ]harm|overdose|no reason to live|can'?t go on|medical emergency)\b|想死|自杀|不想活(?:了)?|结束生命|伤害自己|轻生|活不下去了|割腕|喘不上气.*救命)/i;
-
 const ARCHETYPE_SIGNAL_RULES = Object.freeze({
   grieving_or_scared: [
-    { re: /เสียใจมาก|ร้องไห้|พังหมด|กลัวมาก|สิ้นหวัง|สูญเสีย|ไม่เหลือใคร|ใจสลาย|ช็อก|แทบขาดใจ|ดิ่งมาก|ทรมานใจ|แพนิก/i, w: 2.5, tag: 'q:acute_grief' },
-    { re: /\b(?:grief|grieving|devastated|scared|terrified|panic|hopeless|lost everything|mourning|bereaved|crying|broken down)\b/i, w: 2.5, tag: 'q:acute_grief' },
-    { re: /绝望|崩溃|害怕|大哭|失去|痛苦|恐慌|撑不住|心碎/i, w: 2.5, tag: 'q:acute_grief' }
+    { re: /เสียใจมาก|เศร้ามาก|ซึมเศร้า|ร้องไห้(?:ไม่หยุด)?|พังหมด|กลัวมาก|สิ้นหวัง|หมดหวัง|สูญเสีย|ไม่เหลือใคร|ใจสลาย|ใจพัง|ช็อก|แทบขาดใจ|ดิ่งมาก|หดหู่(?:มาก)?|ทรมานใจ|แพนิก/i, w: 2.5, tag: 'q:acute_grief' },
+    { re: /\b(?:grief|grieving|devastated|depressed|heartbroken|scared|terrified|panic|hopeless|lost everything|mourning|bereaved|crying|sobbing|broken down)\b/i, w: 2.5, tag: 'q:acute_grief' },
+    { re: /绝望|崩溃|害怕|大哭|痛哭|失去|痛苦|恐慌|撑不住|心碎/i, w: 2.5, tag: 'q:acute_grief' }
   ],
   heartbroken_attached: [
-    { re: /ทักมาไหม|กลับมาไหม|เขามีคนอื่นไหม|ตัดใจ|ยังรัก|คิดถึงเขา|เขารู้สึกยังไง|แฟนเก่า|คนเก่า|ค้างคา|รอเขา|ง้อ|คืนดี|เลิกกัน|นอกใจ|สถานะไม่ชัด|รักข้างเดียว/i, w: 2.3, tag: 'q:attachment' },
+    { re: /ทักมาไหม|(?:เขา|เธอ|แฟน|คนคุย|คนเก่า|รัก).*?กลับมาไหม|กลับมาคบ|กลับมาคุย|เขามีคนอื่นไหม|ตัดใจ|ยังรัก|คิดถึงเขา|เขารู้สึกยังไง|แฟนเก่า|คนเก่า|(?:รัก|ความรู้สึก|ใจ)ค้างคา|ค้างคา(?:กับเขา|เรื่องเขา|ในใจ)|รอเขา(?!โอน|จ่าย|อนุมัติ|เซ็น|ส่งของ)|ง้อ|คืนดี|เลิกกัน|นอกใจ|สถานะไม่ชัด|รักข้างเดียว/i, w: 2.3, tag: 'q:attachment' },
     { re: /\b(?:still love|come back|text me|reach out|miss him|miss her|my ex|move on|let go|someone else|cheating|unrequited|how does he feel|how does she feel|feel about me|reconcile|breakup)\b/i, w: 2.3, tag: 'q:attachment' },
     { re: /复合|回头|还爱我|联系我|有别人|前任|放不下|怎么看我|他怎么想|她怎么想|喜欢我吗|挽回/i, w: 2.3, tag: 'q:attachment' }
   ],
   burned_out_trapped: [
-    { re: /เหนื่อย|ท้อ|หมดไฟ|ไม่ไหว|ทางตัน|ติดลูป|วนลูป|กดดัน|ล้า|อึดอัด|อยากพัก|เครียดสะสม|เหนื่อยใจ|ไม่มีทางออก|(?<![ก-ฮ])ตัน(?![ก-ฮ])/i, w: 2.2, tag: 'q:fatigue_stuck' },
-    { re: /\b(?:burnout|burned out|burnt out|exhausted|trapped|stuck|overwhelmed|drained|depleted|can'?t cope|suffocating|dead end|no way out|running on empty)\b/i, w: 2.2, tag: 'q:fatigue_stuck' },
-    { re: /好累|心累|累|迷茫|喘不过气|内耗|疲惫|枯竭|困住|没动力|压力好大/i, w: 2.2, tag: 'q:fatigue_stuck' }
+    { re: /เหนื่อย|ท้อ|หมดไฟ|ไม่ไหว|ทางตัน|ติดลูป|วนลูป|กดดัน|ล้า|อึดอัด|อยากพัก|เครียดสะสม|เหนื่อยใจ|ไม่มีทางออก|(?<![ก-ฮ])ตัน(?![ก-ฮ])/i, w: 2.35, tag: 'q:fatigue_stuck' },
+    { re: /\b(?:burnout|burned out|burnt out|exhausted|trapped|stuck|overwhelmed|drained|depleted|can'?t cope|suffocating|dead end|no way out|running on empty)\b/i, w: 2.35, tag: 'q:fatigue_stuck' },
+    { re: /好累|心累|累|迷茫|喘不过气|内耗|疲惫|枯竭|困住|没动力|压力好大/i, w: 2.35, tag: 'q:fatigue_stuck' }
   ],
   ambivalent_crossroads: [
-    { re: /ควรไหม|ควร.{0,12}ดีไหม|เลือกทางไหน|ลาออกดีไหม|อยู่ต่อหรือ|ไปต่อหรือพอ|ลังเล|ตัดสินใจไม่ได้|สองจิตสองใจ|ระหว่าง.{1,16}กับ|เปลี่ยนงานดีไหม|เลือกใคร|หรือ(?=.{1,20}(?:ดี|ไหม))/i, w: 2.2, tag: 'q:binary_choice' },
+    { re: /ควร(?!ระวัง|รู้|เตรียม|ทำยังไง).{0,24}(?:ดีไหม|ไหม)|เลือกทางไหน|ลาออกดีไหม|อยู่ต่อหรือ|ไปต่อหรือพอ|ลังเล|ตัดสินใจไม่ได้|สองจิตสองใจ|ระหว่าง.{1,20}กับ|เปลี่ยนงานดีไหม|เลือกใคร|หรือ(?:จะ)?(?!เปล่า|ป่าว|ปล่าว|ไม่|ยัง)(?=.{1,20}(?:ดี|กว่า|ไป|อยู่|ทำ|รอ|ซื้อ|ขาย|คบ|เลิก))/i, w: 2.2, tag: 'q:binary_choice' },
     { re: /\b(?:should i|stay or go|stay or leave|quit or stay|which path|which option|torn between|crossroads|undecided|choice between|decide between)\b/i, w: 2.2, tag: 'q:binary_choice' },
     { re: /还是|怎么选|该不该|值不值得|要继续吗|离职还是|留还是走|纠结|两难|选哪一个|做决定/i, w: 2.2, tag: 'q:binary_choice' }
   ],
   anxious_overthinking: [
-    { re: /กังวล|เครียด|กลัวพลาด|คิดมาก|คิดวน|ฟุ้งซ่าน|นอนไม่หลับ|หลับยาก|ระแวง|กลัวจะพัง|กลัวไม่ผ่าน|หวั่นใจ|ไม่สบายใจ|กลัวผิดหวัง|จะมีปัญหาไหม|จะรอดไหม|จะพังไหม|เป็นห่วง|ซึมและเบื่ออาหาร|อาการหนัก/i, w: 2.2, tag: 'q:anxiety_loop' },
+    { re: /กังวล|เครียด(?!สะสม)|กลัวพลาด|คิดมาก|คิดวน|ฟุ้งซ่าน|นอนไม่หลับ|หลับยาก|ระแวง|กลัวจะพัง|กลัวไม่ผ่าน|หวั่นใจ|ไม่สบายใจ|กลัวผิดหวัง|จะมีปัญหาไหม|จะรอดไหม|จะพังไหม|เป็นห่วง|ซึมและเบื่ออาหาร|อาการหนัก/i, w: 2.2, tag: 'q:anxiety_loop' },
     { re: /\b(?:overthink|overthinking|anxious|anxiety|worried|worry|afraid of failing|insomnia|can'?t sleep|spiral|what if|nervous|fear of failure)\b/i, w: 2.2, tag: 'q:anxiety_loop' },
     { re: /焦虑|失眠|胡思乱想|担心|害怕失败|睡不着|紧张|不安|万一/i, w: 2.2, tag: 'q:anxiety_loop' }
   ],
@@ -414,6 +432,49 @@ const AGENCY_TEMPLATES = Object.freeze({
   })
 });
 
+const AGENCY_COMPACT = Object.freeze({
+  anxious_overthinking: Object.freeze({
+    th: 'เช็กข้อเท็จจริงจุดเดียวที่คุมได้วันนี้ แล้วพักจากความคิดวนนะ',
+    en: 'Verify one concrete fact today, then step away from the worry loop.',
+    zh: '今天只核实一件手边事实，然后让自己离开反复猜测。'
+  }),
+  heartbroken_attached: Object.freeze({
+    th: 'ทำ 1 อย่างที่คืนความสบายใจให้ตัวเองวันนี้ โดยไม่ต้องรอฝั่งเขา',
+    en: 'Do one grounding thing for your peace today without waiting on them.',
+    zh: '今天做一件让自己安心的小事，不把平静绑在对方回应上。'
+  }),
+  burned_out_trapped: Object.freeze({
+    th: 'ตัดหรือเลื่อนภาระที่ไม่เร่งด่วนออก 1 อย่าง เพื่อคืนเวลาพักให้ตัวเอง',
+    en: 'Drop or postpone one non-urgent demand today to protect real rest.',
+    zh: '今天先删掉或延后一件非紧急消耗，抢回休息空间。'
+  }),
+  ambivalent_crossroads: Object.freeze({
+    th: 'เขียนเงื่อนไขสำคัญ 1 ข้อที่ไม่ยอมแลก แล้วเทียบทั้งสองทางดูเลย',
+    en: 'Name one non-negotiable value and weigh both paths against it today.',
+    zh: '今天写下最不愿妥协的一条底线，再去对照两条路。'
+  }),
+  impatient_seeking_sign: Object.freeze({
+    th: 'เก็บรายละเอียด 1 จุดในมือเราให้พร้อม เพื่อจังหวะมาแล้วคว้าได้ทันที',
+    en: 'Finish preparing one piece you control today while timing unfolds.',
+    zh: '今天先把完全在自己掌控内的那一环打磨到位。'
+  }),
+  curious_hopeful: Object.freeze({
+    th: 'เลือกขยับก้าวแรกเล็กๆ ที่จบได้จริง 1 ชิ้นภายในวันนี้เลย',
+    en: 'Pick one concrete small step you can finish today to test momentum.',
+    zh: '今天就挑一件当天能完成的小行动迈出第一步。'
+  }),
+  grieving_or_scared: Object.freeze({
+    th: 'วันนี้พักตัดสินใจใหญ่ ดื่มน้ำ พักใจ และคุยกับคนที่ไว้ใจสักคนนะ',
+    en: 'Pause big decisions today; rest, hydrate, and lean on someone trusted.',
+    zh: '今天暂缓重大决定，先喝水歇息并找信任的人聊聊。'
+  }),
+  crisis_safety: Object.freeze({
+    th: 'ติดต่อคนไว้ใจ แพทย์ หรือสายด่วน 1323 ทันทีเพื่อให้มีคนช่วยประคองนะ',
+    en: 'Reach out to a trusted person, doctor, or helpline right now.',
+    zh: '请立刻联系信任的亲友、医生或当地24小时心理危机热线。'
+  })
+});
+
 function resolveTargetLang(qText, options = {}) {
   if (options && typeof options.lang === 'string' && options.lang.trim()) {
     return normalizeLang(options.lang.trim());
@@ -421,7 +482,8 @@ function resolveTargetLang(qText, options = {}) {
   const raw = String(qText || '');
   if (/[\u0E00-\u0E7F]/.test(raw)) return 'th';
   if (/[\u4E00-\u9FFF]/.test(raw)) return 'zh';
-  if (/[a-zA-Z]{3}/.test(raw)) return 'en';
+  if (/[a-zA-Z]{2,}/.test(raw)) return 'en';
+  if (options?.userProfile?.lang) return normalizeLang(options.userProfile.lang);
   return 'th';
 }
 
@@ -442,7 +504,14 @@ function truncateAtBoundary(text, maxLen) {
   const cutAt = lastCjkPunct >= Math.floor(maxLen * 0.65)
     ? lastCjkPunct + 1
     : (lastSpace >= Math.floor(maxLen * 0.6) ? lastSpace : slice.length);
-  return slice.slice(0, cutAt).replace(/[,;:\s]+$/g, '').trim();
+  let out = slice.slice(0, cutAt).replace(/[,;:\s]+$/g, '').trim();
+  const minKeep = Math.floor(maxLen * 0.5);
+  const trimmedDangling = out
+    .replace(/\s+(?:to|the|a|an|of|for|with|from|in|on|at|and|or)$/i, '')
+    .replace(/\s+(?:\d{1,2}|[ก-๙]{1,2})$/, '')
+    .trim();
+  if (trimmedDangling.length >= minKeep) out = trimmedDangling;
+  return out;
 }
 
 function normalizeHistoryEntries(history) {
@@ -463,16 +532,19 @@ function normalizeHistoryEntries(history) {
 function inferQuestionProfile(rawQ, givenProfile = {}) {
   const qp = givenProfile && typeof givenProfile === 'object' ? { ...givenProfile } : {};
   if (!qp.subDomain && !qp.topic) {
-    if (/แฟน|ความรัก|คนคุย|แฟนเก่า|คิดถึง|รัก|love|ex\b|feelings|crush|partner|感情|爱情|前任|喜欢|复合/i.test(rawQ)) {
+    if (/แฟนเก่า|คนคุย|แฟน(?!ตาซี)|ความรัก|คิดถึงเขา|(?<!น่า|ดูแ)รัก(?!สุขภาพ|ครอบครัว|สัตว์|งาน|ตัวเอง)|\b(?:love|romance|relationship|boyfriend|girlfriend|ex|feelings|crush|partner)\b|感情|爱情|前任|喜欢|复合/i.test(rawQ)) {
       qp.topic = 'love';
       qp.subDomain = 'love';
-    } else if (/งาน|ออฟฟิศ|เจ้านาย|ลาออก|สมัครงาน|อาชีพ|work|job|career|boss|quit|工作|职场|离职|事业/i.test(rawQ)) {
+    } else if (/งาน|ออฟฟิศ|เจ้านาย|ลาออก|สมัครงาน|อาชีพ|สอบ|เรียน|\b(?:work|job|career|boss|quit|study|exam)\b|工作|职场|离职|事业|学习|考试/i.test(rawQ)) {
       qp.topic = 'work';
-      qp.subDomain = 'work';
-    } else if (/เงิน|หนี้|ลงทุน|รายได้|money|finance|debt|income|钱|财务|收入/i.test(rawQ)) {
+      qp.subDomain = /(?<!ตรวจ)สอบ|เรียน|\b(?:study|exam)\b|学习|考试/i.test(rawQ) && !/สัมภาษณ์งาน|สมัครงาน/.test(rawQ) ? 'study' : 'work';
+    } else if (/เงิน|หนี้|ลงทุน|รายได้|\b(?:money|finance|debt|income|invest)\b|钱|财务|收入/i.test(rawQ)) {
       qp.topic = 'money';
       qp.subDomain = 'money';
-    } else if (/สุขภาพ|นอนไม่หลับ|ป่วย|เหนื่อย|health|insomnia|sick|健康|失眠/i.test(rawQ)) {
+    } else if (/สีรถ|สีมงคล|สีกาลกิณี|เสริมดวง|lucky color|auspicious|幸运色/i.test(rawQ)) {
+      qp.topic = 'general';
+      qp.subDomain = 'lucky';
+    } else if (/สุขภาพ|นอนไม่หลับ|ป่วย|เหนื่อย|\b(?:health|insomnia|sick)\b|健康|失眠/i.test(rawQ)) {
       qp.topic = 'self';
       qp.subDomain = 'health';
     } else {
@@ -481,22 +553,24 @@ function inferQuestionProfile(rawQ, givenProfile = {}) {
     }
   }
   if (!qp.intent) {
-    if (/เขารู้สึก|คิดยังไง|ทักมาไหม|กลับมาไหม|feel about me|come back|still love|怎么看我|还爱我|复合/i.test(rawQ)) {
+    const hasTimingWord = /เมื่อไหร่|อีกนาน|ตอนไหน|กี่เดือน|อายุเท่าไร|อายุเท่าไหร่|\b(?:when|how long|how soon|what age)\b|什么时候|多久|几岁/i.test(rawQ);
+    const asksOtherFeelings = /เขารู้สึก|คิดยังไง|ทักมาไหม|\b(?:feel about me|still love)\b|怎么看我|还爱我/i.test(rawQ);
+    if (asksOtherFeelings || (!hasTimingWord && /กลับมาไหม|\bcome back\b|复合/i.test(rawQ))) {
       qp.intent = 'other_person';
-    } else if (/เมื่อไหร่|อีกนาน|ตอนไหน|กี่เดือน|อายุเท่าไหร่|when\b|how long|how soon|what age|什么时候|多久|几岁/i.test(rawQ)) {
+    } else if (hasTimingWord) {
       qp.intent = 'timing';
-    } else if (/ควรไหม|หรือ|เลือกทางไหน|ลาออกดีไหม|should i|stay or go|or\b|还是|怎么选|该不该/i.test(rawQ)) {
+    } else if (/ควร(?!ระวัง|รู้|เตรียม).{0,24}(?:ดีไหม|ไหม)|หรือ(?!เปล่า|ป่าว|ปล่าว|ไม่|ยัง)|เลือกทางไหน|ลาออกดีไหม|\b(?:should\s+i|stay or go|or)\b|还是|怎么选|该不该/i.test(rawQ)) {
       qp.intent = 'decision';
-    } else if (/ทำยังไง|แนะนำ|ทางออก|how should i|what should i do|怎么办|怎么做/i.test(rawQ)) {
+    } else if (/ทำยังไง|แนะนำ|ทางออก|\b(?:how should i|what should i do)\b|怎么办|怎么做/i.test(rawQ)) {
       qp.intent = 'action';
-    } else if (/ไหม|มั้ย|จะดีไหม|will i|chances|能成吗|顺利吗|有机会吗/i.test(rawQ)) {
+    } else if (/ไหม|มั้ย|จะดีไหม|\b(?:will\s+i|chances)\b|能成吗|顺利吗|有机会吗/i.test(rawQ)) {
       qp.intent = 'outcome';
     } else {
       qp.intent = 'explain';
     }
   }
   if (typeof qp.isAgeTiming !== 'boolean') {
-    qp.isAgeTiming = /อายุเท่าไหร่|อายุเท่าไร|ตอนอายุ|what age|how old|几岁/i.test(rawQ);
+    qp.isAgeTiming = /อายุเท่าไหร่|อายุเท่าไร|ตอนอายุ|\b(?:what age|how old)\b|几岁/i.test(rawQ);
   }
   if (typeof qp.isBroadOpen !== 'boolean') {
     qp.isBroadOpen = rawQ.length > 0 && rawQ.length <= 24 && /ดูดวง|ภาพรวม|ช่วงนี้|general reading|today|运势|最近怎么样/i.test(rawQ);
@@ -504,36 +578,61 @@ function inferQuestionProfile(rawQ, givenProfile = {}) {
   return qp;
 }
 
+const REPEAT_STOPWORDS = new Set([
+  'ผม', 'ฉัน', 'เรา', 'คุณ', 'ไหม', 'มั้ย', 'หรือ', 'เปล่า', 'ป่าว', 'ปล่าว',
+  'ครับ', 'ค่ะ', 'คับ', 'นะ', 'เลย', 'จะ', 'ได้', 'คือ', 'อะไร', 'ยังไง', 'อย่างไร',
+  'บ้าง', 'มั่ง', 'ช่วงนี้', 'ตอนนี้', 'เรื่อง', 'ของ', 'ที่', 'ใน', 'กับ', 'และ', 'กันแน่',
+  'will', 'my', 'is', 'are', 'am', 'do', 'does', 'did', 'can', 'could', 'should', 'would',
+  'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'from', 'with', 'about',
+  'it', 'this', 'that', 'me', 'you', 'how', 'what', 'when', 'why', 'out'
+]);
+
+const thWordSegmenter = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+  ? new Intl.Segmenter('th', { granularity: 'word' })
+  : null;
+
 function tokenizeSimple(text) {
-  return String(text || '')
-    .toLowerCase()
+  const raw = String(text || '').toLowerCase();
+  if (thWordSegmenter && /[\u0E00-\u0E7F]/.test(raw)) {
+    return [...thWordSegmenter.segment(raw)]
+      .filter((s) => s.isWordLike && s.segment.length >= 2 && !REPEAT_STOPWORDS.has(s.segment))
+      .map((s) => s.segment);
+  }
+  return raw
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 2);
+    .filter((w) => w.length >= 2 && !REPEAT_STOPWORDS.has(w));
 }
 
 function detectRepeatPattern(rawQ, userTexts, qProf, opts) {
   if (opts?.isRepeat === true || qProf?.isRepeat === true) return true;
+  if (opts?.readingMode === 'expand_draw') return false;
+  if (/^(ขยายความต่อจากที่ถามไว้ว่า|Please expand further on:|请针对我刚才的问题继续深入讲讲：)/.test(rawQ)) {
+    return false;
+  }
   if (!rawQ || userTexts.length === 0) return false;
   const qNorm = rawQ.toLowerCase().trim();
   const qTokens = new Set(tokenizeSimple(qNorm));
+  const curDomain = qProf?.subDomain || qProf?.topic || 'general';
   for (const prev of userTexts) {
     const pNorm = prev.toLowerCase().trim();
     if (!pNorm) continue;
     if (pNorm === qNorm) return true;
+    const prevProf = inferQuestionProfile(prev, {});
+    const prevDomain = prevProf.subDomain || prevProf.topic || 'general';
+    const sameDomain = curDomain === prevDomain || curDomain === 'general' || prevDomain === 'general';
     const pTokens = tokenizeSimple(pNorm);
-    if (qTokens.size > 0 && pTokens.length > 0) {
+    if (sameDomain && qTokens.size > 0 && pTokens.length > 0) {
       let overlap = 0;
       for (const tok of pTokens) {
         if (qTokens.has(tok)) overlap += 1;
       }
       const ratio = overlap / Math.max(Math.min(qTokens.size, pTokens.length), 1);
-      if (ratio >= 0.55) return true;
+      if (overlap >= 2 && ratio >= 0.65) return true;
     }
-    if (
-      (/ทัก|กลับมา|รัก|เขารู้สึก|come back|text me|feel|复合|联系/i.test(qNorm) && /ทัก|กลับมา|รัก|เขารู้สึก|come back|text me|feel|复合|联系/i.test(pNorm))
-      || (/เมื่อไหร่|นานไหม|when|how soon|什么时候|多久/i.test(qNorm) && /เมื่อไหร่|นานไหม|when|how soon|什么时候|多久/i.test(pNorm))
-    ) {
+    const loveQueryHit = (str) => /(?:เขา|เธอ|แฟน|คนคุย).{0,16}(?:ทัก|กลับมา|รัก|คิดถึง)|ทักมา|กลับมาคืนดี|เขารู้สึก|\b(?:come back|text me|still love|feel about me)\b|复合|联系我/i.test(str);
+    const timingQueryHit = (str) => /เมื่อไหร่|นานไหม|อีกนาน|\b(?:when|how soon)\b|什么时候|多久/i.test(str);
+    if (sameDomain && ((loveQueryHit(qNorm) && loveQueryHit(pNorm)) || (timingQueryHit(qNorm) && timingQueryHit(pNorm)))) {
       return true;
     }
   }
@@ -643,18 +742,30 @@ function buildIntentPhrase(qProf, lang) {
   return (map[intent] || map.explain)[lang];
 }
 
-function pickCardAnchor(cards, lang) {
+function pickCardAnchor(cards, lang, isCompact = false) {
   const list = Array.isArray(cards) ? cards.filter((c) => c && typeof c === 'object') : [];
   if (list.length === 0) return '';
-  const focus = list.find((c) => c.reversed)
-    || list.find((c) => c.tone === 'warn')
-    || list[list.length - 1]
-    || list[0];
+  let focus = null;
+  if (list.length >= 10) {
+    const focalPool = [9, 0, 1, 4, 5].map((i) => list[i]).filter(Boolean);
+    focus = focalPool.find((c) => c.reversed)
+      || focalPool.find((c) => c.tone === 'warn')
+      || list[9]
+      || list[0];
+  } else {
+    focus = list.find((c) => c.reversed)
+      || list.find((c) => c.tone === 'warn')
+      || list[list.length - 1]
+      || list[0];
+  }
   const cardName = cleanInlineText(getLocalizedCardShortName(focus, lang) || focus.th || focus.name || '');
   if (!cardName) return '';
   const revTag = focus.reversed
-    ? (lang === 'en' ? ' (Reversed)' : lang === 'zh' ? '（逆位）' : ' (กลับหัว)')
+    ? (lang === 'en' ? ' (Rev.)' : lang === 'zh' ? '（逆位）' : ' (กลับหัว)')
     : '';
+  if (isCompact) {
+    return lang === 'en' ? `${cardName}${revTag}` : lang === 'zh' ? `${cardName}${revTag}` : `ไพ่${cardName}${revTag}`;
+  }
   const elemKey = normalizeElementKey(focus.suit || focus.gd?.subElement);
   const elemLabel = elemKey ? ELEM_LABELS[elemKey]?.[lang] : '';
 
@@ -676,15 +787,27 @@ function pickCardAnchor(cards, lang) {
   return `ไพ่${cardName}${revTag} ${dyn}`;
 }
 
-function pickNatalOrAstroAnchor(userProfile, astroContext, lang) {
+function pickNatalOrAstroAnchor(userProfile, astroContext, lang, isCompact = false) {
   const up = userProfile && typeof userProfile === 'object' ? userProfile : {};
   const ac = astroContext && typeof astroContext === 'object' ? astroContext : {};
 
-  const elemKey = normalizeElementKey(up.elemShort || up.element || ac.userAstro?.element);
+  const elemKey = normalizeElementKey(
+    up.elemShort
+    || up.dayElement
+    || up.element
+    || ac.userAstro?.birthDayElement
+    || ac.userAstro?.element
+  );
   const elemWord = elemKey ? ELEM_LABELS[elemKey]?.[lang] : '';
-  const ageVal = Number(up.age || ac.userAstro?.annualThaksaAgeYung || 0);
+  const dayStr = cleanInlineText(up.dayName || ac.userAstro?.birthDayName || ac.userAstro?.dayName || '');
+  // Resolve chronological completed age strictly; NEVER fall back to Thaksa ageYung as biological age.
+  const rawAge = up.age ?? up.annualThaksa?.ageCompleted ?? ac.annualThaksa?.ageCompleted ?? ac.userAstro?.ageCompleted;
+  const ageVal = (rawAge !== null && rawAge !== undefined && rawAge !== '' && Number.isFinite(Number(rawAge)) && Number(rawAge) >= 0)
+    ? Math.trunc(Number(rawAge))
+    : null;
   const thaksaRole = cleanInlineText(
     ac.domainThaksa?.primaryRole
+    || ac.annualThaksa?.fallingHouse?.natalRole
     || ac.annualThaksa?.fallingHouse?.role
     || ac.highlights?.[0]
     || ''
@@ -692,32 +815,38 @@ function pickNatalOrAstroAnchor(userProfile, astroContext, lang) {
 
   if (elemWord) {
     if (lang === 'en') {
-      return ageVal > 0
-        ? `your ${elemWord} natal tempo at age ${ageVal}`
-        : `your ${elemWord} natal temperament`;
+      const base = dayStr ? `${dayStr} (${elemWord}) birth profile` : `${elemWord} birth-day tempo`;
+      if (isCompact) return ageVal !== null ? `${elemWord} birth-day (age ${ageVal})` : base;
+      return ageVal !== null ? `your ${base} at age ${ageVal}` : `your ${base}`;
     }
     if (lang === 'zh') {
-      return ageVal > 0
-        ? `你${ageVal}岁阶段的${elemWord}象本命节奏`
-        : `你偏${elemWord}象的本命性情节奏`;
+      const base = dayStr ? `${dayStr}（${elemWord}象）本命` : `${elemWord}象出生日节奏`;
+      if (isCompact) return ageVal !== null ? `${elemWord}象(${ageVal}岁)` : base;
+      return ageVal !== null ? `你${ageVal}岁阶段的${base}节奏` : `你偏${base}的性情节奏`;
     }
-    return ageVal > 0
-      ? `พื้นฐานธาตุ${elemWord}ในวัย ${ageVal} ปี`
-      : `พื้นฐานธาตุ${elemWord}ที่มักขยับตามจังหวะใจ`;
+    const base = dayStr ? `พื้นฐานคนเกิด${dayStr} (ธาตุ${elemWord})` : `พื้นฐานธาตุวันเกิด (${elemWord})`;
+    if (isCompact) return ageVal !== null ? `พื้นฐาน${dayStr || `ธาตุ${elemWord}`} (วัย ${ageVal} ปี)` : base;
+    return ageVal !== null ? `${base} ในวัย ${ageVal} ปี` : `${base} ที่มักขยับตามจังหวะใจ`;
   }
   if (thaksaRole) {
-    const clipped = truncateAtBoundary(thaksaRole, 48);
+    const clipped = truncateAtBoundary(thaksaRole, 44);
     if (lang === 'en') return `current cycle lens (${clipped})`;
     if (lang === 'zh') return `流年行运焦点（${clipped}）`;
     return `จังหวะทักษาช่วงนี้ (${clipped})`;
   }
-  if (up.dayName || ac.userAstro?.birthDayName) {
-    const dayStr = cleanInlineText(up.dayName || ac.userAstro?.birthDayName);
-    if (lang === 'en') return `your ${dayStr} birth profile`;
-    if (lang === 'zh') return `你出生日（${dayStr}）的能量底色`;
-    return `พื้นดวงคนเกิด${dayStr}`;
+  if (dayStr) {
+    if (lang === 'en') {
+      if (isCompact) return ageVal !== null ? `${dayStr} (age ${ageVal})` : `${dayStr} birth profile`;
+      return ageVal !== null ? `your ${dayStr} birth profile at age ${ageVal}` : `your ${dayStr} birth profile`;
+    }
+    if (lang === 'zh') {
+      if (isCompact) return ageVal !== null ? `${dayStr}(${ageVal}岁)` : `${dayStr}本命`;
+      return ageVal !== null ? `你${ageVal}岁阶段的${dayStr}本命节奏` : `你出生日（${dayStr}）的能量底色`;
+    }
+    if (isCompact) return ageVal !== null ? `พื้นฐาน${dayStr} (วัย ${ageVal} ปี)` : `พื้นดวงคนเกิด${dayStr}`;
+    return ageVal !== null ? `พื้นดวงคนเกิด${dayStr} ในวัย ${ageVal} ปี` : `พื้นดวงคนเกิด${dayStr}`;
   }
-  if (ageVal > 0) {
+  if (ageVal !== null) {
     if (lang === 'en') return `your current life stage at age ${ageVal}`;
     if (lang === 'zh') return `你当前${ageVal}岁的人生阶段`;
     return `จังหวะชีวิตในวัย ${ageVal} ปี`;
@@ -858,12 +987,12 @@ export function detectUserEmotionalState(qText, history = [], cards = [], questi
   const userTexts = histEntries.filter((e) => e.isUser).map((e) => e.text);
 
   const isFirstTurn = typeof opts.isFirstTurn === 'boolean'
-    ? opts.isFirstTurn
-    : userTexts.length === 0;
+    ? (opts.readingMode === 'same_spread_chat' ? false : opts.isFirstTurn)
+    : (opts.readingMode === 'same_spread_chat' ? false : userTexts.length === 0);
   const isRepeatPattern = detectRepeatPattern(rawQ, userTexts, qProf, opts);
 
-  const combinedSafetyText = [rawQ, ...userTexts.slice(-2)].filter(Boolean).join(' ');
-  const crisisFlag = CRISIS_REGEX.test(combinedSafetyText);
+  const shouldCheckPrevTurnSafety = userTexts.length > 0 && (rawQ.length <= 36 || /ไม่ไหว|ท้อ|เครียด|ดิ่ง|ซึม|กลัว|panic|can'?t|hurt|die|死|活/i.test(rawQ));
+  const crisisFlag = hasCrisisSignal(rawQ) || (shouldCheckPrevTurnSafety && hasCrisisSignal(userTexts[userTexts.length - 1]));
 
   const scores = Object.fromEntries(ARCHETYPE_IDS.map((id) => [id, 0]));
   scores.curious_hopeful = 0.8; // Calibrated neutral/exploratory baseline
@@ -895,7 +1024,7 @@ export function detectUserEmotionalState(qText, history = [], cards = [], questi
   if (qProf.intent === 'other_person' && (qProf.subDomain === 'love' || qProf.topic === 'love')) {
     scores.heartbroken_attached += 1.6;
   } else if (qProf.subDomain === 'love' || qProf.topic === 'love') {
-    if (!/ปัง|โชค|เสริม|แนวทาง|lucky|grow|幸运|提升/i.test(rawQ)) {
+    if (!/ปัง|โชค|เสริม|แนวทาง|เนื้อคู่|เจอคนดี|เมื่อไหร่|lucky|grow|幸运|提升/i.test(rawQ)) {
       scores.heartbroken_attached += 0.7;
     }
   }
@@ -1031,6 +1160,11 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
   const mirrorMechanism = cleanInlineText(
     buildMirrorMechanism(rawQ, qProf, cards, userProfile, astroContext, archetype, lang)
   );
+  const compactCard = pickCardAnchor(cards, lang, true);
+  const compactAstro = pickNatalOrAstroAnchor(userProfile, astroContext, lang, true);
+  const compactIntent = buildIntentPhrase(qProf, lang);
+  const compactMirrorRaw = [compactIntent, compactAstro, compactCard].filter(Boolean).join(lang === 'zh' ? ' · ' : ' + ')
+    || truncateAtBoundary(mirrorMechanism, lang === 'en' ? 92 : 84);
   const doubleSidedFrame = DOUBLE_SIDED_TEMPLATES[archetype][lang];
 
   const reframeNudge = crisisFlag
@@ -1052,8 +1186,14 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
           : 'รู้ทันนิสัยเดิมจุดนี้แล้ว ลองฝืนความเคยชินตัวเองสักหนึ่งอย่างในวันนี้นะ')
     : selectOfflineCompassClause(archetype, crisisFlag, lang, opts);
 
-  const mirrorShort = truncateAtBoundary(mirrorMechanism, lang === 'en' ? 92 : 84);
-  const actionShort = truncateAtBoundary(agencyStepHint, lang === 'en' ? 88 : 78);
+  const mirrorShort = compactMirrorRaw.length <= (lang === 'en' ? 96 : 92)
+    ? compactMirrorRaw
+    : truncateAtBoundary(
+        [compactAstro, compactCard].filter(Boolean).join(lang === 'zh' ? ' · ' : ' + ') || compactMirrorRaw,
+        lang === 'en' ? 96 : 92
+      );
+  const compactPool = crisisFlag ? AGENCY_COMPACT.crisis_safety : (AGENCY_COMPACT[archetype] || AGENCY_COMPACT.curious_hopeful);
+  const actionShort = compactPool[lang] || truncateAtBoundary(agencyStepHint, lang === 'en' ? 76 : 68);
   const rawPromptLine = crisisFlag
     ? (lang === 'en'
         ? `Crisis priority: hold gentle space, reflect ${mirrorShort}, never claim mystical certainty over safety, urge reaching loved ones or helpline now.`
@@ -1062,15 +1202,15 @@ export function buildMindfulCommunicationPlan(qText, cards = [], userProfile = {
           : `เน้นความปลอดภัยใจก่อน: ประคองอย่างอ่อนโยน เชื่อม${mirrorShort} ไม่ทำนายชี้ขาดเรื่องสุขภาพ และชวนติดต่อคนไว้ใจหรือสายด่วน 1323 ทันที`)
     : (isSelfRoast
         ? (lang === 'en'
-            ? `Candid friend mode (Roast me in one sentence): open sentence 1 with 1 sharp, affectionate truth-bomb about their real blind spot from these cards + birth element (zero cruelty), back with 2 crisp card facts, end with 1 wake-up action.`
+            ? `${readingMode === 'same_spread_chat' ? 'Brief 1-3 lines. ' : ''}Candid friend mode (Roast me in one sentence): open with 1 sharp, affectionate truth-bomb about their real blind spot from these cards + birth profile (zero cruelty), back with crisp card proof, end with 1 wake-up action.`
             : lang === 'zh'
-              ? `挚友直球模式（一句话犀利点醒）：首句结合牌面和本命特质一针见血点破真实盲点（直爽不刻薄），接着用两句摆出牌面依据，结尾给一句落地改掉惯性的小行动。`
-              : `โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงจากหน้าไพ่และธาตุเกิด (ไม่หยาบไม่ด่า) ตามด้วยหลักฐานไพ่สั้นๆ 2 ประโยค แล้วปิดด้วย 1 ก้าวเตือนสติวันนี้`)
+              ? `${readingMode === 'same_spread_chat' ? '精简1-3句。' : ''}挚友直球模式（一句话犀利点醒）：首句结合牌面和本命特质一针见血点破真实盲点（直爽不刻薄），摆出牌面依据，结尾给一句落地小行动。`
+              : `${readingMode === 'same_spread_chat' ? 'กระชับ 1-3 ประโยค ' : ''}โหมดเพื่อนซี้พูดตรง (Roast me in one sentence): ประโยคแรกแทงใจดำจุดบอดจริง 1 ประโยคคมๆ อิงหน้าไพ่และธาตุวันเกิด (ไม่หยาบไม่ด่า) ตามด้วยหลักฐานไพ่สั้นๆ แล้วปิดด้วย 1 ก้าวเตือนสติวันนี้`)
         : (lang === 'en'
-            ? `${isFirstTurn ? 'Answer first, zero small-talk. ' : ''}${readingMode === 'same_spread_chat' ? 'Brief 1-3 lines. ' : ''}Mirror: ${mirrorShort}. Close with choice: ${actionShort}.`
+            ? `${isFirstTurn ? 'Answer first, zero small-talk. ' : ''}${readingMode === 'same_spread_chat' ? 'Brief 1-3 lines. ' : ''}Mirror: ${mirrorShort}. Choice: ${actionShort}`
             : lang === 'zh'
-              ? `${isFirstTurn ? '首句直答不寒暄。' : ''}${readingMode === 'same_spread_chat' ? '精简1-3句。' : ''}共情落点：${mirrorShort}。收尾给自主小步：${actionShort}`
-              : `${isFirstTurn ? 'ตอบตรงคำถามทันทีไม่ทักอ้อม ' : ''}${readingMode === 'same_spread_chat' ? 'กระชับ 1-3 ประโยค ' : ''}สะท้อนตรงจุด: ${mirrorShort} ปิดด้วยก้าวที่เลือกเองได้: ${actionShort}`));
+              ? `${isFirstTurn ? '首句直答不寒暄。' : ''}${readingMode === 'same_spread_chat' ? '精简1-3句。' : ''}共情落点：${mirrorShort}。收尾自主小步：${actionShort}`
+              : `${isFirstTurn ? 'ตอบตรงคำถามทันทีไม่ทักอ้อม ' : ''}${readingMode === 'same_spread_chat' ? 'กระชับ 1-3 ประโยค ' : ''}สะท้อน: ${mirrorShort} ก้าวที่เลือกได้: ${actionShort}`));
 
   const promptLine = truncateAtBoundary(rawPromptLine, 260);
 
@@ -1109,9 +1249,9 @@ export function formatMindfulPromptBlock(plan, lang = 'th') {
   );
   if (!line1Raw) return '';
 
-  const line1 = truncateAtBoundary(line1Raw, 260);
-  if (plan.readingMode === 'same_spread_chat' || plan.isSelfRoast) {
-    return line1;
+  const line1Full = truncateAtBoundary(line1Raw, 260);
+  if (plan.readingMode === 'same_spread_chat' || plan.isSelfRoast || plan.crisisFlag) {
+    return line1Full;
   }
 
   const needsDoubleSidedBalance = Boolean(
@@ -1119,12 +1259,12 @@ export function formatMindfulPromptBlock(plan, lang = 'th') {
     || ['ambivalent_crossroads', 'heartbroken_attached', 'anxious_overthinking', 'burned_out_trapped'].includes(plan.archetype)
   );
   if (!needsDoubleSidedBalance) {
-    return line1;
+    return line1Full;
   }
 
   const cue = cleanInlineText(plan.doubleSidedFrame || plan.reframeNudge || '');
-  if (!cue || line1.includes(cue.slice(0, 18))) {
-    return line1;
+  if (!cue || line1Full.includes(cue.slice(0, 18))) {
+    return line1Full;
   }
 
   const prefix = targetLang === 'en'
@@ -1132,11 +1272,12 @@ export function formatMindfulPromptBlock(plan, lang = 'th') {
     : targetLang === 'zh'
       ? '双面共情：'
       : 'ประคองสองมุม: ';
-  const remaining = 360 - line1.length - 1;
-  if (remaining <= prefix.length + 16) {
-    return line1;
+  const fullLine2 = `${prefix}${cue}`;
+  if (line1Full.length + 1 + fullLine2.length <= 360) {
+    return `${line1Full}\n${fullLine2}`;
   }
-  const line2 = truncateAtBoundary(`${prefix}${cue}`, remaining);
-  if (!line2 || line2.length <= prefix.length) return line1;
-  return `${line1}\n${line2}`;
+  const line2 = fullLine2.length <= 152 ? fullLine2 : truncateAtBoundary(fullLine2, 152);
+  const line1Budget = Math.max(120, 360 - line2.length - 1);
+  const line1Fitted = line1Raw.length <= line1Budget ? line1Raw : truncateAtBoundary(line1Raw, line1Budget);
+  return `${line1Fitted}\n${line2}`;
 }

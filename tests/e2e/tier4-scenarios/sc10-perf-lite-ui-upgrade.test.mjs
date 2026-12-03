@@ -67,15 +67,20 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
       'gemini-4-hydrogen',
       'gemini-3.8-flash',
       'gemini-3.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash',
       'gemini-3.5-flash-lite'
     ]);
     assert.deepEqual(geminiProxy.FAST_GEMINI_MODEL_ORDER, [
       'gemini-3.5-flash',
+      'gemini-3-flash-preview',
+      'gemini-2.5-flash',
       'gemini-3.5-flash-lite',
       'gemini-3.8-flash',
       'gemini-4-hydrogen'
     ]);
-    assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
+    assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-3-flash-preview'), true);
+    assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), true);
     assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-3.6-flash'), false);
 
     assert.deepEqual(
