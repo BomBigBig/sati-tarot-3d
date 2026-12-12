@@ -48,9 +48,14 @@ import {
 } from '../../../src/data/tarot78I18n.js';
 
 import {
+  DEEP_GEMINI_TIMEOUT_MS,
+  FAST_GEMINI_MODEL_ORDER,
+  FAST_GEMINI_TIMEOUT_MS,
+  GEMINI_MODEL_ORDER,
   SATI_SYSTEM_PROMPT,
   buildSatiPromptBundle,
   flushSafeStreamBuffer,
+  resolveClientTimeoutMs,
   resolveThinkingConfigForRequest,
   sanitizeSatiText,
   sanitizeStreamChunk
@@ -719,4 +724,38 @@ test('SC-16-08: Distinct domain Thaksa timing, จะได้...หรือ co
   }
   assert.ok(SATI_SYSTEM_PROMPT.includes('ภาษาพูดไทยธรรมดา') && SATI_SYSTEM_PROMPT.includes('อิสระทางความคิด') && SATI_SYSTEM_PROMPT.includes('ภาษาไทยล้วน'));
   assert.equal(EMOJI_RE.test(SATI_SYSTEM_PROMPT), false, 'SATI_SYSTEM_PROMPT must remain emoji-free');
+});
+
+test('SC-16-09: Free-tier 8-model fallback order, 2048 thinkingBudget on full-Flash 10-card spreads, and 16s/28s tiered client timeout', () => {
+  assert.equal(GEMINI_MODEL_ORDER.length, 8);
+  assert.equal(FAST_GEMINI_MODEL_ORDER.length, 8);
+  assert.equal(GEMINI_MODEL_ORDER[0], 'gemini-4-hydrogen');
+  assert.equal(GEMINI_MODEL_ORDER[GEMINI_MODEL_ORDER.length - 1], 'gemini-3.5-flash-lite');
+  for (const fullModel of ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash']) {
+    assert.ok(
+      GEMINI_MODEL_ORDER.indexOf(fullModel) < GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash-lite'),
+      `${fullModel} must precede flash-lite in GEMINI_MODEL_ORDER`
+    );
+  }
+
+  const cards10 = makeSpread10Cards();
+  for (const fullModel of ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview']) {
+    const r10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, fullModel);
+    assert.equal(r10.thinkingLevel, 'medium');
+    assert.equal(r10.thinkingBudget, 2048, `${fullModel} 10-card spread should use 2048 thinkingBudget`);
+    assert.equal(r10.maxOutputTokens, 4096);
+  }
+
+  const lite10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-3.5-flash-lite');
+  assert.equal(lite10.thinkingBudget, 1024, 'flash-lite 10-card spread keeps 1024 budget');
+
+  const h4Natal = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-4-hydrogen');
+  assert.equal(h4Natal.thinkingLevel, 'medium');
+  assert.equal(h4Natal.thinkingBudget, undefined);
+
+  assert.equal(FAST_GEMINI_TIMEOUT_MS, 16000);
+  assert.equal(DEEP_GEMINI_TIMEOUT_MS, 18000);
+  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'low' }), 16000);
+  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'medium' }), 18000);
+  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'high' }), 18000);
 });

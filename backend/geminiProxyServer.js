@@ -55,18 +55,24 @@ const DIST_DIR = path.join(__dirname, '..', 'dist');
 const ENV_FILE = path.join(__dirname, '..', '.env');
 export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
 export const FAST_GEMINI_MODEL = 'gemini-3.5-flash';
+export const FAST_GEMINI_TIMEOUT_MS = 16000;
+export const DEEP_GEMINI_TIMEOUT_MS = 18000;
 export const GEMINI_MODEL_ORDER = [
   'gemini-4-hydrogen',
-  'gemini-3.8-flash',
+  'gemini-3.6-flash',
   'gemini-3.5-flash',
   'gemini-3-flash-preview',
   'gemini-2.5-flash',
+  'gemini-3.7-flash',
+  'gemini-3.8-flash',
   'gemini-3.5-flash-lite'
 ];
 export const FAST_GEMINI_MODEL_ORDER = [
   'gemini-3.5-flash',
+  'gemini-3.6-flash',
   'gemini-3-flash-preview',
   'gemini-2.5-flash',
+  'gemini-3.7-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-4-hydrogen'
@@ -120,10 +126,14 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
   const isMedium = thinkingLevel === 'medium';
   const m = String(model || PRIMARY_GEMINI_MODEL);
   const isGemini4 = /^gemini-4/i.test(m);
+  const isLite = /-lite\b/i.test(m);
+  const isFullTenCard = isTenCard && !isGemini4 && !isLite;
   const maxOutputTokens = isGemini4
     ? (isMedium ? 4096 : 2600)
-    : (isMedium ? 3600 : 2400);
-  const thinkingBudget = isGemini4 ? undefined : (isMedium ? 1024 : 384);
+    : (isFullTenCard ? 4096 : (isMedium ? 3600 : 2400));
+  const thinkingBudget = isGemini4
+    ? undefined
+    : (isFullTenCard ? 2048 : (isMedium ? 1024 : 384));
   const reason = isTenCard
     ? '10_card_spread'
     : isDecision
@@ -323,11 +333,16 @@ export function getGeminiApiKey() {
   return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
 }
 
-function createGeminiClient(apiKey, options = {}) {
+export function resolveClientTimeoutMs(routing = null) {
+  const level = String(routing?.thinkingLevel || 'low').toLowerCase();
+  return (level === 'medium' || level === 'high') ? DEEP_GEMINI_TIMEOUT_MS : FAST_GEMINI_TIMEOUT_MS;
+}
+
+function createGeminiClient(apiKey, options = {}, timeoutMs = FAST_GEMINI_TIMEOUT_MS) {
   if (typeof options?.createAiClient === 'function') {
     return options.createAiClient(apiKey);
   }
-  return new GoogleGenAI({ apiKey, httpOptions: { timeout: 16000 } });
+  return new GoogleGenAI({ apiKey, httpOptions: { timeout: timeoutMs } });
 }
 
 export function getCandidateGeminiModels(body = null) {
@@ -1740,7 +1755,7 @@ export async function handleSatiReadRequest(body, options = {}) {
   const candidateModels = getCandidateGeminiModels(body);
   let usedModel = candidateModels[0] || PRIMARY_GEMINI_MODEL;
   const primaryRouting = resolveThinkingConfigForRequest(body, usedModel);
-  const ai = createGeminiClient(apiKey, options);
+  const ai = createGeminiClient(apiKey, options, resolveClientTimeoutMs(primaryRouting));
   let rawOutput = '';
   let usedThinkingLevel = primaryRouting.thinkingLevel;
   let lastErr = null;
@@ -1981,8 +1996,9 @@ export function createSatiExpressApp(options = {}) {
     req.on('close', handleReqClose);
 
     const { lang, systemInstruction, userContext } = promptBundle;
-    const ai = createGeminiClient(apiKey, options);
     const candidateModels = getCandidateGeminiModels(req.body);
+    const streamPrimaryRouting = resolveThinkingConfigForRequest(req.body, candidateModels[0] || PRIMARY_GEMINI_MODEL);
+    const ai = createGeminiClient(apiKey, options, resolveClientTimeoutMs(streamPrimaryRouting));
 
     let streamedToClient = false;
     let completed = false;
