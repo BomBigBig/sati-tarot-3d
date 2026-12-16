@@ -111,6 +111,10 @@ export const UI_TEXT = {
     btnExitTableConfirm: 'ยืนยันออกจากโต๊ะ & บันทึกประวัติ',
     btnExitTableCancel: 'อยู่ต่อที่โต๊ะ',
     toastSessionSavedExit: 'บันทึกประวัติการคุยพร้อมวัน-เวลาและออกจากโต๊ะเรียบร้อยแล้ว',
+    ritualBadge: 'จังหวะแห่งสติ',
+    ritualCueInhale: 'สูดลมหายใจลึก... วางความกังวลลง',
+    ritualCueFocus: 'ตั้งจิตให้มั่น... นึกถึงคำถามในใจ',
+    ritualCueExhale: 'ผ่อนลมหายใจช้าๆ... เปิดรับพลังงานดีจากสำรับ',
 
     modalGuideTitle: 'วิธีดูดวงและใช้งานแอปหมอดูสติ (SATI)',
     guideStep1Title: '1. ผูกพื้นดวงและเลือกไพ่ 10 ใบแรก',
@@ -573,6 +577,10 @@ export const UI_TEXT = {
     btnExitTableConfirm: 'Confirm Leave & Save Archive',
     btnExitTableCancel: 'Stay at Table',
     toastSessionSavedExit: 'Session archived with date & time. Returned safely from table.',
+    ritualBadge: 'Moment of Mindfulness',
+    ritualCueInhale: 'Breathe in deeply... let go of all worries',
+    ritualCueFocus: 'Center your mind... hold your question clearly',
+    ritualCueExhale: 'Exhale gently... welcome clear energy from the deck',
 
     modalGuideTitle: 'How to Read Cards with Master Sati',
     guideStep1Title: '1. Seal Your Natal Profile & Pick 10 Cards',
@@ -1034,6 +1042,10 @@ export const UI_TEXT = {
     btnExitTableConfirm: '确认离开并存档',
     btnExitTableCancel: '留在这里',
     toastSessionSavedExit: '已按日期时间保存本场完整记录并离开牌桌。',
+    ritualBadge: '静心时刻',
+    ritualCueInhale: '深吸一口气…… 放下心中杂念',
+    ritualCueFocus: '凝神静心…… 默念你心中的问题',
+    ritualCueExhale: '缓缓呼气…… 迎接牌阵的清澈能量',
 
     modalGuideTitle: '思谛（SATI）3D 占卜使用指南',
     guideStep1Title: '1. 绑定生辰命盘并先抽 10 张本命牌',

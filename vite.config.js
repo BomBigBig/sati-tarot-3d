@@ -21,6 +21,9 @@ export default defineConfig({
           if (norm.includes('/src/engine/divinationScience') || norm.includes('/src/engine/satiPsychology')) {
             return 'sati-science';
           }
+          if (norm.includes('/src/scene/')) {
+            return 'sati-scene';
+          }
         }
       }
     }

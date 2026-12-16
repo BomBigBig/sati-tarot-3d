@@ -29,6 +29,8 @@ export const CAM_POS = {
   loginLook: new THREE.Vector3(0, 2.0, -2.0),
   ledger: new THREE.Vector3(0, 2.9, 3.6),
   ledgerLook: new THREE.Vector3(0, 0.95, 1.25),
+  ritualStart: new THREE.Vector3(0, 4.05, 7.15),
+  ritualStartLook: new THREE.Vector3(0, 1.72, -1.10),
   view1P: new THREE.Vector3(0, 3.22, 4.44),
   view1PLook: new THREE.Vector3(0, 1.42, -0.50),
   view2P: new THREE.Vector3(0, 5.25, 2.05),
@@ -165,10 +167,11 @@ export function createSati3DEngine(options = {}) {
   const initWidth = initViewport ? initViewport.width : Math.max(1, winW0 || 1);
   const initHeight = initViewport ? initViewport.height : Math.max(1, winH0 || 1);
 
-  const currentCamPos = CAM_POS.login.clone();
-  const currentCamLook = CAM_POS.loginLook.clone();
-  let targetCamPos = CAM_POS.login.clone();
-  let targetCamLook = CAM_POS.loginLook.clone();
+  const currentCamPos = CAM_POS.ritualStart.clone();
+  const currentCamLook = CAM_POS.ritualStartLook.clone();
+  let targetCamPos = CAM_POS.ritualStart.clone();
+  let targetCamLook = CAM_POS.ritualStartLook.clone();
+  let cameraDampSpeed = 3.8;
   let animFrameId = null;
   let isDisposed = false;
   let contextLost = false;
@@ -777,6 +780,7 @@ export function createSati3DEngine(options = {}) {
 
     if (!isDisposed) {
       requestShadowUpdate(true);
+      needsWarmupRender = true;
     }
     state.modelsLoaded = true;
     if (onModelsLoaded) onModelsLoaded();
@@ -979,9 +983,19 @@ export function createSati3DEngine(options = {}) {
     emitSpreadProjection();
   }
 
-  function setCameraTarget(posVec, lookVec) {
+  function setCameraTarget(posVec, lookVec, dampSpeed = 3.8) {
     targetCamPos = posVec.clone();
     targetCamLook = lookVec.clone();
+    cameraDampSpeed = Number.isFinite(dampSpeed) && dampSpeed > 0.2 ? dampSpeed : 3.8;
+  }
+
+  function snapCamera(posVec, lookVec) {
+    currentCamPos.copy(posVec);
+    currentCamLook.copy(lookVec);
+    targetCamPos = posVec.clone();
+    targetCamLook = lookVec.clone();
+    camera.position.copy(currentCamPos);
+    camera.lookAt(currentCamLook);
   }
 
   function disposeCardMesh(m, disposedGeos, disposedMats) {
@@ -1459,10 +1473,25 @@ export function createSati3DEngine(options = {}) {
     requestShadowUpdate(true);
   }
 
+  let renderPaused = false;
+  let needsWarmupRender = true;
+
+  function setRenderPaused(paused) {
+    const next = Boolean(paused);
+    if (renderPaused && !next) {
+      // Flush accumulated clock delta on resume so animations never jump
+      clock.getDelta();
+    }
+    renderPaused = next;
+  }
+
   function animate3D() {
     if (isDisposed) return;
     animFrameId = requestAnimationFrame(animate3D);
     if (contextLost || (typeof document !== 'undefined' && document.hidden)) return;
+    if (renderPaused && !needsWarmupRender) return;
+    const isWarmupTick = renderPaused && needsWarmupRender;
+    if (isWarmupTick) needsWarmupRender = false;
 
     frameCounter = (frameCounter + 1) | 0;
     const dt = Math.min(clock.getDelta(), 0.05);
@@ -1492,14 +1521,14 @@ export function createSati3DEngine(options = {}) {
       }
     }
 
-    const camDamp = 1 - Math.exp(-3.8 * dt);
+    const camDamp = 1 - Math.exp(-cameraDampSpeed * dt);
     currentCamPos.lerp(targetCamPos, camDamp);
     currentCamLook.lerp(targetCamLook, camDamp);
     camera.position.copy(currentCamPos);
 
     let lookY = currentCamLook.y;
     let lookZ = currentCamLook.z;
-    if (state.screen === 'game' && currentAspect < 1.0) {
+    if ((state.screen === 'game' || state.screen === 'ritual') && currentAspect < 1.0) {
       const squareFactor = Math.min(1, Math.max(0, (1.0 - currentAspect) / 0.25));
       const portraitFactor = currentAspect < 0.75 ? Math.min(1, Math.max(0, (0.75 - currentAspect) / 0.30)) : 0;
       if (state.cameraMode === '2P') {
@@ -2301,6 +2330,8 @@ export function createSati3DEngine(options = {}) {
     getFanCardMeshes: () => fanCardMeshes,
     getDiscardCardMeshes: () => discardCardMeshes,
     setCameraTarget,
+    snapCamera,
+    setRenderPaused,
     setQualityMode,
     getQualityMode,
     spawn78CardFan,

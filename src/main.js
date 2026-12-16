@@ -56,6 +56,7 @@ import {
 } from './engine/storage.js';
 import { generateReadingShareCardDataURL, formatShareTimestamp } from './engine/shareCardCanvas.js';
 import { createSati3DEngine, CAM_POS } from './scene/satiScene3D.js';
+import { createRitualVeilController } from './scene/ritualVeilCanvas.js';
 
 function readSavedLang() {
   try {
@@ -289,7 +290,13 @@ function syncInviteRefBanner(lang = state.lang) {
 // =========================================================================
 const SoundFX = {
   ctx: null,
-  muted: false,
+  muted: (() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage?.getItem('sati_sound_muted') === '1';
+    } catch {
+      return false;
+    }
+  })(),
   init() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -333,6 +340,67 @@ const SoundFX = {
     this.playTone(587.33, 0.34, 'sine', 0.06);
     setTimeout(() => this.playTone(880, 0.38, 'sine', 0.05), 70);
     setTimeout(() => this.playTone(1174.66, 0.45, 'triangle', 0.035), 140);
+  },
+  playRitualBowl(durationSec = 5.0) {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const dur = Math.max(1.2, Number(durationSec) || 5.0);
+      const master = this.ctx.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.085, now + Math.min(0.95, dur * 0.22));
+      master.gain.setValueAtTime(0.075, now + dur * 0.62);
+      master.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      master.connect(this.ctx.destination);
+
+      // Warm harmonic Tibetan singing-bowl partials (432 Hz calm tuning)
+      const partials = [
+        { freq: 216, gain: 0.50 },
+        { freq: 217.2, gain: 0.24 },
+        { freq: 324, gain: 0.22 },
+        { freq: 432, gain: 0.16 },
+        { freq: 648, gain: 0.07 }
+      ];
+      partials.forEach((p) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, now);
+        g.gain.setValueAtTime(p.gain, now);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now);
+        osc.stop(now + dur + 0.08);
+      });
+    } catch {
+      // ignore Web Audio autoplay edge cases
+    }
+  },
+  playRitualReveal() {
+    if (this.muted || !this.ctx) return;
+    try {
+      const now = this.ctx.currentTime;
+      const notes = [
+        { freq: 432, delay: 0, dur: 1.35, vol: 0.042 },
+        { freq: 528, delay: 0.12, dur: 1.45, vol: 0.036 },
+        { freq: 648, delay: 0.24, dur: 1.55, vol: 0.024 }
+      ];
+      notes.forEach((n) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(n.freq, now + n.delay);
+        g.gain.setValueAtTime(0.0001, now + n.delay);
+        g.gain.linearRampToValueAtTime(n.vol, now + n.delay + 0.16);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + n.delay + n.dur);
+        osc.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now + n.delay);
+        osc.stop(now + n.delay + n.dur + 0.05);
+      });
+    } catch {
+      // ignore Web Audio edge cases
+    }
   }
 };
 
@@ -482,6 +550,116 @@ function resetSessionRuntimeState({ clearPendingDraw = true } = {}) {
 }
 
 let engine3D = null;
+let ritualVeil = null;
+let isRitualRunning = false;
+let pregamePauseTimer = 0;
+
+function syncMuteUI() {
+  const muted = Boolean(SoundFX.muted);
+  try {
+    window.localStorage?.setItem('sati_sound_muted', muted ? '1' : '0');
+  } catch {
+    // ignore storage restriction
+  }
+  document.getElementById('icon-sound-on')?.classList.toggle('hidden', muted);
+  document.getElementById('icon-sound-off')?.classList.toggle('hidden', !muted);
+  document.getElementById('pregame-icon-sound-on')?.classList.toggle('hidden', muted);
+  document.getElementById('pregame-icon-sound-off')?.classList.toggle('hidden', !muted);
+  const preBtn = document.getElementById('btn-pregame-mute');
+  if (preBtn) preBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  const soundStatus = document.getElementById('settings-sound-status');
+  if (soundStatus) {
+    soundStatus.textContent = t(state.lang, muted ? 'settingsSoundOff' : 'settingsSoundOn');
+  }
+}
+
+function revealGameChrome() {
+  ['top-hud', 'sati-speech-wrap', 'game-footer'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('hidden', 'sati-hud-fade-in');
+    void el.offsetWidth;
+    el.classList.add('sati-hud-fade-in');
+  });
+}
+
+async function enterSanctuaryWithRitual({ quickResume = false, prepareTable, afterReveal } = {}) {
+  if (isRitualRunning) return;
+  isRitualRunning = true;
+  if (pregamePauseTimer) {
+    clearTimeout(pregamePauseTimer);
+    pregamePauseTimer = 0;
+  }
+
+  let fadeCleanupTimer = 0;
+  const fadingIds = ['pregame-lang-bar', 'screen-login', 'screen-ledger'];
+  const visibleFading = fadingIds
+    .map((id) => document.getElementById(id))
+    .filter((el) => el && !el.classList.contains('hidden'));
+
+  try {
+    visibleFading.forEach((el) => el.classList.add('sati-screen-fade-out'));
+    fadeCleanupTimer = setTimeout(() => {
+      visibleFading.forEach((el) => {
+        el.classList.add('hidden');
+        el.classList.remove('sati-screen-fade-out');
+      });
+    }, 340);
+
+    document.getElementById('top-hud')?.classList.add('hidden');
+    document.getElementById('sati-speech-wrap')?.classList.add('hidden');
+    document.getElementById('game-footer')?.classList.add('hidden');
+
+    state.screen = 'ritual';
+    state.cameraMode = '1P';
+    engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
+
+    if (typeof prepareTable === 'function') {
+      prepareTable();
+    }
+
+    if (quickResume) {
+      engine3D?.setRenderPaused?.(false);
+      SoundFX.playRitualReveal();
+    } else {
+      SoundFX.playRitualBowl(5.0);
+    }
+
+    if (ritualVeil && typeof ritualVeil.startRitual === 'function') {
+      await ritualVeil.startRitual({
+        quickResume,
+        onWarmup3D: () => {
+          engine3D?.setRenderPaused?.(false);
+        },
+        onRevealStart: () => {
+          engine3D?.setRenderPaused?.(false);
+          if (!quickResume) SoundFX.playRitualReveal();
+          engine3D?.setCameraTarget?.(CAM_POS.view1P, CAM_POS.view1PLook, quickResume ? 3.2 : 2.05);
+        }
+      });
+    } else {
+      engine3D?.setRenderPaused?.(false);
+      engine3D?.setCameraTarget?.(CAM_POS.view1P, CAM_POS.view1PLook, 3.8);
+    }
+
+    state.screen = 'game';
+    engine3D?.setRenderPaused?.(false);
+    engine3D?.setCameraTarget?.(CAM_POS.view1P, CAM_POS.view1PLook, 3.8);
+    revealGameChrome();
+
+    if (typeof afterReveal === 'function') {
+      afterReveal();
+    }
+  } finally {
+    if (fadeCleanupTimer) clearTimeout(fadeCleanupTimer);
+    visibleFading.forEach((el) => {
+      el.classList.add('hidden');
+      el.classList.remove('sati-screen-fade-out');
+    });
+    engine3D?.setRenderPaused?.(false);
+    isRitualRunning = false;
+  }
+}
 let pendingSavedRecord = null;
 let lastShareContext = null;
 
@@ -1743,6 +1921,9 @@ function applyLanguage(newLang) {
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 
+  ritualVeil?.refreshTexts?.();
+  syncMuteUI();
+
   syncBirthdateLanguageLabels();
   syncInviteRefBanner(lang);
   updateResumeBannerInfo();
@@ -1930,12 +2111,31 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
     if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
   }
 
+  const wasInGame = state.screen === 'game';
   syncWednesdayPeriodUI();
   syncEntryModeUI();
   document.getElementById('screen-login').classList.add('hidden');
   document.getElementById('screen-ledger').classList.remove('hidden');
+  document.getElementById('screen-ledger').classList.remove('sati-screen-fade-out');
+  document.getElementById('pregame-lang-bar')?.classList.remove('sati-screen-fade-out');
   state.screen = 'ledger';
-  engine3D.setCameraTarget(CAM_POS.ledger, CAM_POS.ledgerLook);
+  ritualVeil?.showAmbient?.('ledger', { fadeIn: wasInGame });
+  if (pregamePauseTimer) {
+    clearTimeout(pregamePauseTimer);
+    pregamePauseTimer = 0;
+  }
+  if (wasInGame) {
+    pregamePauseTimer = setTimeout(() => {
+      pregamePauseTimer = 0;
+      if (state.screen === 'ledger' || state.screen === 'login') {
+        engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
+        engine3D?.setRenderPaused?.(true);
+      }
+    }, 460);
+  } else {
+    engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
+    engine3D?.setRenderPaused?.(true);
+  }
   SoundFX.playPick();
   if (quick3AutoArchived) {
     showToast(t(state.lang, 'toastQuick3Archived'));
@@ -2038,6 +2238,33 @@ window.addEventListener('DOMContentLoaded', () => {
     onModelsLoaded: () => {}
   });
 
+  ritualVeil = createRitualVeilController({
+    canvas: document.getElementById('sati-ritual-veil'),
+    overlayEl: document.getElementById('screen-ritual-meditation'),
+    badgeEl: document.getElementById('ritual-badge-text'),
+    textEl: document.getElementById('ritual-cue-text'),
+    getQualityMode: () => state.graphicsQuality || 'auto',
+    getTexts: () => ({
+      badge: t(state.lang, 'ritualBadge'),
+      cues: [
+        t(state.lang, 'ritualCueInhale'),
+        t(state.lang, 'ritualCueFocus'),
+        t(state.lang, 'ritualCueExhale')
+      ]
+    })
+  });
+  ritualVeil.showAmbient('login');
+  engine3D?.setRenderPaused?.(true);
+  syncMuteUI();
+
+  // Pre-Game Sound Mute Toggle (synced with Settings Modal mute button)
+  document.getElementById('btn-pregame-mute')?.addEventListener('click', () => {
+    SoundFX.init();
+    SoundFX.muted = !SoundFX.muted;
+    syncMuteUI();
+    if (!SoundFX.muted) SoundFX.playPick();
+  });
+
   // Enter Ledger directly in 1 tap (avoid blocking new visitors behind intro popup)
   document.getElementById('btn-gmail-login').addEventListener('click', () => {
     SoundFX.init();
@@ -2048,6 +2275,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Zero-Form Instant 1-Card Try from Login Screen
   document.getElementById('btn-instant-try-1')?.addEventListener('click', () => {
+    if (isRitualRunning) return;
     SoundFX.init();
     SoundFX.playPick();
     triggerHaptic(14);
@@ -2094,28 +2322,25 @@ window.addEventListener('DOMContentLoaded', () => {
       enabled: state.allowReversedCards !== false
     });
 
-    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
-    document.getElementById('screen-login').classList.add('hidden');
-    document.getElementById('top-hud').classList.remove('hidden');
-    document.getElementById('sati-speech-wrap').classList.remove('hidden');
-    document.getElementById('game-footer').classList.remove('hidden');
-
-    state.screen = 'game';
-    state.cameraMode = '1P';
-    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
-    engine3D.clearDiscardPile3D?.();
-    updateHUD();
-
-    state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
-    startShuffleAndFan(() => {
-      state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
-      enterPickingPhase(1, 'instant1');
-      setSatiDialogue(
-        t(state.lang, 'instantTryGreeting', state.user.nickname),
-        'moodWaitPick',
-        false,
-        false
-      );
+    enterSanctuaryWithRitual({
+      quickResume: false,
+      prepareTable: () => {
+        engine3D.clearDiscardPile3D?.();
+        updateHUD();
+      },
+      afterReveal: () => {
+        state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
+        startShuffleAndFan(() => {
+          state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
+          enterPickingPhase(1, 'instant1');
+          setSatiDialogue(
+            t(state.lang, 'instantTryGreeting', state.user.nickname),
+            'moodWaitPick',
+            false,
+            false
+          );
+        });
+      }
     });
   });
 
@@ -2154,7 +2379,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Resume existing saved deck session (only if mid-session without clicking Exit Table)
   document.getElementById('btn-resume-deck').addEventListener('click', () => {
-    if (!pendingSavedRecord) return;
+    if (!pendingSavedRecord || isRitualRunning) return;
+    SoundFX.init();
     SoundFX.playSeal();
     state.isGuestInstantTry = false;
 
@@ -2197,6 +2423,7 @@ window.addEventListener('DOMContentLoaded', () => {
       : readSavedGraphicsQuality();
     syncQualityModeUI();
     engine3D?.setQualityMode?.(state.graphicsQuality);
+    ritualVeil?.syncQuality?.();
     state.activeSpreadTopic = pendingSavedRecord.activeSpreadTopic || '';
     state.activeSpreadPreset = getSpread3PresetInfo(pendingSavedRecord.activeSpreadPreset, state.lang).id;
     state.activeSpreadMode = pendingSavedRecord.activeSpreadMode || '';
@@ -2216,45 +2443,44 @@ window.addEventListener('DOMContentLoaded', () => {
       state.selectedPresetCategory = state.lastTopic;
     }
 
-    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
-    document.getElementById('screen-ledger').classList.add('hidden');
-    document.getElementById('top-hud').classList.remove('hidden');
-    document.getElementById('sati-speech-wrap').classList.remove('hidden');
-    document.getElementById('game-footer').classList.remove('hidden');
-    document.getElementById('dock-picking').classList.add('hidden');
-    document.getElementById('dock-chat').classList.remove('hidden');
-
-    state.screen = 'game';
-    state.cameraMode = '1P';
-    state.cameraUnlocked = true;
-    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
-    engine3D.spawn78CardFan();
-    engine3D.syncDiscardPile3D?.(state.discardPile);
-    updateHUD();
-    updateActiveStrip();
-    renderSmartPromptChips();
-
-    const lastSatiMsg = [...state.chatHistory].reverse().find((h) => isSatiEntry(h));
-    if (lastSatiMsg?.meta?.cards?.length) {
-      state.lastLiveShareEntry = lastSatiMsg;
-      state.lastLiveShareQuestion = lastSatiMsg.meta.question || '';
-    }
-    setSatiDialogue(
-      lastSatiMsg
-        ? lastSatiMsg.text
-        : t(state.lang, 'welcomeBackDialogue', state.user.nickname, state.remainingDeck.length),
-      'moodResume',
-      false,
-      false
-    );
+    enterSanctuaryWithRitual({
+      quickResume: true,
+      prepareTable: () => {
+        document.getElementById('dock-picking').classList.add('hidden');
+        document.getElementById('dock-chat').classList.remove('hidden');
+        state.cameraUnlocked = true;
+        engine3D.spawn78CardFan();
+        engine3D.syncDiscardPile3D?.(state.discardPile);
+        updateHUD();
+        updateActiveStrip();
+        renderSmartPromptChips();
+      },
+      afterReveal: () => {
+        const lastSatiMsg = [...state.chatHistory].reverse().find((h) => isSatiEntry(h));
+        if (lastSatiMsg?.meta?.cards?.length) {
+          state.lastLiveShareEntry = lastSatiMsg;
+          state.lastLiveShareQuestion = lastSatiMsg.meta.question || '';
+        }
+        setSatiDialogue(
+          lastSatiMsg
+            ? lastSatiMsg.text
+            : t(state.lang, 'welcomeBackDialogue', state.user.nickname, state.remainingDeck.length),
+          'moodResume',
+          false,
+          false
+        );
+      }
+    });
   });
 
   // Req 9.1 / 9.2: Returning User Chooses to Reuse Saved 10 Natal Cards with Full Fresh 78 Deck
   document.getElementById('btn-use-saved-natal')?.addEventListener('click', async () => {
+    if (isRitualRunning) return;
     const saved = pendingSavedRecord;
     const saved10 = hydrateDeckCards(saved?.savedNatalCards || saved?.natalCards || state.savedNatalCards || []);
     if (saved10.length !== 10) return;
 
+    SoundFX.init();
     SoundFX.playSeal();
     state.isGuestInstantTry = false;
     const formNick = document.getElementById('input-nickname')?.value.trim();
@@ -2302,36 +2528,34 @@ window.addEventListener('DOMContentLoaded', () => {
     state.sessionArchives = Array.isArray(saved?.sessionArchives) ? saved.sessionArchives : state.sessionArchives;
     state.remainingDeck = shuffleArray(buildFullDeck78());
 
-    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
-    document.getElementById('screen-ledger').classList.add('hidden');
-    document.getElementById('top-hud').classList.remove('hidden');
-    document.getElementById('sati-speech-wrap').classList.remove('hidden');
-    document.getElementById('game-footer').classList.remove('hidden');
-    document.getElementById('dock-picking').classList.add('hidden');
-    document.getElementById('dock-chat').classList.remove('hidden');
-
-    state.screen = 'game';
-    state.cameraMode = '1P';
-    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
-    engine3D.clearDiscardPile3D?.();
-    updateHUD();
-    updateActiveStrip();
-
-    startShuffleAndFan(() => {
-      renderSmartPromptChips();
-      setSatiDialogue(
-        t(state.lang, 'welcomeUseSavedNatalDialogue', state.user.nickname),
-        'moodResume',
-        true,
-        false,
-        { isGreeting: true }
-      );
-      saveAccountState(state);
+    enterSanctuaryWithRitual({
+      quickResume: false,
+      prepareTable: () => {
+        document.getElementById('dock-picking').classList.add('hidden');
+        document.getElementById('dock-chat').classList.remove('hidden');
+        engine3D.clearDiscardPile3D?.();
+        updateHUD();
+        updateActiveStrip();
+      },
+      afterReveal: () => {
+        startShuffleAndFan(() => {
+          renderSmartPromptChips();
+          setSatiDialogue(
+            t(state.lang, 'welcomeUseSavedNatalDialogue', state.user.nickname),
+            'moodResume',
+            true,
+            false,
+            { isGreeting: true }
+          );
+          saveAccountState(state);
+        });
+      }
     });
   });
 
   // 1-Tap Daily 3-Card Check-In from Returning Ledger Card
   document.getElementById('btn-quick-daily-3')?.addEventListener('click', async () => {
+    if (isRitualRunning) return;
     const saved = pendingSavedRecord;
     const nickEl = document.getElementById('input-nickname');
     const fullEl = document.getElementById('input-fullname');
@@ -2351,6 +2575,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    SoundFX.init();
     SoundFX.playSeal();
     triggerHaptic(16);
     state.isGuestInstantTry = false;
@@ -2392,42 +2617,41 @@ window.addEventListener('DOMContentLoaded', () => {
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-
-    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
-    document.getElementById('screen-ledger').classList.add('hidden');
-    document.getElementById('top-hud').classList.remove('hidden');
-    document.getElementById('sati-speech-wrap').classList.remove('hidden');
-    document.getElementById('game-footer').classList.remove('hidden');
-
-    state.screen = 'game';
-    state.cameraMode = '1P';
-    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
-    engine3D.clearDiscardPile3D?.();
     state.remainingDeck = shuffleArray(buildFullDeck78());
-    updateHUD();
 
-    startShuffleAndFan(() => {
-      const presetInfo = getSpread3PresetInfo('daily_mindset_guidance', state.lang);
-      const cleanQ = presetInfo.defaultQ;
-      const prof = detectTopicAndIntent(cleanQ, 'general');
-      state.pendingDrawTopic = prof.subDomain && prof.subDomain !== 'general' ? prof.subDomain : prof.topic;
-      state.pendingDrawIsExpand = false;
-      state.pendingDrawQuestion = cleanQ;
-      appendHistory(state.user.nickname, cleanQ, 'user');
-      enterPickingPhase(3, 'quick3');
-      setSatiDialogue(
-        t(state.lang, 'welcomeQuick3Dialogue', state.user.nickname, presetInfo.title, ''),
-        'moodGreeting',
-        false,
-        false
-      );
-      saveAccountState(state);
+    enterSanctuaryWithRitual({
+      quickResume: false,
+      prepareTable: () => {
+        engine3D.clearDiscardPile3D?.();
+        updateHUD();
+      },
+      afterReveal: () => {
+        startShuffleAndFan(() => {
+          const presetInfo = getSpread3PresetInfo('daily_mindset_guidance', state.lang);
+          const cleanQ = presetInfo.defaultQ;
+          const prof = detectTopicAndIntent(cleanQ, 'general');
+          state.pendingDrawTopic = prof.subDomain && prof.subDomain !== 'general' ? prof.subDomain : prof.topic;
+          state.pendingDrawIsExpand = false;
+          state.pendingDrawQuestion = cleanQ;
+          appendHistory(state.user.nickname, cleanQ, 'user');
+          enterPickingPhase(3, 'quick3');
+          setSatiDialogue(
+            t(state.lang, 'welcomeQuick3Dialogue', state.user.nickname, presetInfo.title, ''),
+            'moodGreeting',
+            false,
+            false
+          );
+          saveAccountState(state);
+        });
+      }
     });
   });
 
   // Start Fresh Deck (Draw New 10 Natal Cards with Full 78 Deck while preserving account coins/VIP/archives)
   document.getElementById('ledger-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (isRitualRunning) return;
+    SoundFX.init();
     SoundFX.playSeal();
     triggerHaptic(16);
     state.isGuestInstantTry = false;
@@ -2467,53 +2691,49 @@ window.addEventListener('DOMContentLoaded', () => {
     state.deckNumber = 1;
     state.deckResetAtIndex = 0;
     state.deckCarryoverSummary = '';
-
-    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
-    document.getElementById('screen-ledger').classList.add('hidden');
-    document.getElementById('top-hud').classList.remove('hidden');
-    document.getElementById('sati-speech-wrap').classList.remove('hidden');
-    document.getElementById('game-footer').classList.remove('hidden');
-
-    state.screen = 'game';
-    state.cameraMode = '1P';
-    engine3D.setCameraTarget(CAM_POS.view1P, CAM_POS.view1PLook);
-    engine3D.clearDiscardPile3D?.();
-
     state.remainingDeck = shuffleArray(buildFullDeck78());
-    updateHUD();
 
-    startShuffleAndFan(() => {
-      if (state.entryStartMode === '3') {
-        const rawLedgerQ = document.getElementById('input-ledger-question')?.value.trim() || '';
-        const resolvedPreset = rawLedgerQ
-          ? inferSpread3PresetForQuestion(rawLedgerQ, state.activeSpreadPreset)
-          : normalizeSpread3Preset(state.activeSpreadPreset);
-        state.activeSpreadPreset = resolvedPreset;
-        const presetInfo = getSpread3PresetInfo(resolvedPreset, state.lang);
-        const cleanQ = rawLedgerQ || presetInfo.defaultQ;
-        const prof = detectTopicAndIntent(cleanQ, 'general');
-        state.pendingDrawTopic = prof.subDomain && prof.subDomain !== 'general' ? prof.subDomain : prof.topic;
-        state.pendingDrawIsExpand = false;
-        state.pendingDrawQuestion = cleanQ;
-        appendHistory(state.user.nickname, cleanQ, 'user');
-        enterPickingPhase(3, 'quick3');
-        setSatiDialogue(
-          t(state.lang, 'welcomeQuick3Dialogue', state.user.nickname, presetInfo.title, rawLedgerQ),
-          'moodGreeting',
-          false,
-          false
-        );
-      } else {
-        enterPickingPhase(10, 'initial');
-        setSatiDialogue(
-          t(state.lang, 'welcomeFirstDialogue', state.user.nickname),
-          'moodGreeting',
-          true,
-          false,
-          { isGreeting: true }
-        );
+    enterSanctuaryWithRitual({
+      quickResume: false,
+      prepareTable: () => {
+        engine3D.clearDiscardPile3D?.();
+        updateHUD();
+      },
+      afterReveal: () => {
+        startShuffleAndFan(() => {
+          if (state.entryStartMode === '3') {
+            const rawLedgerQ = document.getElementById('input-ledger-question')?.value.trim() || '';
+            const resolvedPreset = rawLedgerQ
+              ? inferSpread3PresetForQuestion(rawLedgerQ, state.activeSpreadPreset)
+              : normalizeSpread3Preset(state.activeSpreadPreset);
+            state.activeSpreadPreset = resolvedPreset;
+            const presetInfo = getSpread3PresetInfo(resolvedPreset, state.lang);
+            const cleanQ = rawLedgerQ || presetInfo.defaultQ;
+            const prof = detectTopicAndIntent(cleanQ, 'general');
+            state.pendingDrawTopic = prof.subDomain && prof.subDomain !== 'general' ? prof.subDomain : prof.topic;
+            state.pendingDrawIsExpand = false;
+            state.pendingDrawQuestion = cleanQ;
+            appendHistory(state.user.nickname, cleanQ, 'user');
+            enterPickingPhase(3, 'quick3');
+            setSatiDialogue(
+              t(state.lang, 'welcomeQuick3Dialogue', state.user.nickname, presetInfo.title, rawLedgerQ),
+              'moodGreeting',
+              false,
+              false
+            );
+          } else {
+            enterPickingPhase(10, 'initial');
+            setSatiDialogue(
+              t(state.lang, 'welcomeFirstDialogue', state.user.nickname),
+              'moodGreeting',
+              true,
+              false,
+              { isGreeting: true }
+            );
+          }
+          saveAccountState(state);
+        });
       }
-      saveAccountState(state);
     });
   });
 
@@ -2533,13 +2753,10 @@ window.addEventListener('DOMContentLoaded', () => {
 
   // Mute Toggle (inside Settings Modal)
   document.getElementById('btn-mute').addEventListener('click', () => {
+    SoundFX.init();
     SoundFX.muted = !SoundFX.muted;
-    document.getElementById('icon-sound-on').classList.toggle('hidden', SoundFX.muted);
-    document.getElementById('icon-sound-off').classList.toggle('hidden', !SoundFX.muted);
-    const soundStatus = document.getElementById('settings-sound-status');
-    if (soundStatus) {
-      soundStatus.textContent = t(state.lang, SoundFX.muted ? 'settingsSoundOff' : 'settingsSoundOn');
-    }
+    syncMuteUI();
+    if (!SoundFX.muted) SoundFX.playPick();
   });
 
   document.getElementById('btn-toggle-reversed')?.addEventListener('click', () => {
@@ -2561,6 +2778,7 @@ window.addEventListener('DOMContentLoaded', () => {
       } else if (typeof document !== 'undefined') {
         document.documentElement.dataset.satiPerf = mode;
       }
+      ritualVeil?.syncQuality?.();
       saveAccountState(state);
     });
   });

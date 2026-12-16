@@ -183,7 +183,51 @@
       outline-offset: 2px;
     }
     @media (prefers-reduced-motion: reduce) {
-      .btn-gold, .btn-slate, .ui-layer { transition: none !important; }
+      .btn-gold, .btn-slate, .ui-layer, .ritual-cue-text, .sati-hud-fade-in, .sati-screen-fade-out, #screen-login, #screen-ledger, #pregame-lang-bar { transition: none !important; animation: none !important; }
+    }
+    #screen-login, #screen-ledger, #pregame-lang-bar {
+      transition: opacity 0.34s ease, transform 0.34s ease;
+    }
+    .sati-screen-fade-out {
+      opacity: 0 !important;
+      transform: scale(0.985);
+      pointer-events: none !important;
+    }
+    #sati-ritual-veil {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      height: var(--app-dvh, 100dvh);
+      display: block;
+      z-index: 6;
+      pointer-events: none;
+    }
+    #screen-ritual-meditation {
+      position: fixed;
+      inset: 0;
+      height: 100vh;
+      height: 100dvh;
+      height: var(--app-dvh, 100dvh);
+      z-index: 25;
+      pointer-events: auto;
+      transition: opacity 0.45s ease;
+    }
+    .ritual-cue-text {
+      transition: opacity 0.48s ease, transform 0.48s ease;
+      text-shadow: 0 2px 18px rgba(14, 6, 16, 0.85), 0 0 24px rgba(247, 223, 157, 0.25);
+    }
+    .ritual-cue-swap {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    @keyframes satiHudReveal {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .sati-hud-fade-in {
+      animation: satiHudReveal 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
     .scrollbar-thin::-webkit-scrollbar { width: 4px; height: 4px; }
     .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
@@ -343,6 +387,7 @@
 </head>
 <body>
   <canvas id="scene-canvas" style="touch-action: none;"></canvas>
+  <canvas id="sati-ritual-veil" aria-hidden="true"></canvas>
   <div id="spread-3d-labels" class="pointer-events-none fixed inset-0 z-10 overflow-hidden" aria-hidden="true"></div>
 
   <!-- IN-APP BROWSER WARNING BANNER (Facebook / LINE / Instagram WebView) -->
@@ -357,11 +402,24 @@
   <!-- UI OVERLAY LAYER -->
   <div class="ui-layer flex flex-col justify-between">
 
-    <!-- FLOATING LANGUAGE BAR FOR LOGIN & LEDGER SCREENS -->
-    <div id="pregame-lang-bar" class="fixed top-3 right-3 z-30 pointer-auto arcane-plaque chamfer-sm p-1 flex items-center gap-1" role="group" aria-label="Language switcher">
+    <!-- FLOATING LANGUAGE & SOUND BAR FOR LOGIN & LEDGER SCREENS -->
+    <div id="pregame-lang-bar" class="fixed top-3 right-3 z-30 pointer-auto arcane-plaque chamfer-sm p-1 flex items-center gap-1" role="group" aria-label="Language and sound controls">
       <button type="button" data-lang="th" class="lang-btn btn-gold chamfer-sm px-2 py-0.5 text-[11px]">ไทย</button>
       <button type="button" data-lang="en" class="lang-btn btn-slate chamfer-sm px-2 py-0.5 text-[11px]">EN</button>
       <button type="button" data-lang="zh" class="lang-btn btn-slate chamfer-sm px-2 py-0.5 text-[11px]">中文</button>
+      <span class="w-px h-4 bg-[#e8c680]/30 mx-0.5" aria-hidden="true"></span>
+      <button id="btn-pregame-mute" type="button" data-i18n-title="settingsSoundLabel" class="btn-slate chamfer-sm h-6 w-6 flex items-center justify-center cursor-pointer" title="เสียงบรรยากาศและเอฟเฟกต์" aria-label="เสียงบรรยากาศและเอฟเฟกต์" aria-pressed="false">
+        <svg id="pregame-icon-sound-on" class="w-3.5 h-3.5 text-[#f7df9d]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+        </svg>
+        <svg id="pregame-icon-sound-off" class="hidden w-3.5 h-3.5 text-[#d6c5bc]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+          <line x1="23" y1="9" x2="17" y2="15"/>
+          <line x1="17" y1="9" x2="23" y2="15"/>
+        </svg>
+      </button>
     </div>
 
     <!-- FLOATING RESTORE BUTTON WHEN FULL-TABLE CLEAN MODE IS ACTIVE -->
@@ -518,8 +576,18 @@
       </div>
     </div>
 
+    <!-- STAGE 2.5: 5-SECOND JUPITER MIND-CENTERING RITUAL OVERLAY (NO SKIP BUTTON) -->
+    <section id="screen-ritual-meditation" class="hidden flex flex-col items-center justify-end pb-[14vh] sm:pb-[11vh] px-6 text-center select-none" role="status" aria-live="polite">
+      <p id="ritual-badge-text" data-i18n="ritualBadge" class="font-display text-xs sm:text-sm tracking-[0.22em] text-[#e5c273] mb-2.5 drop-shadow">
+        จังหวะแห่งสติ
+      </p>
+      <p id="ritual-cue-text" data-i18n="ritualCueInhale" class="ritual-cue-text font-display text-lg sm:text-2xl font-medium text-[#fbf4e9] max-w-md leading-relaxed">
+        สูดลมหายใจลึก... วางความกังวลลง
+      </p>
+    </section>
+
     <!-- STAGE 1: TITLE & GMAIL LOGIN SCREEN -->
-    <section id="screen-login" class="pointer-auto fixed inset-0 flex flex-col items-center justify-between py-12 px-5 bg-gradient-to-b from-[#190e20]/50 via-transparent to-[#160c1c]/75">
+    <section id="screen-login" class="pointer-auto fixed inset-0 flex flex-col items-center justify-between py-12 px-5 bg-transparent">
       <div class="text-center mt-8 sm:mt-10 px-2">
         <h1 class="font-display sati-hero-title text-5xl sm:text-6xl font-black text-[#fbf4e9]">
           SATI
@@ -552,7 +620,7 @@
     </section>
 
     <!-- STAGE 2: NATAL LEDGER ONBOARDING (3D Table Ledger) -->
-    <section id="screen-ledger" class="hidden pointer-auto fixed inset-0 flex items-center justify-center p-4 bg-[#140b18]/50">
+    <section id="screen-ledger" class="hidden pointer-auto fixed inset-0 flex items-center justify-center p-4 bg-[#140b18]/20">
       <div class="panel-glass chamfer w-full max-w-md max-h-[88dvh] flex flex-col border border-[#e8c680]/50">
         <div class="ios-scroll overflow-y-auto scrollbar-thin p-5 sm:p-7">
         <div class="flex items-center justify-between border-b border-[#e8c680]/20 pb-3 mb-4">
