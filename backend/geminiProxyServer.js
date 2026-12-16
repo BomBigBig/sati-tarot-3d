@@ -7,6 +7,7 @@
  * - หากยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ จะส่งสัญญาณ fallback ให้ฝั่ง Client ใช้สมองทักษา satiBrain.js อัตโนมัติ
  */
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -236,7 +237,21 @@ export const ALLOWED_GROWTH_EVENTS = Object.freeze([
   'daily_streak_hit',
   'upsell_full_ledger'
 ]);
-const ALLOWED_GROWTH_EVENT_SET = new Set(ALLOWED_GROWTH_EVENTS);
+export const PHASE1_VALIDATION_EVENTS = Object.freeze([
+  'calib_accurate',
+  'calib_inaccurate',
+  'support_open',
+  'support_qr_save',
+  'support_pledge',
+  'feedback_submit',
+  'privacy_open',
+  'returning_visit'
+]);
+const ALLOWED_GROWTH_EVENT_SET = new Set([
+  ...ALLOWED_GROWTH_EVENTS,
+  ...PHASE1_VALIDATION_EVENTS
+]);
+const SYNC_TOKEN_RE = /^[a-zA-Z0-9_-]{16,128}$/;
 const ANALYTICS_TAG_RE = /^[a-zA-Z0-9_.:/-]{1,64}$/;
 const IPV4_TAG_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const IPV6_TAG_RE = /^[0-9a-fA-F:]{2,39}$/;
@@ -370,9 +385,33 @@ function writeSseEvent(res, eventName, payload) {
   }
 }
 
+export function hashSyncToken(rawToken) {
+  if (typeof rawToken !== 'string') return '';
+  const trimmed = rawToken.trim();
+  if (!SYNC_TOKEN_RE.test(trimmed)) return '';
+  return crypto.createHash('sha256').update(trimmed).digest('hex');
+}
+
+function syncTokenHashesMatch(expectedHex, actualHex) {
+  if (!expectedHex || !actualHex || expectedHex.length !== actualHex.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expectedHex, 'hex'), Buffer.from(actualHex, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
+function stripInternalStateFields(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
+  const out = { ...record };
+  delete out._syncTokenHash;
+  return out;
+}
+
 export function sanitizeStateRecordForStorage(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return {};
   const clean = { ...record };
+  delete clean._syncTokenHash;
   if (Array.isArray(clean.sessionArchives) && clean.sessionArchives.length > MAX_STATE_ARCHIVES) {
     clean.sessionArchives = clean.sessionArchives.slice(0, MAX_STATE_ARCHIVES);
   }
@@ -487,13 +526,24 @@ function buildTopTagList(mapObj, limit = 10) {
     .slice(0, limit);
 }
 
-export function buildAnalyticsMetricsSummary(analyticsDb) {
+export function buildAnalyticsMetricsSummary(analyticsDb, feedbackDb = []) {
   const db = normalizeAnalyticsDb(analyticsDb);
   const totals = { ...db.totals };
   const n = (event) => Number(totals[event]) || 0;
   const pageViews = n('page_view');
   const readingDenom = n('cards_drawn') + n('instant_try_start');
   const shareDenom = n('reading_done') + n('instant_try_done');
+  const calibAccurate = n('calib_accurate');
+  const calibInaccurate = n('calib_inaccurate');
+  const supportOpens = n('support_open');
+  const supportQrSaves = n('support_qr_save');
+  const supportPledges = n('support_pledge');
+  const returningVisits = n('returning_visit');
+  const fbList = Array.isArray(feedbackDb) ? feedbackDb : [];
+  const fbCount = fbList.length;
+  const fbAvgRating = fbCount > 0
+    ? Number((fbList.reduce((sum, item) => sum + (Number(item?.rating) || 5), 0) / fbCount).toFixed(1))
+    : 0;
 
   return {
     ok: true,
@@ -505,6 +555,26 @@ export function buildAnalyticsMetricsSummary(analyticsDb) {
       readingCompletionPct: calcRatePct(n('reading_done') + n('instant_try_done'), readingDenom),
       shareActionRatePct: calcRatePct(n('share_download') + n('copy_invite'), shareDenom)
     },
+    validation: {
+      calibAccurate,
+      calibInaccurate,
+      accuracyRatePct: calcRatePct(calibAccurate, calibAccurate + calibInaccurate),
+      supportOpens,
+      supportQrSaves,
+      supportPledges,
+      supportOpenRatePct: calcRatePct(supportOpens, shareDenom),
+      supportIntentRatePct: calcRatePct(supportQrSaves + supportPledges, supportOpens),
+      returningVisits,
+      returningRatePct: calcRatePct(returningVisits, pageViews),
+      feedbackSubmits: n('feedback_submit'),
+      privacyOpens: n('privacy_open')
+    },
+    feedbackSummary: {
+      count: fbCount,
+      avgRating: fbAvgRating
+    },
+    topModes: buildTopTagList(db.modes, 10),
+    topLangs: buildTopTagList(db.langs, 5),
     topRefs: buildTopTagList(db.refs, 10),
     topUtmSources: buildTopTagList(db.utmSources, 10),
     byDay: { ...db.byDay }
@@ -647,7 +717,7 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอด�
 3. เจาะจงจริง ไร้คำคมหว่านแห: ห้ามใช้คำกลางๆ ที่ใช้ได้กับทุกคน (เช่น "ช่วงนี้คิดเยอะ", "อดทนเดี๋ยวดีเอง")
 4. แยก <drawn_cards> ออกจาก <background_context>: ยึดไพ่บนโต๊ะล่าสุดเป็นหลัก เฉพาะตอนเปลี่ยนเรื่อง (topicSwitchedFrom) ค่อยแจ้งสั้นๆ และอ่านจากพื้นดวง 10 ใบ (Direct 3-Card Spread ให้ปรับมุมมองตรงคำถามจริง)
 5. อิสระทางความคิด โครงสร้างและจังหวะการเล่า (Flexible Answer-First & 3-Beat Master Sati Arc — ใช้เป็นแค่เข็มทิศคร่าวๆ ไม่ใช่แม่พิมพ์ตายตัว):
-   - คิดและเรียบเรียงคำตอบอย่างอิสระตามอารมณ์และน้ำหนักของคำถามจริง ปรับความยาวได้ตามความเหมาะสม: ไพ่ 1-3 ใบราว 2-3 ย่อหน้าสั้น (~300-600 ตัวอักษร), ผัง 10 ใบ (isNatal10 / isFuture10) สังเคราะห์ 3-4 ย่อหน้า (~500-850 ตัวอักษร, ห้ามไล่ชื่อไพ่ทั้ง 10 ใบ), จั่วขยาย (expand_draw) 1-2 ย่อหน้าสั้นเจาะมุมใหม่ทันที, และแชทต่อบนไพ่เดิม (same_spread_chat) คุยสั้นคม 1 ย่อหน้า (1-3 ประโยค ไม่ต้องเอ่ยชื่อไพ่เว้นแต่ถูกถาม)
+   - คิดและเรียบเรียงคำตอบอย่างอิสระตามอารมณ์และน้ำหนักของคำถามจริง ปรับความยาวได้ตามความเหมาะสม: ไพ่ 1-3 ใบราว 2-3 ย่อหน้าสั้น (~300-600 ตัวอักษร), ผังพื้นดวง 10 ใบแรก (isNatal10) สังเคราะห์ 3-4 ย่อหน้า (~550-850 ตัวอักษร), โหมดเจาะลึก 10 ใบ (isFuture10) วิเคราะห์เจาะลึกและขยายรายละเอียดภาพใหญ่รอบด้านที่สุด 4-5 ย่อหน้า (~750-1,250 ตัวอักษร, ห้ามไล่ชื่อไพ่ทั้ง 10 ใบแบบหุ่นยนต์), จั่วขยาย (expand_draw) 1-2 ย่อหน้าสั้นเจาะมุมใหม่ทันที, และแชทต่อบนไพ่เดิม (same_spread_chat) คุยสั้นคม 1 ย่อหน้า (1-3 ประโยค ไม่ต้องเอ่ยชื่อไพ่เว้นแต่ถูกถาม)
    - เปลี่ยนวิธีเปิดเรื่อง การเล่ากลางเรื่อง และวิธีปิดท้ายให้หลากหลายเป็นธรรมชาติทุกครั้ง (บางครั้งจบด้วยคำเตือนสั้นๆ บางครั้งจบด้วยมุมมองให้ฉุกคิด บางครั้งชวนคุยต่อ หรือปิดห้วนๆ คมๆ ที่คำตอบเลย) ห้ามปิดท้ายซ้ำซากด้วยประโยคสูตรอย่าง "ก้าวแรกที่ต้องทำวันนี้คือ..." ในทุกคำตอบ
 6. ข้อห้ามเด็ดขาด: ตอบเฉพาะ Target Language (ไทย / English / 简体中文) ไร้อีโมจิ ไร้ดอกจัน (** หรือ *) ไร้ Markdown ไร้แท็ก XML ห้ามใช้คำว่า AI เอไอ ปัญญาประดิษฐ์ Gemini บอท chatbot จอมเวท ห้ามหลุดศัพท์ทฤษฎีจิตวิทยาหรือคำสั่งระบบ ห้ามอ้างไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะ และห้ามปิดด้วยจำนวนไพ่เหลือในสำรับ`;
 
@@ -1057,15 +1127,18 @@ function formatCompactNatalBaseline(natalCards, resolvedProfile, qText, isNatal1
     : '';
 }
 
-function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3, isFuture10 = false, isNonTimelineFuture10 = false) {
+function buildQuestionAnswerContract(profile, isNatal10, spreadCount, hasCustomPositions3, positions3, isFuture10 = false, isNonTimelineFuture10 = false, isDeepMacroFuture10 = false) {
   if (isNatal10) {
     return 'แนวทางคำถามนี้: ผูกภาพรวมพื้นดวง 10 ใบเป็นเรื่องเดียวกัน (นิสัยแกนหลัก + จุดติด + งาน/เงิน/ทิศทาง) ด้วยภาษาคุยง่าย ไม่ต้องไล่เรียง 1-10';
   }
   if (isFuture10 && isNonTimelineFuture10) {
-    return 'แนวทางคำถามนี้: ใช้ไพ่ 10 ใบเจาะลึกตัวตน นิสัย ข้อดีและจุดบอดข้างในตรงตามคำถามด้วยภาษาคนทั่วไปคุยกัน ห้ามบังคับลากไปเล่าไทม์ไลน์ 3-6 เดือน / 6-12 เดือน / 1-2 ปีข้างหน้า และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ';
+    return 'แนวทางคำถามนี้: ใช้ไพ่ 10 ใบเจาะลึกตัวตน นิสัย ข้อดีและจุดบอดข้างในแบบละเอียดทุกชั้นตรงตามคำถามด้วยภาษาคนทั่วไปคุยกัน ห้ามบังคับลากไปเล่าไทม์ไลน์ 3-6 เดือน / 6-12 เดือน / 1-2 ปีข้างหน้า และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ';
+  }
+  if (isFuture10 && isDeepMacroFuture10) {
+    return 'แนวทางคำถามนี้: โหมดเจาะลึกภาพใหญ่ 10 ใบ (Macro Deep-Dive Celtic Cross) — ขยายและผ่าลึกทุกมิติของเรื่องที่ถาม (แก่นปัญหา + แรงต้านที่ซ่อนอยู่ + รากเหง้า/จิตใต้สำนึก + ปัจจัยคนรอบข้าง + ท่าทีของเจ้าตัว + บทสรุปและผลระยะยาว) ให้ละเอียด ลึก และรอบด้านกว่าไพ่ 1-3 ใบอย่างชัดเจน ด้วยภาษาพูดเข้าใจง่าย ไม่ต้องท่องไล่ชื่อไพ่เรียง 1-10';
   }
   if (isFuture10) {
-    return 'แนวทางคำถามนี้: อ่านผังพยากรณ์ระยะยาว 10 ใบ (แยกจากพื้นดวงเดิม) เล่าเส้นทางตั้งแต่ตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> 1-2 ปีขึ้นไปร่วมกับหน้าต่างทักษาหลายปีและดาวจรใหญ่ด้วยภาษาพูดเข้าใจง่าย ไม่ต้องไล่ชื่อไพ่เรียง 1-10';
+    return 'แนวทางคำถามนี้: โหมดเจาะลึกภาพใหญ่และพยากรณ์ระยะยาว 10 ใบ (แยกจากพื้นดวงเดิม) — ขยายมุมมองให้กว้างและไกลที่สุดตั้งแต่จุดตั้งต้นตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> 1-2 ปีขึ้นไป ผ่าทั้งแรงหนุน ตัวแปรซ่อนเร้น คนรอบข้าง และจุดเปลี่ยนสำคัญร่วมกับหน้าต่างทักษาหลายปีและดาวจรใหญ่ด้วยภาษาพูดเข้าใจง่าย ไม่ต้องไล่ชื่อไพ่เรียง 1-10';
   }
   const sub = profile?.subDomain || profile?.topic || 'general';
   const intent = profile?.intent || 'explain';
@@ -1267,17 +1340,24 @@ export function buildSatiPromptBundle(body = {}) {
   const effectiveIsNatal10 = normalizedIsNatal10 || (Boolean(topicSwitchedFrom) && spreadArr.length === 10 && !normalizedIsFuture10);
   const hasFuture10Spread = normalizedIsFuture10 && !effectiveIsNatal10 && spreadArr.length === 10;
   const effectiveIsFuture10 = hasFuture10Spread && !bodyIsSameSpread;
-  const isExplicitFutureTimeQ = /(?:อนาคต|ปีหน้า|เดือนหน้า|ระยะยาว|1-2\s*ปี|ข้างหน้า|ต่อไป|future|next\s+year|long[\s-]?term|未来|明年)/i.test(qText);
+  const isExplicitFutureTimeQ = /(?:อนาคต|ปีหน้า|เดือนหน้า|ระยะยาว|1-2\s*ปี|ข้างหน้า|ต่อไป|ทิศทางชีวิต|ภาพรวม.*ปี|future|next\s+year|long[\s-]?term|horizon|roadmap|trajectory|未来|明年|长远|走势)/i.test(qText);
   const isNonTimelineFuture10 = effectiveIsFuture10
     && (detectSelfRoastIntent(qText) || resolvedProfile.subDomain === 'self')
     && !resolvedProfile.isAgeTiming
     && resolvedProfile.intent !== 'timing'
     && !isExplicitFutureTimeQ;
+  const isDeepMacroFuture10 = effectiveIsFuture10
+    && !isNonTimelineFuture10
+    && Boolean(rawQInput)
+    && !isExplicitFutureTimeQ
+    && !resolvedProfile.isAgeTiming
+    && resolvedProfile.intent !== 'timing';
+  const useFutureTimelineSlots = (hasFuture10Spread || normalizedIsFuture10) && !isNonTimelineFuture10 && !isDeepMacroFuture10;
   const isCeltic10 = effectiveIsNatal10 || hasFuture10Spread;
-  const defaultCelticPositions = (hasFuture10Spread || normalizedIsFuture10) && !isNonTimelineFuture10
+  const defaultCelticPositions = useFutureTimelineSlots
     ? getLocalizedFuture10Positions(lang)
     : getLocalizedCelticPositions(lang);
-  const resolvedCelticPositions = !isNonTimelineFuture10 && Array.isArray(celticPositions) && celticPositions.length > 0
+  const resolvedCelticPositions = useFutureTimelineSlots && Array.isArray(celticPositions) && celticPositions.length > 0
     ? defaultCelticPositions.map((fallbackPos, idx) => celticPositions[idx] || fallbackPos)
     : defaultCelticPositions;
   const resolvedNatalCelticPositions = Array.isArray(celticPositions) && celticPositions.length > 0 && !normalizedIsFuture10
@@ -1468,7 +1548,8 @@ export function buildSatiPromptBundle(body = {}) {
     Boolean(customPos3 || (!effectiveIsNatal10 && !effectiveIsFuture10 && spreadArr.length === 3)),
     positions3,
     effectiveIsFuture10,
-    isNonTimelineFuture10
+    isNonTimelineFuture10,
+    isDeepMacroFuture10
   );
   const switchLine = topicSwitchedFrom
     ? `คำสั่งสำคัญเมื่อเปลี่ยนประเด็น: ไพ่ 3 ใบเดิมบนโต๊ะถูกเปิดไว้สำหรับหัวข้อ "${topicSwitchedFrom}" จึงดึงไพ่พื้นดวง 10 ใบมาใช้อ่านให้แทนในรอบนี้ — ให้บอกผู้ถามสั้นๆ อย่างเป็นมิตรว่ากำลังอ่านจากไพ่พื้นดวงหลัก และแนะนำให้กดจั่วไพ่เพิ่ม 1-3 ใบหากอยากเจาะลึกเรื่องใหม่นี้โดยตรง`
@@ -1558,15 +1639,17 @@ export function buildSatiPromptBundle(body = {}) {
     ? 'เป็นรอบเปิดไพ่พื้นดวง 10 ใบแรก ทักทายอย่างอบอุ่นเป็นกันเองสัก 1 ประโยค แล้วค่อยเชื่อมเข้าพื้นดวงและหน้าไพ่ด้วยภาษาคนคุยกัน'
     : (mindfulPlan?.isSelfRoast
         ? 'เปิดประโยคแรกด้วยการทักจี้จุดจริงแบบเพื่อนสนิท 1 ประโยคคมกริบสไตล์พูดตรงไม่อ้อมค้อม อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) แล้วเล่าต่อด้วยภาษาพูดธรรมชาติ'
-        : (effectiveIsFuture10 && !isNonTimelineFuture10
-            ? 'เป็นรอบเปิดผังใหญ่ 10 ใบเพื่อดูอนาคตระยะยาว 1-2 ปีขึ้นไป — เปิดด้วยการสรุปแกนภาพใหญ่และจุดหมายช่วงข้างหน้าอย่างเป็นธรรมชาติ (ไม่ต้องทักทาย "สวัสดี" และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ)'
+        : (effectiveIsFuture10 && isDeepMacroFuture10
+            ? 'เป็นรอบเจาะลึกภาพใหญ่ 10 ใบ (Macro Deep-Dive) — เปิดด้วยการสรุปแก่นแท้ของเรื่องนี้ให้คมชัดก่อน แล้วค่อยคลี่ขยายทั้งปมซ่อนเร้น ปัจจัยคนรอบข้าง จุดเปลี่ยน และบทสรุประยะยาวแบบละเอียดทุกมิติ (ไม่ต้องทักทาย "สวัสดี" และไม่ต้องท่องไล่ชื่อไพ่ 1-10)'
+            : (effectiveIsFuture10 && !isNonTimelineFuture10
+            ? 'เป็นรอบเจาะลึกภาพใหญ่และพยากรณ์ระยะยาว 10 ใบ (อนาคต 1-2 ปีขึ้นไป) — เปิดด้วยการสรุปแกนภาพใหญ่และจุดหมายระยะไกลอย่างชัดเจน แล้วขยายรายละเอียดจุดเปลี่ยนสำคัญทุกช่วงอย่างลึกซึ้ง (ไม่ต้องทักทาย "สวัสดี" และไม่ต้องไล่ชื่อไพ่ทั้ง 10 ใบ)'
             : (effectiveIsFuture10 && isNonTimelineFuture10
                 ? 'เป็นรอบเจาะลึกนิสัย/ตัวตนจากไพ่ 10 ใบ — เปิดด้วยการทักตรงนิสัยหลักและจุดที่เจ้าตัวเป็นจริงๆ ทันทีด้วยภาษาคนคุยกัน ห้ามบังคับเล่าไทม์ไลน์ 6-12 เดือนหรือ 1-2 ปีข้างหน้า'
                 : (readingMode === 'same_spread_chat'
                     ? 'ตอบคำถามเจาะจงตรงประเด็นทันทีแบบคุยแชทสดกับเพื่อน (ไม่ต้องทักทาย และไม่ต้องสรุปหน้าไพ่ซ้ำ)'
                     : (resolvedProfile.isAgeTiming
                         ? 'ตอบช่วงอายุหรือกรอบเวลาที่เหมาะสมที่สุดตั้งแต่ต้น (ชั่งจากความเร็วไพ่ร่วมกับหน้าต่างอายุเฉพาะหมวดใน <divination_synthesis>) ด้วยภาษาพูดที่คนทั่วไปฟังเข้าใจทันที'
-                        : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length])))));
+                        : openingStyles[((Array.isArray(recentHistory) ? recentHistory.length : 0) + Number(deckNumber || 1)) % openingStyles.length]))))));
   const profileLine = !normalizedIsNatal10
     ? `วิเคราะห์คำถาม: topic=${resolvedProfile.topic}, subDomain=${resolvedProfile.subDomain}, intent=${resolvedProfile.intent}, isBroadOpen=${Boolean(resolvedProfile.isBroadOpen)}${resolvedProfile.isAgeTiming ? ', isAgeTiming=true' : ''}${mindfulPlan?.isSelfRoast ? ', isSelfRoast=true' : ''}`
     : '';
@@ -1712,9 +1795,11 @@ export function buildSatiPromptBundle(body = {}) {
             : Boolean(normalizedIsNatal10)
                 ? `โหมดพื้นดวง 10 ใบ (Natal Chart 10 Cards): สังเคราะห์ภาพรวมพื้นดวง 10 ใบ จุดแข็ง/จุดบอด งาน เงิน ความรัก และทิศทางหลักสำหรับ${nick} เป็นเรื่องเดียวกันภายใน 3-4 ย่อหน้าสั้น (~550-850 ตัวอักษร ย่อหน้าละ 2-3 ประโยค ทักทายอบอุ่นสั้นๆ ได้ 1 ประโยค ห้ามไล่เรียง 1-10 และยึดอายุเต็มจาก <divination_synthesis> เท่านั้น) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
                 : effectiveIsFuture10 && isNonTimelineFuture10
-                    ? `โหมดเจาะลึกลักษณะนิสัย 10 ใบ: ตอบคำถาม "${qText}" สำหรับ${nick} ด้วยภาษาพูดเพื่อนสนิทที่เข้าใจง่าย ผูกนิสัยแกนหลัก จุดแข็ง และจุดบอดจากไพ่เด่นร่วมกับธาตุวันเกิดได้อย่างอิสระ${mindfulPlan?.isSelfRoast ? ' (เปิดคมๆ จี้จุดจริง 1 ประโยคแบบเพื่อนรู้ทัน ไม่อวย)' : ''} ห้ามบังคับใส่ไทม์ไลน์ 6-12 เดือนหรือ 1-2 ปีข้างหน้า ห้ามไล่เรียง 1-10 และไม่ต้องย้ำอายุหรือปิดท้ายแบบสูตรสำเร็จ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                    ? `โหมดเจาะลึกลักษณะนิสัย 10 ใบ: ตอบคำถาม "${qText}" สำหรับ${nick} ด้วยภาษาพูดเพื่อนสนิทที่เข้าใจง่าย เจาะลึกครบทั้งนิสัยแกนหลัก รากฐานในใจ จุดแข็ง จุดบอด และมุมมองคนรอบข้างจากไพ่เด่นร่วมกับธาตุวันเกิด (~650-1,050 ตัวอักษร)${mindfulPlan?.isSelfRoast ? ' (เปิดคมๆ จี้จุดจริง 1 ประโยคแบบเพื่อนรู้ทัน ไม่อวย)' : ''} ห้ามบังคับใส่ไทม์ไลน์ 6-12 เดือนหรือ 1-2 ปีข้างหน้า ห้ามไล่เรียง 1-10 และไม่ต้องย้ำอายุหรือปิดท้ายแบบสูตรสำเร็จ ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                    : effectiveIsFuture10 && isDeepMacroFuture10
+                    ? `โหมดเจาะลึกภาพใหญ่ 10 ใบ (Macro Deep-Dive — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} ให้ลึก กว้าง และละเอียดกว่าไพ่ 1-3 ใบอย่างชัดเจน โดยสังเคราะห์แก่นสถานการณ์ + แรงต้านหรือปมลึกที่ซ่อนอยู่ + ปัจจัยคนรอบข้างและสภาพแวดล้อม + ท่าทีที่เจ้าตัวต้องปรับ + ทิศทางปลายทางระยะยาวจากไพ่แกนหลัก 4-6 ใบร่วมกับ <divination_synthesis> เป็น 4-5 ย่อหน้าลื่นไหล (~750-1,250 ตัวอักษร ห้ามไล่เรียงชื่อไพ่ 1-10) ด้วยภาษาพูดเข้าใจง่าย ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
                     : effectiveIsFuture10
-                    ? `โหมดผังพยากรณ์ระยะยาว 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยเล่าภาพรวมเส้นทางตั้งแต่ตอนนี้ -> 3-6 เดือน -> 6-12 เดือน -> 1-2 ปีขึ้นไป คัดเฉพาะไพ่แกนหลัก 3-5 ใบมาเชื่อมกับจังหวะชีวิตใน <divination_synthesis> ด้วยภาษาพูดเข้าใจง่ายเป็นธรรมชาติ (~500-850 ตัวอักษร ห้ามไล่เรียง 1-10) ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
+                    ? `โหมดเจาะลึกภาพใหญ่และพยากรณ์ระยะยาว 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยขยายมุมมองให้กว้าง ลึก และไกลที่สุด ตั้งแต่แก่นสถานการณ์ตอนนี้ -> จุดก่อตัว 3-6 เดือน -> จุดเปลี่ยนสำคัญ 6-12 เดือน -> ภาพรวมปลายทาง 1-2 ปีขึ้นไป พร้อมผ่าปัจจัยคนรอบข้าง จุดเสี่ยงที่ซ่อนอยู่ และกลยุทธ์ที่ต้องปรับ คัดไพ่แกนหลัก 4-6 ใบมาเชื่อมกับจังหวะทักษาและดาวจรใหญ่ใน <divination_synthesis> เป็น 4-5 ย่อหน้าลื่นไหล (~750-1,250 ตัวอักษร ห้ามไล่เรียง 1-10) ด้วยภาษาพูดเข้าใจง่าย ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
                     : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง: ประโยคแรกทักจี้จุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นสำหรับ${nick} ด้วยภาษาพูดไทยธรรมดาที่เพื่อนคุยกันจริงๆ (กระชับราว 2-3 ย่อหน้า ~300-600 ตัวอักษร มีอิสระในการเล่าและปิดจบให้หลากหลายเป็นธรรมชาติ ไม่ต้องย้ำอายุถ้าไม่เกี่ยวกับคำถาม และห้ามปิดท้ายซ้ำแพตเทิร์นเดิมทุกครั้ง ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
 
   const answerNowBlock = [
@@ -1884,10 +1969,25 @@ export function createSatiExpressApp(options = {}) {
   });
 
   app.get('/api/sati/state', (req, res) => {
+    const clientIp = resolveClientIp(req);
+    const rl = checkStateRateLimit(clientIp);
+    if (!rl.allowed) {
+      return res.status(429).json({
+        error: 'RATE_LIMITED',
+        rateLimited: true
+      });
+    }
     const email = String(req.query.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: 'Missing email parameter' });
     const db = getUsersDb();
-    return res.json({ record: db[email] || null });
+    const existing = db[email] || null;
+    if (existing && existing._syncTokenHash) {
+      const reqHash = hashSyncToken(req.headers?.['x-sati-sync-token']);
+      if (!syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
+        return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+      }
+    }
+    return res.json({ record: existing ? stripInternalStateFields(existing) : null });
   });
 
   app.post('/api/sati/state', async (req, res) => {
@@ -1908,12 +2008,21 @@ export function createSatiExpressApp(options = {}) {
     if (Buffer.byteLength(JSON.stringify(cleanRecord), 'utf8') > MAX_STATE_RECORD_BYTES) {
       return res.status(413).json({ error: 'STATE_TOO_LARGE' });
     }
+    const currentDb = getUsersDb();
+    const existing = currentDb[cleanEmail] || null;
+    const reqHash = hashSyncToken(req.headers?.['x-sati-sync-token']);
+    if (existing && existing._syncTokenHash && !syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
+      return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+    }
+    const nextTokenHash = existing?._syncTokenHash || reqHash || '';
+    const savedEntry = {
+      ...cleanRecord,
+      ...(nextTokenHash ? { _syncTokenHash: nextTokenHash } : {}),
+      updatedAt: new Date().toISOString()
+    };
     const db = pruneUsersDbMap({
-      ...getUsersDb(),
-      [cleanEmail]: {
-        ...cleanRecord,
-        updatedAt: new Date().toISOString()
-      }
+      ...currentDb,
+      [cleanEmail]: savedEntry
     });
     await persistUsersDb(db);
     return res.json({ ok: true });
@@ -2246,7 +2355,7 @@ export function createSatiExpressApp(options = {}) {
   });
 
   app.get('/api/sati/metrics', (_req, res) => {
-    return res.json(buildAnalyticsMetricsSummary(getAnalyticsDb()));
+    return res.json(buildAnalyticsMetricsSummary(getAnalyticsDb(), getFeedbackDb()));
   });
 
   if (fs.existsSync(DIST_DIR)) {

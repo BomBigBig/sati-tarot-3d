@@ -20,7 +20,8 @@ import {
   createRobeEmbroideryTexture,
   createVelvetTableClothTexture,
   createTapestryTexture,
-  createTentWallTexture
+  createTentWallTexture,
+  createSanctuaryPBRSurfaceMaps
 } from './proceduralTextures.js';
 
 export const CAM_POS = {
@@ -51,8 +52,8 @@ export function createSati3DEngine(options = {}) {
     ? directOnSpreadProjection
     : (typeof callbacks?.onSpreadProjection === 'function' ? callbacks.onSpreadProjection : null);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#0c030a');
-  scene.fog = new THREE.FogExp2('#0c030a', 0.032);
+  scene.background = new THREE.Color('#241826');
+  scene.fog = new THREE.FogExp2('#291c2b', 0.014);
 
   const isCompactDevice = () =>
     (typeof window !== 'undefined' && window.innerWidth < 820) ||
@@ -183,7 +184,7 @@ export function createSati3DEngine(options = {}) {
   renderer.setSize(initWidth, initHeight);
   renderer.setPixelRatio(getCappedDpr());
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 0.84;
   renderer.shadowMap.enabled = initialQualityCfg.shadowsEnabled;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -192,21 +193,21 @@ export function createSati3DEngine(options = {}) {
     renderer.transmissionResolutionScale = isCompactDevice() ? 0.35 : 0.55;
   }
 
-  // Image-Based Lighting (RoomEnvironment) for realistic metallic gold & crystal reflections
+  // Image-Based Lighting (RoomEnvironment) for soft warm gold & crystal reflections
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.36;
+  scene.environmentIntensity = 0.22;
   pmremGenerator.dispose();
 
-  // Post-Processing Pipeline: RenderPass -> Half-Res Selective Bloom -> ToneMapped OutputPass
+  // Post-Processing Pipeline: RenderPass -> Subtle Warm Glow Bloom -> ToneMapped OutputPass
   const composer = new EffectComposer(renderer);
   composer.setPixelRatio(getCappedDpr());
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(Math.max(1, Math.floor(initWidth * 0.5)), Math.max(1, Math.floor(initHeight * 0.5))),
-    0.26,
-    0.4,
-    0.95
+    0.13,
+    0.40,
+    0.94
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
@@ -231,13 +232,85 @@ export function createSati3DEngine(options = {}) {
     TentWalls: createTentWallTexture()
   };
 
+  // Stylized Low-Poly PBR Surface Library (Color Grain + Bump Depth) multiplying cleanly with Blender Base Colors
+  const pbrSurfaceLib = createSanctuaryPBRSurfaceMaps();
+  Object.values(pbrSurfaceLib).forEach((entry) => {
+    if (entry?.map) entry.map.anisotropy = maxAniso;
+    if (entry?.bumpMap) entry.bumpMap.anisotropy = maxAniso;
+  });
+  const pbrCategoryByMaterial = {
+    SanctuaryDoorWood: 'wood',
+    SanctuaryDoorPanel: 'wood',
+    SanctuaryDoorFrame: 'wood',
+    TableWalnut: 'wood',
+    TableWalnutDark: 'wood',
+    FloorOak: 'wood',
+    FloorOakDark: 'wood',
+    SideTableWalnut: 'wood',
+    SatiThroneWood: 'wood',
+    LimestoneMain: 'sandstone',
+    LimestoneDark: 'sandstone',
+    LimestoneTrim: 'sandstone',
+    CurtainDustyRose: 'fabric',
+    CurtainFold: 'fabric',
+    RugBurgundy: 'fabric',
+    SatiBurgundy: 'fabric',
+    SatiBurgundyMid: 'fabric',
+    SatiBurgundyDeep: 'fabric',
+    SatiIvoryTunic: 'fabric',
+    SatiIvoryShadow: 'fabric',
+    SatiThroneVelvet: 'fabric',
+    SleeveBurgundy: 'fabric',
+    SleeveIvory: 'fabric',
+    CandleBrass: 'metal',
+    BrassMount: 'metal',
+    CrystalStandBronze: 'metal',
+    TableAntiqueGold: 'metal',
+    SatiAntiqueGold: 'metal',
+    SatiGoldDeep: 'metal',
+    RugGoldTrim: 'metal',
+    SleeveAntiqueGold: 'metal',
+    WroughtIron: 'metal',
+    BookWine: 'leatherWax',
+    BookForest: 'leatherWax',
+    BookOchre: 'leatherWax',
+    CandleWax: 'leatherWax',
+    ShelfCandleWax: 'leatherWax'
+  };
+
   let satiGroup = null;
+  let satiTorso = null;
   let satiHead = null;
+  let satiJaw = null;
+  let satiMouthOpen = null;
+  let satiMoodSmile = null;
+  let satiMoodConcerned = null;
+  let satiBrowL = null;
+  let satiBrowR = null;
+  let satiEyelidL = null;
+  let satiEyelidR = null;
   let satiLeftArm = null;
   let satiRightArm = null;
-  let satiHeadBaseY = 1.56;
-  let satiGroupBaseY = 0.58;
+  let satiLeftForearm = null;
+  let satiRightForearm = null;
+  let satiTorsoBaseY = 0;
+  let satiHeadBaseY = 1.47;
+  let satiBrowLBaseY = 0.164;
+  let satiBrowRBaseY = 0.164;
+  let satiGroupBaseY = 0.14;
   let satiHasRigNodes = false;
+  let satiNextBlinkAt = 2.6;
+  let satiBlinkEndAt = 0;
+  let exprHappyWeight = 0;
+  let exprConcernedWeight = 0;
+  let satiShuffleState = {
+    active: false,
+    startTime: 0,
+    duration: 1.85,
+    packetMeshes: [],
+    dealtFan: false,
+    onDone: null
+  };
   let satiMixer = null;
   let satiActions = {};
   let activeSatiClip = '';
@@ -250,17 +323,20 @@ export function createSati3DEngine(options = {}) {
   let playerLeftHand = null;
   let playerRightHand = null;
   let arcaneParticles = null;
+  let particleTex = null;
+  let glowHaloTex = null;
 
   const candleLights = [];
+  const glowHalos = [];
   const orbSpinMeshes = [];
   const orbCoreMeshes = [];
   const tabletopCrystalMeshes = [];
   const crystalMaterials = [];
   let crystalTapBoostUntil = 0;
   let tabletopCrystalLight = null;
-  const CORE_COLOR_VIOLET = new THREE.Color('#8e1b4d');
-  const CORE_COLOR_CYAN = new THREE.Color('#f2b949');
-  const TABLE_CRYSTAL_LIGHT_COLOR = new THREE.Color('#c95b8f');
+  const CORE_COLOR_VIOLET = new THREE.Color('#f0a856');
+  const CORE_COLOR_CYAN = new THREE.Color('#ffe8b8');
+  const TABLE_CRYSTAL_LIGHT_COLOR = new THREE.Color('#ffd48c');
 
   // Pre-allocated zero-GC scratch objects for 60 FPS animate3D loop
   const _restLeftPos = new THREE.Vector3();
@@ -281,32 +357,32 @@ export function createSati3DEngine(options = {}) {
 
   function applyCrystalMaterialQuality(mat) {
     if (!mat) return;
-    mat.emissiveIntensity = useTransmissionCrystal ? 0.14 : 0.24;
+    mat.emissiveIntensity = useTransmissionCrystal ? 0.16 : 0.26;
     mat.transmission = useTransmissionCrystal ? 0.92 : 0;
-    mat.opacity = useTransmissionCrystal ? 0.92 : 0.72;
+    mat.opacity = useTransmissionCrystal ? 0.92 : 0.74;
     mat.needsUpdate = true;
   }
 
   function createFacetedCrystalMaterial(hasVertexColors = false) {
     const mat = new THREE.MeshPhysicalMaterial({
       name: 'CrystalOrbIridescent',
-      color: 0xffffff,
-      emissive: new THREE.Color('#7b1e48'),
-      emissiveIntensity: useTransmissionCrystal ? 0.14 : 0.24,
+      color: 0xfff6e5,
+      emissive: new THREE.Color('#e09f4c'),
+      emissiveIntensity: useTransmissionCrystal ? 0.16 : 0.26,
       transmission: useTransmissionCrystal ? 0.92 : 0,
       ior: 1.52,
       thickness: 1.0,
-      dispersion: 0.09,
+      dispersion: 0.08,
       roughness: 0.08,
-      metalness: 0.06,
-      iridescence: 1.0,
-      iridescenceIOR: 1.48,
+      metalness: 0.04,
+      iridescence: 0.55,
+      iridescenceIOR: 1.38,
       clearcoat: 1.0,
       clearcoatRoughness: 0.08,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.05,
       flatShading: true,
       transparent: true,
-      opacity: useTransmissionCrystal ? 0.92 : 0.72,
+      opacity: useTransmissionCrystal ? 0.92 : 0.74,
       depthWrite: false,
       vertexColors: hasVertexColors
     });
@@ -317,11 +393,11 @@ export function createSati3DEngine(options = {}) {
   function createNebulaCoreMaterial() {
     return new THREE.MeshStandardMaterial({
       name: 'CrystalOrbCore',
-      color: 0x000000,
-      emissive: new THREE.Color('#8e1b4d'),
-      emissiveIntensity: 1.6,
+      color: 0xfae6be,
+      emissive: new THREE.Color('#e8a452'),
+      emissiveIntensity: 0.68,
       roughness: 0.12,
-      metalness: 0.08,
+      metalness: 0.04,
       flatShading: true
     });
   }
@@ -350,12 +426,12 @@ export function createSati3DEngine(options = {}) {
     composer.setPixelRatio(dpr);
   }
 
-  // Warm Sacred Fortune-Teller Tent Lighting (<= 4 Active Real-Time Lights: hemiLight, keyLight, warmTableSpot, tabletopCrystalLight)
-  const hemiLight = new THREE.HemisphereLight('#ffd4a8', '#2a0715', 0.84);
+  // Balanced Warm Cozy Sanctuary Lighting (<= 4 Active Real-Time Lights, comfortable non-glare contrast)
+  const hemiLight = new THREE.HemisphereLight('#f2d6b8', '#422430', 0.62);
   scene.add(hemiLight);
 
-  const keyLight = new THREE.DirectionalLight('#ffe0b8', 1.48);
-  keyLight.position.set(2.4, 6.2, 4.6);
+  const keyLight = new THREE.DirectionalLight('#ffd8ac', 0.84);
+  keyLight.position.set(1.8, 5.4, 3.8);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(initialQualityCfg.shadowMapSize, initialQualityCfg.shadowMapSize);
   keyLight.shadow.camera.near = 1.0;
@@ -368,9 +444,9 @@ export function createSati3DEngine(options = {}) {
   keyLight.shadow.normalBias = 0.02;
   scene.add(keyLight);
 
-  const warmTableSpot = new THREE.SpotLight('#ffa447', 6.4, 11, Math.PI / 3.4, 0.58, 1.4);
-  warmTableSpot.position.set(0, 4.2, 1.4);
-  warmTableSpot.target.position.set(0, 0.95, 0.2);
+  const warmTableSpot = new THREE.SpotLight('#ffbe78', 2.25, 12, Math.PI / 3.0, 0.82, 1.45);
+  warmTableSpot.position.set(0, 4.1, 0.9);
+  warmTableSpot.target.position.set(0, 0.98, -0.25);
   scene.add(warmTableSpot, warmTableSpot.target);
 
   function applyQualityMode(nextMode) {
@@ -386,6 +462,9 @@ export function createSati3DEngine(options = {}) {
     if (arcaneParticles) {
       arcaneParticles.visible = cfg.particlesVisible;
     }
+    glowHalos.forEach((h) => {
+      h.visible = cfg.particlesVisible || h.userData?.haloType === 'crystal';
+    });
 
     renderer.shadowMap.enabled = cfg.shadowsEnabled;
     renderer.shadowMap.autoUpdate = false;
@@ -413,7 +492,7 @@ export function createSati3DEngine(options = {}) {
       child.receiveShadow = true;
       if (!child.material) return;
 
-      const matName = child.material.name;
+      const matName = (child.material.name || '').replace(/\.\d+$/, '');
 
       // Upgrade Iridescent Crystal Orb to MeshPhysicalMaterial preserving COLOR_0 vertexColors
       if (matName === 'CrystalOrbIridescent') {
@@ -430,7 +509,7 @@ export function createSati3DEngine(options = {}) {
         orbCoreMeshes.push(child);
         return;
       } else if (matName === 'TurbanJewelGlow') {
-        child.material.emissiveIntensity = 1.25;
+        child.material.emissiveIntensity = 1.0;
       } else if (matName === 'CandleFlame') {
         child.material.emissiveIntensity = 1.35;
         child.castShadow = false;
@@ -444,14 +523,51 @@ export function createSati3DEngine(options = {}) {
         if (matName.startsWith('Tapestry')) {
           child.material.side = THREE.DoubleSide;
         }
+      } else {
+        // Apply stylized Low-Poly PBR grain + bump depth while preserving Blender's authored Base Color!
+        const pbrKey = pbrCategoryByMaterial[matName];
+        const pbrSet = pbrKey ? pbrSurfaceLib[pbrKey] : null;
+        if (pbrSet && child.geometry?.attributes?.uv) {
+          child.material.map = pbrSet.map;
+          child.material.bumpMap = pbrSet.bumpMap;
+          child.material.bumpScale = pbrSet.bumpScale;
+        }
       }
 
+      if (child.geometry?.attributes?.color && child.material.vertexColors !== true) {
+        child.material.vertexColors = true;
+      }
       child.material.flatShading = true;
       child.material.needsUpdate = true;
     });
   }
 
-  function registerFlickerFlame(parentObj, nodeName, baseIntensity) {
+  function addGlowHalo(worldPos, scale, colorHex, baseOpacity, haloType = 'candle', phaseIdx = 0) {
+    if (!glowHaloTex) glowHaloTex = createBokehDustTexture();
+    const mat = new THREE.SpriteMaterial({
+      map: glowHaloTex,
+      color: colorHex,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      opacity: baseOpacity,
+      depthWrite: false
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.copy(worldPos);
+    sprite.scale.set(scale, scale, 1);
+    sprite.userData = {
+      baseScale: scale,
+      baseOpacity,
+      haloType,
+      phaseIdx
+    };
+    sprite.visible = resolveQualityConfig(qualityMode).particlesVisible || haloType === 'crystal';
+    scene.add(sprite);
+    glowHalos.push(sprite);
+    return sprite;
+  }
+
+  function registerFlickerFlame(parentObj, nodeName, baseIntensity, haloIdx = 0) {
     const flameObj = parentObj.getObjectByName(nodeName);
     if (!flameObj) return;
     candleLights.push({
@@ -462,39 +578,55 @@ export function createSati3DEngine(options = {}) {
       baseScaleZ: flameObj.scale.z || 1,
       baseIntensity
     });
+    flameObj.updateMatrixWorld?.(true);
+    const wp = new THREE.Vector3();
+    flameObj.getWorldPosition?.(wp);
+    wp.y += 0.03;
+    addGlowHalo(wp, 0.30, '#ffb960', 0.28, 'candle', haloIdx);
   }
 
-  // Build Floating Arcane Dust Particles in the Tent
+  function createBokehDustTexture() {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    if (ctx && typeof ctx.createRadialGradient === 'function') {
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255, 248, 224, 1.0)');
+      g.addColorStop(0.38, 'rgba(255, 228, 158, 0.68)');
+      g.addColorStop(1, 'rgba(255, 212, 120, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // Build Soft Glowing Rising Golden Stardust Motes in the Sanctuary
   function createArcaneParticles() {
-    const count = 84;
+    const count = 96;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       positions[i * 3] = (Math.random() - 0.5) * 8.5;
-      positions[i * 3 + 1] = 0.65 + Math.random() * 4.8;
-      positions[i * 3 + 2] = -4.8 + Math.random() * 6.8;
+      positions[i * 3 + 1] = 0.65 + Math.random() * 4.5;
+      positions[i * 3 + 2] = -4.6 + Math.random() * 6.4;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    particleTex = createBokehDustTexture();
     const mat = new THREE.PointsMaterial({
-      color: '#f5d473',
-      size: 0.048,
+      color: '#ffe29e',
+      map: particleTex,
+      size: 0.075,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
       transparent: true,
-      opacity: 0.58
+      opacity: 0.38
     });
     arcaneParticles = new THREE.Points(geo, mat);
     arcaneParticles.visible = resolveQualityConfig(qualityMode).particlesVisible;
     scene.add(arcaneParticles);
-  }
-
-  async function tryLoadCustomGLB(loader, loadGLB, url) {
-    try {
-      const res = await fetch(url, { method: 'HEAD' });
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || contentType.includes('text/html')) return null;
-      return await loadGLB(url);
-    } catch {
-      return null;
-    }
   }
 
   function extractHandRig(handObj, suffix) {
@@ -537,7 +669,9 @@ export function createSati3DEngine(options = {}) {
     });
   }
 
-  // Load all 4 GLB models from /models/*.glb (with optional Blender custom upgrades)
+  const MODEL_ASSET_VERSION = 'v8-pbr-uv';
+
+  // Load all 4 Blender-crafted Low-Poly GLB models directly from /models/*.glb
   async function loadAllGLBModels() {
     const loader = new GLTFLoader();
     const loadGLB = (url) =>
@@ -545,30 +679,28 @@ export function createSati3DEngine(options = {}) {
         loader.load(url, resolve, undefined, reject);
       });
 
-    const [roomGltf, tableGltf, customSatiGltf, customHandsGltf] = await Promise.all([
-      loadGLB('/models/sanctuary_room.glb'),
-      loadGLB('/models/divination_table.glb'),
-      tryLoadCustomGLB(loader, loadGLB, '/models/sati_custom.glb'),
-      tryLoadCustomGLB(loader, loadGLB, '/models/player_hands_custom.glb')
-    ]);
-    const [satiGltf, handsGltf] = await Promise.all([
-      customSatiGltf ? Promise.resolve(customSatiGltf) : loadGLB('/models/sati_archmage.glb'),
-      customHandsGltf ? Promise.resolve(customHandsGltf) : loadGLB('/models/player_hands.glb')
+    const [roomGltf, tableGltf, satiGltf, handsGltf] = await Promise.all([
+      loadGLB(`/models/sanctuary_room.glb?v=${MODEL_ASSET_VERSION}`),
+      loadGLB(`/models/divination_table.glb?v=${MODEL_ASSET_VERSION}`),
+      loadGLB(`/models/sati_archmage.glb?v=${MODEL_ASSET_VERSION}`),
+      loadGLB(`/models/player_hands.glb?v=${MODEL_ASSET_VERSION}`)
     ]);
 
-    // 1. Fortune-Teller Tent Sanctuary GLB
+    // 1. Luminous Warm Sanctuary GLB + Twin Lantern Warm Glow Halos
     const roomScene = roomGltf.scene;
     enhanceStudioLowPolyGLB(roomScene);
     for (let i = 0; i < 3; i++) {
-      registerFlickerFlame(roomScene, `ShelfFlame_${i}`, 0.72, 4.5);
+      registerFlickerFlame(roomScene, `ShelfFlame_${i}`, 0.72, i);
     }
+    addGlowHalo(new THREE.Vector3(-1.44, 2.52, -2.42), 0.95, '#ffb45c', 0.32, 'lantern', 0);
+    addGlowHalo(new THREE.Vector3( 1.44, 2.52, -2.42), 0.95, '#ffb45c', 0.32, 'lantern', 1);
     scene.add(roomScene);
 
-    // 2. Octagonal Divination Table GLB
+    // 2. Octagonal Divination Table GLB + Candle Glow Halos + Crystal Aura Halo
     const tableScene = tableGltf.scene;
     enhanceStudioLowPolyGLB(tableScene);
     for (let i = 0; i < 6; i++) {
-      registerFlickerFlame(tableScene, `CandleFlame_${i}`, 0.85, 4.8);
+      registerFlickerFlame(tableScene, `CandleFlame_${i}`, 0.85, i + 3);
     }
     // Register TabletopCrystalBall meshes for hover/tap scrying raycast (F4/F9)
     const tabletopOrbObj = tableScene.getObjectByName('TabletopCrystalBall');
@@ -579,94 +711,54 @@ export function createSati3DEngine(options = {}) {
         }
       });
     }
-    // Center Tabletop Crystal Ball PointLight with gentle breathing pulsation (F5)
-    tabletopCrystalLight = new THREE.PointLight('#c95b8f', 1.85, 3.8, 1.5);
-    tabletopCrystalLight.position.set(0, 1.28, -0.92);
+    // Center Tabletop Crystal Ball PointLight & Soft Peach-Gold Halo (F5)
+    tabletopCrystalLight = new THREE.PointLight('#ffc878', 0.88, 4.6, 1.5);
+    tabletopCrystalLight.position.set(0, 1.24, -0.92);
     tabletopCrystalLight.castShadow = false;
     scene.add(tabletopCrystalLight);
+    addGlowHalo(new THREE.Vector3(0, 1.24, -0.92), 0.72, '#ffca7e', 0.24, 'crystal', 0);
 
     scene.add(tableScene);
 
-    // 3. Fortune-Teller Sati GLB (Blender Rigged Living Character, custom drop-in, or compiled studio character)
+    // 3. Wise Warm-Lit Sage Sati GLB + Living Facial & Arm Rig
     satiGroup = satiGltf.scene;
-    const hasBlenderClips = Boolean(satiGltf.animations && satiGltf.animations.length > 0);
-    const isBlenderRig = Boolean(satiGroup.getObjectByName('SatiBlenderRig')) || hasBlenderClips;
-    if (customSatiGltf && isBlenderRig) {
-      satiGroup.traverse((child) => {
-        if (!child.isMesh) return;
-        child.frustumCulled = false;
-        child.castShadow = true;
-        child.receiveShadow = false;
-        if (!child.geometry.attributes.normal) {
-          child.geometry.computeVertexNormals();
-        }
-        const matName = child.material?.name;
-        if (matName === 'CrystalOrbIridescent') {
-          child.material = createFacetedCrystalMaterial(Boolean(child.geometry?.attributes?.color));
-          child.castShadow = false;
-          orbSpinMeshes.push(child);
-        } else if (matName === 'CrystalOrbCore') {
-          child.material = createNebulaCoreMaterial();
-          child.castShadow = false;
-          orbCoreMeshes.push(child);
-        } else if (matName === 'TurbanJewelGlow' && child.material) {
-          child.material.emissiveIntensity = 1.3;
-        }
-      });
-
-      satiGroup.scale.setScalar(1.0);
-      satiGroup.position.set(0, 0.56, -2.55);
-      satiGroupBaseY = 0.56;
-
-      satiHeadBone = satiGroup.getObjectByName('Head') || null;
-      satiEyeLBone = satiGroup.getObjectByName('Eye_L') || null;
-      satiEyeRBone = satiGroup.getObjectByName('Eye_R') || null;
-
-      if (hasBlenderClips) {
-        satiMixer = new THREE.AnimationMixer(satiGroup);
-        satiActions = {};
-        satiGltf.animations.forEach((clip) => {
-          satiActions[clip.name] = satiMixer.clipAction(clip);
-        });
-        if (satiActions.Idle) {
-          satiActions.Idle.play();
-          activeSatiClip = 'Idle';
-        }
-      }
-    } else if (customSatiGltf) {
-      satiGroup.traverse((child) => {
-        if (!child.isMesh) return;
-        if (!child.geometry.attributes.normal) {
-          child.geometry.computeVertexNormals();
-        }
-        child.castShadow = true;
-        child.receiveShadow = false;
-        if (child.material) {
-          child.material.flatShading = false;
-          child.material.roughness = 0.82;
-          child.material.needsUpdate = true;
-        }
-      });
-      const box = new THREE.Box3().setFromObject(satiGroup);
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const scale = size.y > 0 ? 2.48 / size.y : 1;
-      satiGroup.scale.setScalar(scale);
-      satiGroup.position.set(-center.x * scale, 0.62 - box.min.y * scale, -2.20 - center.z * scale);
-      satiGroupBaseY = satiGroup.position.y;
-    } else {
-      enhanceStudioLowPolyGLB(satiGroup);
-      satiGroup.position.set(0, 0.58, -2.52);
-      satiGroupBaseY = 0.58;
-    }
+    enhanceStudioLowPolyGLB(satiGroup);
+    satiGroup.scale.setScalar(1.26);
+    satiGroup.position.set(0, 0.14, -2.18);
+    satiGroupBaseY = 0.14;
+    satiTorso = satiGroup.getObjectByName('SatiTorso');
     satiHead = satiGroup.getObjectByName('SatiHead');
+    satiJaw = satiGroup.getObjectByName('SatiJaw');
+    satiMouthOpen = satiGroup.getObjectByName('SatiMouthOpen');
+    satiMoodSmile = satiGroup.getObjectByName('SatiMoodSmile');
+    satiMoodConcerned = satiGroup.getObjectByName('SatiMoodConcerned');
+    satiBrowL = satiGroup.getObjectByName('SatiBrowL');
+    satiBrowR = satiGroup.getObjectByName('SatiBrowR');
+    satiEyelidL = satiGroup.getObjectByName('SatiEyelidL');
+    satiEyelidR = satiGroup.getObjectByName('SatiEyelidR');
     satiLeftArm = satiGroup.getObjectByName('SatiLeftArm');
     satiRightArm = satiGroup.getObjectByName('SatiRightArm');
+    satiLeftForearm = satiGroup.getObjectByName('SatiLeftForearm');
+    satiRightForearm = satiGroup.getObjectByName('SatiRightForearm');
+    if (satiTorso) satiTorsoBaseY = satiTorso.position.y;
     if (satiHead) satiHeadBaseY = satiHead.position.y;
+    if (satiBrowL) satiBrowLBaseY = satiBrowL.position.y;
+    if (satiBrowR) satiBrowRBaseY = satiBrowR.position.y;
+    if (satiMoodConcerned) {
+      satiMoodConcerned.scale.setScalar(1);
+      satiMoodConcerned.visible = false;
+    }
+    if (satiMoodSmile) {
+      satiMoodSmile.scale.setScalar(1);
+      satiMoodSmile.visible = true;
+    }
+    if (satiEyelidL) satiEyelidL.scale.y = 0.15;
+    if (satiEyelidR) satiEyelidR.scale.y = 0.15;
+    if (satiMouthOpen) satiMouthOpen.scale.y = 0.12;
     satiHasRigNodes = Boolean(!satiMixer && satiHead && satiLeftArm && satiRightArm);
     scene.add(satiGroup);
 
-    // 4. Player First-Person Hands GLB (Blender Sculpted Rig or Articulated Fallback)
+    // 4. Player First-Person Hands GLB
     const handsScene = handsGltf.scene;
     enhanceStudioLowPolyGLB(handsScene);
     handsScene.traverse((child) => {
@@ -972,15 +1064,15 @@ export function createSati3DEngine(options = {}) {
     const layers = Math.min(totalUsed, 24);
     const geo = new THREE.BoxGeometry(0.22, 0.012, 0.34);
     const edgeMat = new THREE.MeshStandardMaterial({
-      color: '#b88e28',
-      roughness: 0.42,
-      metalness: 0.4,
+      color: '#c9a456',
+      roughness: 0.44,
+      metalness: 0.36,
       flatShading: true
     });
     const backMat = new THREE.MeshStandardMaterial({
       map: cardBackTex,
-      roughness: 0.72,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.03,
       flatShading: true
     });
     const mats = [edgeMat, edgeMat, backMat, backMat, edgeMat, edgeMat];
@@ -1012,15 +1104,15 @@ export function createSati3DEngine(options = {}) {
 
     const geo = new THREE.BoxGeometry(0.22, 0.014, 0.34);
     const edgeMat = new THREE.MeshStandardMaterial({
-      color: '#d4af37',
-      roughness: 0.34,
-      metalness: 0.45,
+      color: '#c9a456',
+      roughness: 0.44,
+      metalness: 0.36,
       flatShading: true
     });
     const backMat = new THREE.MeshStandardMaterial({
       map: cardBackTex,
-      roughness: 0.68,
-      metalness: 0.08,
+      roughness: 0.78,
+      metalness: 0.03,
       flatShading: true
     });
 
@@ -1133,6 +1225,78 @@ export function createSati3DEngine(options = {}) {
     spreadCardMeshes.push(mesh);
     requestShadowUpdate(true);
     emitSpreadProjection();
+  }
+
+  function clearSatiShufflePackets() {
+    const disposedGeos = new Set();
+    const disposedMats = new Set();
+    satiShuffleState.packetMeshes.forEach((m) => disposeCardMesh(m, disposedGeos, disposedMats));
+    satiShuffleState.packetMeshes = [];
+  }
+
+  function playSatiShuffleFromDiscard3D(onDone) {
+    clearSatiShufflePackets();
+    clearFanCardsOnly();
+    satiShuffleState.active = true;
+    satiShuffleState.startTime = elapsedTime;
+    satiShuffleState.duration = 1.85;
+    satiShuffleState.dealtFan = false;
+    satiShuffleState.onDone = typeof onDone === 'function' ? onDone : null;
+
+    const packets = [];
+    // Hijack top up to 14 discard meshes off the table so Sati physically gathers the discard pile!
+    if (discardCardMeshes.length > 0) {
+      const startIdx = Math.max(0, discardCardMeshes.length - 14);
+      const excess = discardCardMeshes.slice(0, startIdx);
+      const taken = discardCardMeshes.slice(startIdx);
+      discardCardMeshes = [];
+      const dGeos = new Set();
+      const dMats = new Set();
+      excess.forEach((m) => disposeCardMesh(m, dGeos, dMats));
+      taken.forEach((m, idx) => {
+        m.userData = {
+          ...m.userData,
+          shufStartPos: m.position.clone(),
+          shufStartRotY: m.rotation.y,
+          shufIdx: idx
+        };
+        packets.push(m);
+      });
+    }
+
+    if (packets.length === 0) {
+      const geo = new THREE.BoxGeometry(0.22, 0.012, 0.34);
+      const edgeMat = new THREE.MeshStandardMaterial({
+        color: '#c9a456',
+        roughness: 0.44,
+        metalness: 0.36,
+        flatShading: true
+      });
+      const backMat = new THREE.MeshStandardMaterial({
+        map: cardBackTex,
+        roughness: 0.78,
+        metalness: 0.03,
+        flatShading: true
+      });
+      const mats = [edgeMat, edgeMat, backMat, backMat, edgeMat, edgeMat];
+      for (let i = 0; i < 12; i += 1) {
+        const mesh = new THREE.Mesh(geo, mats);
+        mesh.castShadow = false;
+        mesh.receiveShadow = true;
+        mesh.position.set(-1.30 + Math.sin(i * 1.4) * 0.015, 1.02 + i * 0.013, -0.58 + Math.cos(i * 1.8) * 0.015);
+        mesh.rotation.y = 0.22 + Math.sin(i) * 0.05;
+        mesh.userData = {
+          shufStartPos: mesh.position.clone(),
+          shufStartRotY: mesh.rotation.y,
+          shufIdx: i
+        };
+        scene.add(mesh);
+        packets.push(mesh);
+      }
+    }
+
+    satiShuffleState.packetMeshes = packets;
+    requestShadowUpdate(true);
   }
 
   function playPlayerHandShuffle3D(onDone) {
@@ -1418,34 +1582,138 @@ export function createSati3DEngine(options = {}) {
       orbMesh.rotation.y = (idx % 2 === 0 ? 1 : -1) * t * spinSpeed;
     });
 
-    // Inner counter-rotating faceted nebula cores with dynamic pulsing emissive (1.3 - 2.1, #7b2cbf to #00f5d4) (F5)
+    // Inner counter-rotating luminous amber-peach core (0.95 - 1.55)
     orbCoreMeshes.forEach((coreMesh, idx) => {
-      coreMesh.rotation.y = (idx % 2 === 0 ? -1 : 1) * t * (isCrystalSurging ? 1.45 : 0.72);
-      coreMesh.rotation.x = Math.sin(t * 1.4 + idx * 1.2) * 0.35;
-      coreMesh.rotation.z = Math.cos(t * 1.1 + idx * 1.5) * 0.25;
+      coreMesh.rotation.y = (idx % 2 === 0 ? -1 : 1) * t * (isCrystalSurging ? 1.45 : 0.68);
+      coreMesh.rotation.x = Math.sin(t * 1.3 + idx * 1.2) * 0.32;
+      coreMesh.rotation.z = Math.cos(t * 1.0 + idx * 1.5) * 0.22;
 
-      const pulse = Math.sin(t * (isCrystalSurging ? 4.2 : 2.2) + idx * 1.8) * 0.5 + 0.5;
-      const emissiveIntensity = (isCrystalSurging ? 1.85 : 1.3) + pulse * 0.85;
+      const pulse = Math.sin(t * (isCrystalSurging ? 4.2 : 2.0) + idx * 1.8) * 0.5 + 0.5;
+      const emissiveIntensity = (isCrystalSurging ? 0.88 : 0.62) + pulse * 0.28;
       if (coreMesh.material) {
         coreMesh.material.emissiveIntensity = emissiveIntensity;
-        coreMesh.material.emissive.copy(CORE_COLOR_VIOLET).lerp(CORE_COLOR_CYAN, pulse * (isCrystalSurging ? 0.95 : 0.7));
+        coreMesh.material.emissive.copy(CORE_COLOR_VIOLET).lerp(CORE_COLOR_CYAN, pulse * (isCrystalSurging ? 0.72 : 0.52));
       }
     });
 
-    // Center Tabletop Crystal Ball breathing PointLight casting mystical violet-cyan light (F5)
+    // Center Tabletop Crystal Ball breathing PointLight casting gentle warm amber glow [0.72, 1.38] (F5)
     if (tabletopCrystalLight) {
       const breathe = Math.sin(t * 1.8) * 0.5 + 0.5;
-      const tapPulse = t < crystalTapBoostUntil ? 1.4 : 0.0;
-      const hoverBoost = state.isHoveringCrystal ? 1.0 : 0.0;
-      tabletopCrystalLight.intensity = 1.5 + breathe * 0.6 + hoverBoost + tapPulse;
-      tabletopCrystalLight.color.copy(TABLE_CRYSTAL_LIGHT_COLOR).lerp(CORE_COLOR_CYAN, breathe * 0.35 + (isCrystalSurging ? 0.35 : 0));
+      const tapPulse = t < crystalTapBoostUntil ? 0.30 : 0.0;
+      const hoverBoost = state.isHoveringCrystal ? 0.18 : 0.0;
+      tabletopCrystalLight.intensity = Math.min(1.38, Math.max(0.72, 0.78 + breathe * 0.22 + hoverBoost + tapPulse));
+      tabletopCrystalLight.color.copy(TABLE_CRYSTAL_LIGHT_COLOR).lerp(CORE_COLOR_CYAN, breathe * 0.22 + (isCrystalSurging ? 0.22 : 0));
     }
 
+    // Additive Warm Radial Glow Halos around Lanterns, Candles & Tabletop Crystal Ball
+    for (let idx = 0; idx < glowHalos.length; idx += 1) {
+      const halo = glowHalos[idx];
+      if (!halo.visible) continue;
+      const ud = halo.userData || {};
+      const pIdx = ud.phaseIdx || 0;
+      let scaleMul = 1.0;
+      let op = ud.baseOpacity || 0.28;
+      if (ud.haloType === 'crystal') {
+        const cb = Math.sin(t * 1.8) * 0.5 + 0.5;
+        scaleMul = (isCrystalSurging ? 1.18 : 0.96) + cb * 0.10;
+        op = (isCrystalSurging ? 0.38 : 0.22) + cb * 0.08;
+      } else if (ud.haloType === 'lantern') {
+        const lb = Math.sin(t * 2.4 + pIdx * 1.7) * 0.05;
+        scaleMul = 1.0 + lb;
+        op = 0.32 + lb * 0.4;
+      } else {
+        const fl = Math.sin(t * 9 + pIdx * 2) * 0.07 + Math.cos(t * 14 + pIdx) * 0.04;
+        scaleMul = 1.0 + fl * 0.6;
+        op = Math.max(0.18, (ud.baseOpacity || 0.28) + fl * 0.4);
+      }
+      const s = (ud.baseScale || 0.4) * scaleMul;
+      halo.scale.set(s, s, 1);
+      if (halo.material) halo.material.opacity = op;
+    }
+
+    // Gentle Rising Positive-Energy Golden Stardust Motes
     if (arcaneParticles && arcaneParticles.visible) {
-      arcaneParticles.rotation.y = t * 0.03;
+      arcaneParticles.rotation.y = t * 0.025;
+      const posAttr = arcaneParticles.geometry?.getAttribute?.('position');
+      if (posAttr?.array) {
+        const arr = posAttr.array;
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i + 1] += dt * (0.06 + ((i / 3) % 5) * 0.018);
+          if (arr[i + 1] > 5.15) arr[i + 1] = 0.65;
+        }
+        posAttr.needsUpdate = true;
+      }
     }
 
-    // Fortune-Teller Sati Living Animation (Blender NLA Mixer + Gaze Tracking, or Legacy Fallback)
+    // Sati Physical Discard-Pile Gather -> Two-Handed Shuffle -> Table Fan Sweep
+    let shufPhase = 'none';
+    let shufU = 0;
+    if (satiShuffleState.active) {
+      shufU = (t - satiShuffleState.startTime) / satiShuffleState.duration;
+      if (shufU < 0.30) {
+        shufPhase = 'gather';
+        const gu = Math.min(1, shufU / 0.30);
+        const smooth = gu * gu * (3 - 2 * gu);
+        const arcLift = Math.sin(smooth * Math.PI) * 0.34;
+        const pkts = satiShuffleState.packetMeshes;
+        for (let idx = 0; idx < pkts.length; idx += 1) {
+          const m = pkts[idx];
+          const sp = m.userData?.shufStartPos;
+          if (!sp) continue;
+          const targetX = (idx - pkts.length * 0.5) * 0.008;
+          const targetY = 1.44 + idx * 0.011;
+          const targetZ = -1.18 + (idx % 2) * 0.015;
+          m.position.set(
+            sp.x + (targetX - sp.x) * smooth,
+            sp.y + (targetY - sp.y) * smooth + arcLift,
+            sp.z + (targetZ - sp.z) * smooth
+          );
+          m.rotation.y = (m.userData.shufStartRotY || 0) * (1 - smooth);
+          m.rotation.x = smooth * 0.22;
+        }
+      } else if (shufU < 0.74) {
+        shufPhase = 'shuffle';
+        const su = (shufU - 0.30) / 0.44;
+        const weave = Math.sin(su * Math.PI * 6);
+        const pkts = satiShuffleState.packetMeshes;
+        for (let idx = 0; idx < pkts.length; idx += 1) {
+          const m = pkts[idx];
+          const half = idx % 2 === 0 ? -1 : 1;
+          const cascade = Math.sin(su * Math.PI * 8 + idx * 0.65);
+          m.position.set(
+            half * (0.14 - Math.abs(weave) * 0.10),
+            1.44 + (idx % 7) * 0.012 + Math.max(0, cascade) * 0.06,
+            -1.16 + Math.cos(su * Math.PI * 4 + idx * 0.3) * 0.04
+          );
+          m.rotation.y = half * 0.26 * (1 - Math.abs(weave) * 0.5);
+          m.rotation.x = 0.28 + cascade * 0.14;
+          m.rotation.z = half * weave * 0.16;
+        }
+      } else if (shufU < 1.0) {
+        shufPhase = 'deal';
+        if (!satiShuffleState.dealtFan) {
+          satiShuffleState.dealtFan = true;
+          clearSatiShufflePackets();
+          if (state.remainingDeck?.length > 0 && fanCardMeshes.length === 0) {
+            spawn78CardFan(false);
+            fanCardMeshes.forEach((m, idx) => {
+              m.position.set((idx - 39) * 0.008, 1.30 + idx * 0.001, -1.04);
+              m.rotation.y = 0;
+            });
+            isFanSettled = false;
+          }
+        }
+      } else {
+        shufPhase = 'done';
+        clearSatiShufflePackets();
+        const doneCb = satiShuffleState.onDone;
+        satiShuffleState.active = false;
+        satiShuffleState.onDone = null;
+        if (doneCb) doneCb();
+      }
+    }
+
+    // Fortune-Teller Sati Living Animation (Breathing, Blink, Mood Expression, Lip-Sync, Gaze & Arm Poise)
     if (satiGroup) {
       if (satiMixer) {
         const desiredClip = state.isAnimatingShuffle
@@ -1466,41 +1734,169 @@ export function createSati3DEngine(options = {}) {
           activeSatiClip = desiredClip;
         }
         satiMixer.update(dt);
-
-        // Micro-life interactive gaze follow: eyes & head subtly glance toward cursor / hovered card!
+      } else if (satiHasRigNodes) {
+        const rigDamp = 1 - Math.exp(-8.5 * dt);
         const followActive = state.screen === 'game' && !state.isAnimatingShuffle && !state.isThinking;
         const targetGX = followActive ? THREE.MathUtils.clamp(pointer.x, -1, 1) : 0;
         const targetGY = followActive ? THREE.MathUtils.clamp(pointer.y, -1, 1) : 0;
         gazeX += (targetGX - gazeX) * 0.08;
         gazeY += (targetGY - gazeY) * 0.08;
 
-        if (satiHeadBone) {
-          satiHeadBone.rotateY(gazeX * 0.09);
-          satiHeadBone.rotateX(-gazeY * 0.05);
+        // 1. Subtle breathing torso & relaxed seat poise
+        if (satiTorso) {
+          const breath = Math.sin(t * 1.45);
+          satiTorso.scale.y = 1 + breath * 0.012;
+          satiTorso.position.y = satiTorsoBaseY + breath * 0.004;
         }
-        if (satiEyeLBone && satiEyeRBone) {
-          satiEyeLBone.rotateZ(-gazeX * 0.14);
-          satiEyeLBone.rotateX(-gazeY * 0.09);
-          satiEyeRBone.rotateZ(-gazeX * 0.14);
-          satiEyeRBone.rotateX(-gazeY * 0.09);
+
+        // 2. Smooth Facial Mood Blending ('happy' | 'concerned' | 'neutral')
+        const activeExpr = state.satiExpression || 'neutral';
+        const targetHappy = activeExpr === 'happy' ? 1 : 0;
+        const targetConcerned = activeExpr === 'concerned' ? 1 : 0;
+        const exprDamp = 1 - Math.exp(-6.0 * dt);
+        exprHappyWeight += (targetHappy - exprHappyWeight) * exprDamp;
+        exprConcernedWeight += (targetConcerned - exprConcernedWeight) * exprDamp;
+
+        // Eyebrow tilt (L = -X side, R = +X side; +rotZ tilts inner side up -> empathetic concern!)
+        if (satiBrowL && satiBrowR) {
+          const browShiftY = exprHappyWeight * 0.007 - exprConcernedWeight * 0.004;
+          const concernTilt = exprConcernedWeight * 0.16;
+          const happyTilt = exprHappyWeight * 0.06;
+          satiBrowL.position.y = satiBrowLBaseY + browShiftY;
+          satiBrowR.position.y = satiBrowRBaseY + browShiftY;
+          satiBrowL.rotation.z = concernTilt - happyTilt;
+          satiBrowR.rotation.z = -concernTilt + happyTilt;
         }
-      } else if (satiHasRigNodes) {
-        satiHead.position.y = satiHeadBaseY + Math.sin(t * 1.6) * 0.012;
-        satiHead.rotation.y = Math.sin(t * 0.7) * 0.06;
-        satiHead.rotation.x = Math.sin(t * 1.1) * 0.03;
-        if (state.isAnimatingShuffle) {
-          satiLeftArm.rotation.x = Math.sin(t * 14) * 0.28;
-          satiRightArm.rotation.x = -Math.sin(t * 14) * 0.28;
-          satiLeftArm.rotation.z = Math.cos(t * 14) * 0.15;
-          satiRightArm.rotation.z = -Math.cos(t * 14) * 0.15;
+
+        // 3. Natural Eye Blinking every 2.8 - 5.4s
+        if (t >= satiNextBlinkAt) {
+          satiBlinkEndAt = t + 0.16;
+          satiNextBlinkAt = t + 2.8 + Math.random() * 2.6;
+        }
+        let blinkAmount = 0;
+        if (t < satiBlinkEndAt) {
+          const bp = 1 - (satiBlinkEndAt - t) / 0.16;
+          blinkAmount = Math.sin(Math.max(0, Math.min(1, bp)) * Math.PI);
+        }
+        const lidScaleY = 0.15 + blinkAmount * 0.92;
+        if (satiEyelidL) satiEyelidL.scale.y = lidScaleY;
+        if (satiEyelidR) satiEyelidR.scale.y = lidScaleY;
+
+        // 4. Speaking Lip-Sync (Jaw oscillation + mouth interior cavity)
+        let jawDrop = 0;
+        if (state.isSpeaking && !state.isAnimatingShuffle) {
+          const syllA = Math.max(0, Math.sin(t * 14.5));
+          const syllB = 0.5 + 0.5 * Math.sin(t * 9.2 + 0.8);
+          const phraseEnv = 0.55 + 0.45 * Math.sin(t * 2.7);
+          jawDrop = Math.min(0.14, (0.03 + syllA * syllB * 0.11) * phraseEnv);
+        }
+        if (satiJaw) {
+          satiJaw.rotation.x += (jawDrop - satiJaw.rotation.x) * (1 - Math.exp(-18.0 * dt));
+        }
+        if (satiMouthOpen) {
+          const targetMouthScaleY = 0.12 + (jawDrop / 0.14) * 1.05;
+          satiMouthOpen.scale.y += (targetMouthScaleY - satiMouthOpen.scale.y) * (1 - Math.exp(-18.0 * dt));
+        }
+        if (satiMoodSmile && satiMoodConcerned) {
+          const showConcerned = exprConcernedWeight > 0.35;
+          const mouthWide = jawDrop > 0.065;
+          satiMoodConcerned.visible = showConcerned && !mouthWide;
+          satiMoodSmile.visible = !showConcerned && !mouthWide;
+        }
+
+        // 5. Head Orientation (follows discard pile during gather -> turns to player -> nods while speaking)
+        let targetHeadYaw = THREE.MathUtils.clamp(Math.sin(t * 0.55) * 0.04 + gazeX * 0.14, -0.18, 0.18);
+        let targetHeadPitch = THREE.MathUtils.clamp(Math.sin(t * 0.9) * 0.025 - gazeY * 0.06, -0.08, 0.09) + exprConcernedWeight * 0.045;
+        let targetHeadRoll = Math.sin(t * 0.7) * 0.015;
+        if (shufPhase === 'gather') {
+          targetHeadYaw = -0.34;
+          targetHeadPitch = 0.16;
+          targetHeadRoll = -0.05;
+        } else if (state.isAnimatingShuffle || shufPhase === 'shuffle') {
+          targetHeadYaw = Math.sin(t * 5.0) * 0.04;
+          targetHeadPitch = 0.11;
+        } else if (state.isSpeaking) {
+          targetHeadPitch += Math.sin(t * 4.2) * 0.045;
+          targetHeadRoll += Math.sin(t * 2.1) * 0.03;
         } else if (state.isThinking) {
-          satiLeftArm.rotation.x = -0.18 + Math.sin(t * 4.5) * 0.08;
-          satiRightArm.rotation.x = -0.18 + Math.cos(t * 4.5) * 0.08;
-        } else {
-          satiLeftArm.rotation.x = Math.sin(t * 1.4) * 0.05;
-          satiRightArm.rotation.x = Math.cos(t * 1.4) * 0.05;
-          satiLeftArm.rotation.z = 0;
-          satiRightArm.rotation.z = 0;
+          targetHeadYaw = Math.sin(t * 1.8) * 0.06;
+          targetHeadPitch = 0.12;
+        }
+        satiHead.position.y = satiHeadBaseY + Math.sin(t * 1.45) * 0.006;
+        satiHead.rotation.y += (targetHeadYaw - satiHead.rotation.y) * rigDamp;
+        satiHead.rotation.x += (targetHeadPitch - satiHead.rotation.x) * rigDamp;
+        satiHead.rotation.z += (targetHeadRoll - satiHead.rotation.z) * rigDamp;
+
+        // 6. Articulated Shoulder + Forearm Gestures (Resting near Tabletop Crystal -> Gather -> Shuffle -> Deal -> Speak)
+        let tArmLX = 0.26 + Math.sin(t * 1.45) * 0.015;
+        let tArmLY = 0.0;
+        let tArmLZ = 0.0;
+        let tArmRX = 0.26 + Math.sin(t * 1.45 + 0.5) * 0.015;
+        let tArmRY = 0.0;
+        let tArmRZ = 0.0;
+        let tForeLX = 0.14;
+        let tForeLY = 0.0;
+        let tForeRX = 0.14;
+        let tForeRY = 0.0;
+
+        if (shufPhase === 'gather') {
+          tArmLX = -0.32;
+          tArmLY = -0.38;
+          tArmLZ = 0.10;
+          tArmRX = -0.24;
+          tArmRY = -0.45;
+          tArmRZ = -0.08;
+          tForeLX = -0.10;
+          tForeRX = -0.14;
+        } else if (shufPhase === 'shuffle' || (state.isAnimatingShuffle && shufPhase !== 'deal')) {
+          const wv = Math.sin(t * 14.0);
+          const cw = Math.cos(t * 14.0);
+          tArmLX = -0.18 + wv * 0.14;
+          tArmRX = -0.18 - wv * 0.14;
+          tArmLY = 0.14;
+          tArmRY = -0.14;
+          tArmLZ = cw * 0.08;
+          tArmRZ = -cw * 0.08;
+          tForeLX = -0.36 + cw * 0.20;
+          tForeRX = -0.36 - cw * 0.20;
+        } else if (shufPhase === 'deal') {
+          tArmLX = -0.10;
+          tArmRX = -0.10;
+          tArmLY = -0.36;
+          tArmRY = 0.36;
+          tForeLX = 0.08;
+          tForeLY = -0.22;
+          tForeRX = 0.08;
+          tForeRY = 0.22;
+        } else if (state.isSpeaking) {
+          tArmLX = 0.12 + Math.sin(t * 2.8) * 0.05;
+          tArmRX = 0.12 + Math.cos(t * 2.8) * 0.05;
+          tArmLZ = Math.sin(t * 2.0) * 0.04;
+          tArmRZ = -Math.sin(t * 2.0) * 0.04;
+          tForeLX = -0.16 + Math.sin(t * 3.2) * 0.08;
+          tForeRX = -0.16 + Math.cos(t * 3.2) * 0.08;
+          tForeLY = -0.06;
+          tForeRY = 0.06;
+        } else if (state.isThinking) {
+          tArmLX = 0.14 + Math.sin(t * 3.0) * 0.04;
+          tArmRX = 0.14 + Math.cos(t * 3.0) * 0.04;
+          tForeLX = -0.12 + Math.sin(t * 2.5) * 0.05;
+          tForeRX = -0.12 + Math.cos(t * 2.5) * 0.05;
+        }
+
+        satiLeftArm.rotation.x += (tArmLX - satiLeftArm.rotation.x) * rigDamp;
+        satiLeftArm.rotation.y += (tArmLY - satiLeftArm.rotation.y) * rigDamp;
+        satiLeftArm.rotation.z += (tArmLZ - satiLeftArm.rotation.z) * rigDamp;
+        satiRightArm.rotation.x += (tArmRX - satiRightArm.rotation.x) * rigDamp;
+        satiRightArm.rotation.y += (tArmRY - satiRightArm.rotation.y) * rigDamp;
+        satiRightArm.rotation.z += (tArmRZ - satiRightArm.rotation.z) * rigDamp;
+        if (satiLeftForearm) {
+          satiLeftForearm.rotation.x += (tForeLX - satiLeftForearm.rotation.x) * rigDamp;
+          satiLeftForearm.rotation.y += (tForeLY - satiLeftForearm.rotation.y) * rigDamp;
+        }
+        if (satiRightForearm) {
+          satiRightForearm.rotation.x += (tForeRX - satiRightForearm.rotation.x) * rigDamp;
+          satiRightForearm.rotation.y += (tForeRY - satiRightForearm.rotation.y) * rigDamp;
         }
       } else {
         satiGroup.position.y = satiGroupBaseY + Math.sin(t * 1.6) * 0.014;
@@ -1631,9 +2027,10 @@ export function createSati3DEngine(options = {}) {
         _restLeftPos.set(-restX, restY + Math.sin(t * 1.9) * 0.014, restZ);
         _restRightPos.set(restX, restY + Math.sin(t * 1.9 + 1.1) * 0.014, restZ);
 
-        // Organic idle finger wave curls [Thumb, Index, Middle, Ring, Pinky]
-        const idleCurlsL = FINGER_NAMES.map((_, i) => 0.16 + Math.sin(t * 2.1 - i * 0.52) * 0.08);
-        const idleCurlsR = FINGER_NAMES.map((_, i) => 0.16 + Math.sin(t * 2.1 - i * 0.52 + 0.9) * 0.08);
+        // Organic idle finger curls [Thumb, Index, Middle, Ring, Pinky]
+        const idleBase = [0.14, 0.10, 0.16, 0.22, 0.28];
+        const idleCurlsL = idleBase.map((base, i) => base + Math.sin(t * 2.0 - i * 0.48) * 0.055);
+        const idleCurlsR = idleBase.map((base, i) => base + Math.sin(t * 2.0 - i * 0.48 + 0.9) * 0.055);
         // Right-hand rule: +rotX dips sleeve downward (-Y) & reveals dorsal hand; -rotY(L)/+rotY(R) splays elbows outward to shoulders!
         let targetRotLX = isPortrait ? 0.24 : 0.22;
         let targetRotLY = isPortrait ? -0.18 : -0.24;
@@ -1844,6 +2241,9 @@ export function createSati3DEngine(options = {}) {
 
     clear3DCards();
     clearDiscardPile3D();
+    clearSatiShufflePackets();
+    satiShuffleState.active = false;
+    satiShuffleState.onDone = null;
 
     if (tabletopCrystalLight) {
       scene.remove(tabletopCrystalLight);
@@ -1860,15 +2260,29 @@ export function createSati3DEngine(options = {}) {
     tabletopCrystalMeshes.length = 0;
     crystalMaterials.length = 0;
 
+    glowHalos.forEach((h) => {
+      scene.remove(h);
+      h.material?.dispose?.();
+    });
+    glowHalos.length = 0;
+    glowHaloTex?.dispose?.();
+    glowHaloTex = null;
+
     if (arcaneParticles) {
       arcaneParticles.geometry?.dispose();
       arcaneParticles.material?.dispose();
       scene.remove(arcaneParticles);
       arcaneParticles = null;
     }
+    particleTex?.dispose?.();
+    particleTex = null;
 
     cardBackTex?.dispose?.();
     Object.values(textureMapByMaterial).forEach((tex) => tex?.dispose?.());
+    Object.values(pbrSurfaceLib).forEach((entry) => {
+      entry?.map?.dispose?.();
+      entry?.bumpMap?.dispose?.();
+    });
 
     if (scene.environment) {
       scene.environment.dispose?.();
@@ -1896,6 +2310,7 @@ export function createSati3DEngine(options = {}) {
     syncDiscardPile3D,
     clearDiscardPile3D,
     playPlayerHandShuffle3D,
+    playSatiShuffleFromDiscard3D,
     dispose
   };
 }

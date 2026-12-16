@@ -32,7 +32,8 @@ import {
   buildReadingBreakdown,
   buildDeckCarryoverSummary,
   detectTopicAndIntent,
-  extractUserContextFacts
+  extractUserContextFacts,
+  buildNatalDrawerInsight
 } from './engine/satiBrain.js';
 import {
   loadAccountState,
@@ -50,7 +51,8 @@ import {
   deleteArchivesByDateKey,
   deleteArchiveById,
   deleteAllArchives,
-  saveRawAccountRecord
+  saveRawAccountRecord,
+  getStateSyncHeaders
 } from './engine/storage.js';
 import { generateReadingShareCardDataURL, formatShareTimestamp } from './engine/shareCardCanvas.js';
 import { createSati3DEngine, CAM_POS } from './scene/satiScene3D.js';
@@ -94,6 +96,7 @@ function serializeSpreadCardMeta(c) {
 }
 
 const DAILY_STREAK_STORAGE_KEY = 'sati_daily_streak_v1';
+const VISITED_BEFORE_STORAGE_KEY = 'sati_visited_before_v1';
 const ALLOWED_GROWTH_EVENTS = new Set([
   'page_view',
   'instant_try_start',
@@ -106,7 +109,15 @@ const ALLOWED_GROWTH_EVENTS = new Set([
   'share_download',
   'copy_invite',
   'daily_streak_hit',
-  'upsell_full_ledger'
+  'upsell_full_ledger',
+  'calib_accurate',
+  'calib_inaccurate',
+  'support_open',
+  'support_qr_save',
+  'support_pledge',
+  'feedback_submit',
+  'privacy_open',
+  'returning_visit'
 ]);
 
 function sanitizeAttrTag(val) {
@@ -421,6 +432,7 @@ const state = {
   isPlayerShuffling: false,
   isThinking: false,
   isSpeaking: false,
+  satiExpression: 'neutral',
   _speakTimer: null,
   chatHistory: [],
   sessionArchives: [],
@@ -567,6 +579,11 @@ function syncLiveCalibrationUI() {
   }
   if (btnAcc) btnAcc.classList.toggle('border-[#6ee7b7]', cal?.verdict === 'accurate');
   if (btnInacc) btnInacc.classList.toggle('border-[#fda4af]', cal?.verdict === 'inaccurate');
+  const nudgeEl = document.getElementById('post-accurate-nudge');
+  if (nudgeEl) {
+    const showNudge = Boolean(state._showAccurateNudge && cal?.verdict === 'accurate' && !state.isThinking && !state.isPicking);
+    nudgeEl.classList.toggle('hidden', !showNudge);
+  }
 }
 
 function recordCalibrationFeedback(verdict, noteText = '', targetEntry = state.lastLiveShareEntry) {
@@ -594,6 +611,8 @@ function recordCalibrationFeedback(verdict, noteText = '', targetEntry = state.l
   }
   state.userContextFacts = extractUserContextFacts(state.chatHistory, state.userContextFacts, state.calibrationFeedback);
   state._calibInputOpen = false;
+  state._showAccurateNudge = cleanVerdict === 'accurate';
+  trackGrowthEvent(cleanVerdict === 'inaccurate' ? 'calib_inaccurate' : 'calib_accurate', { topic: calibRecord.topic });
   document.getElementById('calib-reason-wrap')?.classList.add('hidden');
   const inputEl = document.getElementById('calib-reason-input');
   if (inputEl) inputEl.value = '';
@@ -654,8 +673,41 @@ function setDialogueTall(tall) {
   }
 }
 
+function inferSatiExpressionFromReading(cards, replyText = '', moodKey = '') {
+  if (moodKey === 'moodGreeting' || moodKey === 'moodDeckReady') return 'happy';
+  if (moodKey === 'moodShuffle' || String(moodKey).startsWith('moodLoading')) return 'neutral';
+
+  let score = 0;
+  if (Array.isArray(cards) && cards.length > 0) {
+    cards.forEach((c) => {
+      const n = String(c?.name || c?.th || '');
+      const rev = Boolean(c?.reversed || c?.isReversed);
+      if (/(The Tower|Death|The Devil|Ten of Swords|Nine of Swords|Three of Swords|Five of Pentacles|Five of Cups|Eight of Swords|Seven of Swords|Five of Swords|The Hanged Man)/.test(n)) {
+        score -= rev ? 0.8 : 1.1;
+      } else if (/(The Sun|The Star|The World|The Magician|The Empress|The Chariot|Wheel of Fortune|Ace of|Three of Pentacles|Six of Wands|Nine of Pentacles|Nine of Cups|Ten of Cups|Ten of Pentacles|King of|Queen of)/.test(n)) {
+        score += rev ? 0.35 : 1.0;
+      } else if (rev) {
+        score -= 0.35;
+      }
+    });
+  }
+
+  const txt = String(replyText || '').toLowerCase();
+  const warnMatches = txt.match(/ระวัง|เตือน|ติดขัด|ชะลอ|เหนื่อย|เสียเปรียบ|กดดัน|ยังไม่ควร|ความเสี่ยง|caution|warning|blocked/g);
+  const goodMatches = txt.match(/ข่าวดี|ราบรื่น|เปิดทาง|ก้าวหน้า|สำเร็จ|มั่นคง|จังหวะดี|คลี่คลาย|สดใส|favorable|breakthrough|steady/g);
+  if (warnMatches) score -= Math.min(1.0, warnMatches.length * 0.25);
+  if (goodMatches) score += Math.min(1.0, goodMatches.length * 0.25);
+
+  if (score >= 0.6) return 'happy';
+  if (score <= -0.6) return 'concerned';
+  return 'neutral';
+}
+
 function setSatiDialogue(text, moodKey = 'moodChat', recordHistory = true, isLoading = false, historyMeta = null) {
   state.currentMoodKey = moodKey;
+  state.satiExpression = isLoading
+    ? 'neutral'
+    : inferSatiExpressionFromReading(historyMeta?.cards || state.activeSpread, text, moodKey);
   document.getElementById('sati-mood-tag').textContent = t(state.lang, moodKey) || moodKey;
   const offlineBadge = document.getElementById('sati-offline-badge');
   if (offlineBadge) {
@@ -671,12 +723,15 @@ function setSatiDialogue(text, moodKey = 'moodChat', recordHistory = true, isLoa
     if (historyMeta && Array.isArray(historyMeta.cards) && historyMeta.cards.length > 0) {
       state.lastLiveShareEntry = entry;
       state.lastLiveShareQuestion = historyMeta.question || '';
+      state._showAccurateNudge = false;
     } else if (!historyMeta || historyMeta.isGreeting) {
       state.lastLiveShareEntry = null;
       state.lastLiveShareQuestion = '';
+      state._showAccurateNudge = false;
     }
   } else if (isLoading) {
     state.lastLiveShareEntry = null;
+    state._showAccurateNudge = false;
   }
   updateLiveDialogueActions();
   clearTimeout(state._speakTimer);
@@ -703,10 +758,17 @@ function syncDonateQrPreviewState() {
   placeholder?.classList.toggle('hidden', loaded);
 }
 
-function openSupportModal() {
+function openSupportModal(source = 'hud') {
   SoundFX.playPick();
   syncDonateQrPreviewState();
+  trackGrowthEvent('support_open', { source });
   openModal('modal-support');
+}
+
+function openPrivacyModal(source = 'login') {
+  SoundFX.playPick();
+  trackGrowthEvent('privacy_open', { source });
+  openModal('modal-privacy');
 }
 
 function renderPresetCategoryTabs() {
@@ -1002,6 +1064,7 @@ function createSatiStreamHandler(moodKey) {
     onChunk(accumulatedText) {
       if (stopped || !accumulatedText) return;
       stopStageCycle();
+      state.isSpeaking = true;
       pendingText = accumulatedText;
       if (rafId === null) {
         if (scheduleRaf) {
@@ -1111,13 +1174,39 @@ function renderSpread3DLabels(items = []) {
     return;
   }
 
+  const adjustedXPct = list.map((item) => Number(item?.xPct ?? 50));
+  const isNarrow = typeof window !== 'undefined' && window.innerWidth < 520;
+  if (isNarrow) {
+    const visibleIndices = [];
+    for (let i = 0; i < list.length; i++) {
+      if (list[i]?.visible) visibleIndices.push(i);
+    }
+    if (visibleIndices.length === 3) {
+      visibleIndices.sort((a, b) => adjustedXPct[a] - adjustedXPct[b]);
+      const minGap = 31;
+      const leftIdx = visibleIndices[0];
+      const midIdx = visibleIndices[1];
+      const rightIdx = visibleIndices[2];
+      const mean = (adjustedXPct[leftIdx] + adjustedXPct[midIdx] + adjustedXPct[rightIdx]) / 3;
+      const center = Math.max(47, Math.min(53, mean));
+      if (
+        adjustedXPct[midIdx] - adjustedXPct[leftIdx] < minGap ||
+        adjustedXPct[rightIdx] - adjustedXPct[midIdx] < minGap
+      ) {
+        adjustedXPct[leftIdx] = Math.max(16, Math.min(84, center - minGap));
+        adjustedXPct[midIdx] = Math.max(16, Math.min(84, center));
+        adjustedXPct[rightIdx] = Math.max(16, Math.min(84, center + minGap));
+      }
+    }
+  }
+
   const lang = state.lang;
   for (let i = 0; i < list.length; i++) {
     const item = list[i];
     let el = spreadLabelNodes[i];
     if (!el) {
       el = document.createElement('div');
-      el.className = 'hidden -translate-x-1/2 pointer-events-none absolute px-1.5 py-0.5 bg-[#0e1226]/88 border border-[#d4af37]/65 text-[10px] sm:text-[11px] leading-tight text-[#f4efe6] rounded-[3px] shadow-md whitespace-nowrap flex items-center gap-1';
+      el.className = 'hidden -translate-x-1/2 pointer-events-none absolute px-2.5 py-0.5 bg-[#331a2b]/88 border border-[#e8c680]/55 backdrop-blur-sm text-[10px] sm:text-[11px] leading-tight text-[#fbf4e9] rounded-full shadow-lg whitespace-nowrap flex items-center gap-1';
       host.appendChild(el);
       spreadLabelNodes[i] = el;
     }
@@ -1128,7 +1217,7 @@ function renderSpread3DLabels(items = []) {
     const posTitle = getSpreadSlotTitle(item.slotIdx, item.totalSlots, lang);
     const revMark = item.reversed ? (lang === 'en' ? ' [Rev]' : lang === 'zh' ? ' [逆位]' : ' [กลับหัว]') : '';
     el.textContent = posTitle ? `#${item.slotIdx + 1} · ${posTitle}${revMark}` : `#${item.slotIdx + 1}${revMark}`;
-    el.style.left = `${item.xPct}%`;
+    el.style.left = `${adjustedXPct[i].toFixed(2)}%`;
     el.style.top = `${item.yPct}%`;
     el.classList.toggle('border-[#fb7185]/70', Boolean(item.reversed));
     el.classList.toggle('text-[#fecdd3]', Boolean(item.reversed));
@@ -1267,16 +1356,20 @@ function enterPickingPhase(count, pickMode = 'initial') {
 
 function startShuffleAndFan(onDone) {
   state.isAnimatingShuffle = true;
+  state.isSpeaking = false;
   state.cameraUnlocked = false;
   updateHUD();
   SoundFX.playShuffle();
   triggerHaptic([10, 35, 10]);
   setSatiDialogue(t(state.lang, 'shufflingDialogue', state.user.nickname), 'moodShuffle', false, true);
+  engine3D.playSatiShuffleFromDiscard3D?.();
 
   setTimeout(() => {
     state.isAnimatingShuffle = false;
     state.cameraUnlocked = true;
-    engine3D.spawn78CardFan();
+    if (!engine3D.getFanCardMeshes?.()?.length) {
+      engine3D.spawn78CardFan();
+    }
     updateHUD();
     if (onDone) onDone();
   }, 1900);
@@ -1752,7 +1845,7 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
     }
     fetch('/api/sati/state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email: String(email || '').trim().toLowerCase(), record: saved })
     }).catch(() => {});
   }
@@ -1874,6 +1967,15 @@ window.addEventListener('DOMContentLoaded', () => {
   state.dailyStreakCount = readDailyReadingStreak();
   applyLanguage(state.lang);
   trackGrowthEvent('page_view');
+  try {
+    if (window.localStorage?.getItem(VISITED_BEFORE_STORAGE_KEY)) {
+      trackGrowthEvent('returning_visit');
+    } else {
+      window.localStorage?.setItem(VISITED_BEFORE_STORAGE_KEY, '1');
+    }
+  } catch {
+    // ignore storage restriction
+  }
 
   // Silent backend pre-warm on Stage 1 (surfaces subtle notice only if Render free tier takes > 2.5s)
   let serverWarmResolved = false;
@@ -2656,6 +2758,17 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  document.getElementById('btn-nudge-share')?.addEventListener('click', () => {
+    document.getElementById('btn-live-share-reading')?.click();
+  });
+  document.getElementById('btn-nudge-support')?.addEventListener('click', () => {
+    openSupportModal('post_accurate');
+  });
+  document.getElementById('btn-nudge-close')?.addEventListener('click', () => {
+    state._showAccurateNudge = false;
+    syncLiveCalibrationUI();
+  });
+
   // Auto-grow multi-line chat input, IME-safe Enter-to-submit, and live draw button gate
   const chatInputField = document.getElementById('chat-input');
   chatInputField?.addEventListener('input', () => {
@@ -2694,7 +2807,6 @@ window.addEventListener('DOMContentLoaded', () => {
     state.sameSpreadFollowUpCount = 0;
     state.pendingDrawQuestion = '';
     engine3D.tuckNatalSpreadAway3D();
-    engine3D.clearDiscardPile3D?.();
     updateActiveStrip();
     updateHUD();
     startShuffleAndFan(() => {
@@ -3047,30 +3159,121 @@ window.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Natal 10 Cards Drawer Modal
-  document.getElementById('btn-natal-drawer').addEventListener('click', () => {
-    const lang = state.lang;
-    const posList = getLocalizedCelticPositions(lang);
-    document.getElementById('natal-summary-sub').textContent =
-      `${state.user.fullname} | ${state.user.birthCard}`;
-    const list = document.getElementById('natal-list');
-    list.innerHTML = '';
-    state.natalCards.forEach((c, idx) => {
-      const data = getLocalizedCardData(c, lang);
-      const label = getLocalizedCardLabelInline(c, lang);
-      const item = document.createElement('div');
-      item.className = 'p-2.5 bg-[#0b0d19]/70 border border-[#d4af37]/25 flex items-start justify-between gap-3';
-      item.innerHTML = `<div><div class="text-xs font-medium text-[#d4af37]">${t(lang, 'natalCardItemFmt', idx, posList[idx], label)}</div><div class="text-xs text-[#c5c7d4] mt-0.5">${data.core}</div></div>`;
-      list.appendChild(item);
-    });
-    openModal('modal-natal');
-  });
-
   const POLARITY_BADGE_CLS = {
     favorable: 'bg-[#10b981]/15 text-[#6ee7b7] border border-[#10b981]/35',
     balanced: 'bg-[#d4af37]/15 text-[#f3d478] border border-[#d4af37]/35',
     caution: 'bg-[#fb7185]/15 text-[#fda4af] border border-[#fb7185]/35'
   };
+
+  const NATAL_TONE_I18N_KEY = {
+    favorable: 'natalToneFavorable',
+    balanced: 'natalToneBalanced',
+    caution: 'natalToneCaution'
+  };
+
+  // Natal 10 Cards Drawer Modal (Artwork + Personalized Destiny Links)
+  document.getElementById('btn-natal-drawer').addEventListener('click', () => {
+    const lang = state.lang;
+    const insight = buildNatalDrawerInsight(state.user, state.natalCards, lang);
+
+    const subEl = document.getElementById('natal-summary-sub');
+    if (subEl) subEl.textContent = insight.overview.subtitle;
+
+    const overviewBox = document.getElementById('natal-destiny-summary');
+    if (overviewBox) {
+      overviewBox.innerHTML = '';
+      const heading = document.createElement('div');
+      heading.className = 'text-xs font-semibold text-[#f3d266]';
+      heading.textContent = t(lang, 'natalOverviewTitle');
+      overviewBox.appendChild(heading);
+
+      if (insight.overview.profileBadges.length > 0) {
+        const badgesWrap = document.createElement('div');
+        badgesWrap.className = 'flex flex-wrap gap-1.5';
+        insight.overview.profileBadges.forEach((badgeTxt) => {
+          const chip = document.createElement('span');
+          chip.className = 'text-[11px] px-2 py-0.5 bg-[#240b1a]/85 border border-[#d4af37]/35 text-[#f4efe6] chamfer-sm leading-snug';
+          chip.textContent = badgeTxt;
+          badgesWrap.appendChild(chip);
+        });
+        overviewBox.appendChild(badgesWrap);
+      }
+
+      if (insight.overview.highlights.length > 0) {
+        const hlList = document.createElement('ul');
+        hlList.className = 'space-y-1 text-[11px] text-[#e7decb] leading-relaxed pl-3 list-disc';
+        insight.overview.highlights.forEach((hl) => {
+          const li = document.createElement('li');
+          li.textContent = hl;
+          hlList.appendChild(li);
+        });
+        overviewBox.appendChild(hlList);
+      }
+    }
+
+    const list = document.getElementById('natal-list');
+    list.innerHTML = '';
+    insight.items.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'p-2.5 sm:p-3 bg-[#170712]/85 border border-[#d4af37]/30 hover:border-[#d4af37]/70 chamfer-sm flex items-start gap-3 transition';
+
+      const artBtn = document.createElement('button');
+      artBtn.type = 'button';
+      artBtn.className = 'shrink-0 flex flex-col items-center gap-1 group cursor-pointer';
+      artBtn.title = item.cardLabel;
+      artBtn.addEventListener('click', () => {
+        openCardModal(item.card, t(lang, 'pickOrderPos', item.index + 1, item.posLabel));
+      });
+
+      const img = document.createElement('img');
+      img.src = getCardFrontDataURL(item.card);
+      img.alt = item.cardLabel;
+      img.className = `w-16 sm:w-20 aspect-[2/3] object-cover border border-[#d4af37]/55 rounded-[2px] shadow-md bg-[#09040a] group-hover:border-[#f3d266] transition${item.card?.reversed ? ' rotate-180' : ''}`;
+
+      const numBadge = document.createElement('span');
+      numBadge.className = 'text-[10px] font-semibold text-[#d4af37]';
+      numBadge.textContent = `#${item.index + 1}`;
+
+      artBtn.append(img, numBadge);
+
+      const body = document.createElement('div');
+      body.className = 'flex-1 min-w-0';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'flex flex-wrap items-center justify-between gap-1.5';
+
+      const titleEl = document.createElement('div');
+      titleEl.className = 'text-xs sm:text-sm font-medium text-[#f3d266] leading-snug';
+      titleEl.textContent = t(lang, 'natalCardItemFmt', item.index, item.posLabel, item.cardLabel);
+
+      const tonePill = document.createElement('span');
+      tonePill.className = `text-[10px] px-1.5 py-0.5 leading-none shrink-0 ${POLARITY_BADGE_CLS[item.tone] || POLARITY_BADGE_CLS.balanced}`;
+      tonePill.textContent = t(lang, NATAL_TONE_I18N_KEY[item.tone] || 'natalToneBalanced');
+
+      topRow.append(titleEl, tonePill);
+
+      const meaningEl = document.createElement('div');
+      meaningEl.className = 'text-xs text-[#e7decb] leading-relaxed mt-1';
+      meaningEl.textContent = item.meaning;
+
+      const destinyBox = document.createElement('div');
+      destinyBox.className = 'mt-2 px-2.5 py-1.5 bg-[#240b1a]/80 border-l-2 border-[#d4af37] text-[11.5px] leading-relaxed text-[#f4efe6]';
+
+      const linkLabel = document.createElement('span');
+      linkLabel.className = 'font-semibold text-[#f3d266] mr-1';
+      linkLabel.textContent = t(lang, 'natalDestinyLinkLabel');
+
+      const linkText = document.createElement('span');
+      linkText.textContent = item.destinySummary;
+
+      destinyBox.append(linkLabel, linkText);
+      body.append(topRow, meaningEl, destinyBox);
+      row.append(artBtn, body);
+      list.appendChild(row);
+    });
+
+    openModal('modal-natal');
+  });
 
   function createCardThumbTile(item, lang, isWideGrid = false) {
     const btn = document.createElement('button');
@@ -3894,17 +4097,31 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // Voluntary Developer Support Modal & Real PromptPay QR Viewer
+  let selectedSupportTier = 'any';
+  document.querySelectorAll('.support-tier-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      SoundFX.playPick();
+      selectedSupportTier = btn.dataset.tier || 'any';
+      document.querySelectorAll('.support-tier-btn').forEach((chip) => {
+        const active = chip === btn;
+        chip.classList.toggle('btn-gold', active);
+        chip.classList.toggle('font-semibold', active);
+        chip.classList.toggle('btn-slate', !active);
+        chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    });
+  });
   const donateQrImg = document.getElementById('donate-qr-img');
   donateQrImg?.addEventListener('load', syncDonateQrPreviewState);
   donateQrImg?.addEventListener('error', syncDonateQrPreviewState);
-  document.getElementById('btn-support-open')?.addEventListener('click', openSupportModal);
+  document.getElementById('btn-support-open')?.addEventListener('click', () => openSupportModal('hud'));
   document.getElementById('btn-feedback-support-open')?.addEventListener('click', () => {
     closeModal('modal-feedback');
-    openSupportModal();
+    openSupportModal('feedback');
   });
   document.getElementById('btn-exit-support-open')?.addEventListener('click', () => {
     closeModal('modal-settings');
-    openSupportModal();
+    openSupportModal('exit');
   });
   document.getElementById('btn-download-donate-qr')?.addEventListener('click', () => {
     const img = document.getElementById('donate-qr-img');
@@ -3913,6 +4130,19 @@ window.addEventListener('DOMContentLoaded', () => {
     a.href = img.src;
     a.download = 'sati-promptpay-qr.jpg';
     a.click();
+    trackGrowthEvent('support_qr_save', { tier: selectedSupportTier });
+    showToast(t(state.lang, 'toastSupportQrSaved'));
+  });
+  document.getElementById('btn-support-pledged')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    trackGrowthEvent('support_pledge', { tier: selectedSupportTier });
+    closeModal('modal-support');
+    showToast(t(state.lang, 'toastSupportPledged'));
+  });
+  document.getElementById('btn-login-privacy-open')?.addEventListener('click', () => openPrivacyModal('login'));
+  document.getElementById('btn-settings-privacy-open')?.addEventListener('click', () => {
+    closeModal('modal-settings');
+    openPrivacyModal('settings');
   });
 
   // In-App Private Feedback Modal (Direct to Developer Email)
@@ -4003,6 +4233,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    trackGrowthEvent('feedback_submit', { rating: feedbackRating });
     if (commentEl) commentEl.value = '';
     feedbackTagsSelected.clear();
     feedbackRating = 5;

@@ -18,7 +18,8 @@ import {
   formatCardOrientationBadge,
   getReversedEnergyNuance,
   getLocalizedAstroLabel,
-  getLocalizedThaksaRole
+  getLocalizedThaksaRole,
+  formatAnnualThaksaSummary
 } from '../data/tarot78I18n.js';
 import {
   getBangkokCalendarParts,
@@ -1069,6 +1070,252 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
     courtMirrors,
     highlights,
     summary
+  };
+}
+
+const SUIT_GD_ELEM = { Wands: 'fire', Cups: 'water', Swords: 'air', Pentacles: 'earth' };
+const GD_ELEM_LABEL = {
+  fire: { th: 'ไฟ', en: 'Fire', zh: '火元素' },
+  earth: { th: 'ดิน', en: 'Earth', zh: '土元素' },
+  air: { th: 'ลม', en: 'Air', zh: '风元素' },
+  water: { th: 'น้ำ', en: 'Water', zh: '水元素' }
+};
+
+function resolveCardGdElement(card) {
+  const fromGd = String(card?.gd?.gdElement || '').trim().toLowerCase();
+  if (GD_ELEM_LABEL[fromGd]) return fromGd;
+  if (SUIT_GD_ELEM[card?.suit]) return SUIT_GD_ELEM[card.suit];
+  const uidPrefix = String(card?.uid || '').split('_')[0];
+  if (SUIT_GD_ELEM[uidPrefix]) return SUIT_GD_ELEM[uidPrefix];
+  return ELEM_TH_TO_GD[String(card?.element || '').trim()] || '';
+}
+
+function classifyBirthElementBridge(cardElem, userElem) {
+  if (!cardElem || !userElem) return 'neutral';
+  if (cardElem === userElem) return 'same';
+  if ((cardElem === 'fire' && userElem === 'air') || (cardElem === 'air' && userElem === 'fire')) return 'support';
+  if ((cardElem === 'earth' && userElem === 'water') || (cardElem === 'water' && userElem === 'earth')) return 'support';
+  if ((cardElem === 'fire' && userElem === 'water') || (cardElem === 'water' && userElem === 'fire')) return 'tension';
+  if ((cardElem === 'air' && userElem === 'earth') || (cardElem === 'earth' && userElem === 'air')) return 'tension';
+  return 'complement';
+}
+
+function buildElementalPosBridgeText(card, posLabel, cardElem, userElem, dayLabel, target) {
+  const cLbl = GD_ELEM_LABEL[cardElem]?.[target] || '';
+  const uLbl = GD_ELEM_LABEL[userElem]?.[target] || '';
+  const rel = classifyBirthElementBridge(cardElem, userElem);
+  const rev = Boolean(card?.reversed);
+
+  if (target === 'en') {
+    if (!cLbl || !uLbl) {
+      return `Connects to your ${dayLabel || 'natal'} foundation through "${posLabel}"${rev ? ' (turned inward to resolve friction)' : ''}.`;
+    }
+    if (rel === 'same') {
+      return `${cLbl} energy matches your ${uLbl} birth element${dayLabel ? ` (${dayLabel})` : ''} directly in "${posLabel}"${rev ? ' — watch over-intensity here' : ' — acts as your natural instinct'}.`;
+    }
+    if (rel === 'support') {
+      return `${cLbl} card supports your ${uLbl} birth element in "${posLabel}"${rev ? ' once internal hesitation clears' : ' — smooth tailwind for moving forward'}.`;
+    }
+    if (rel === 'tension') {
+      return `${cLbl} contrasts your ${uLbl} birth element in "${posLabel}" — signals a deliberate adjustment point in your chart.`;
+    }
+    return `${cLbl} anchors your ${uLbl} birth energy within "${posLabel}"${rev ? ' (ask for steady pacing)' : ' — invites practical balance'}.`;
+  }
+
+  if (target === 'zh') {
+    if (!cLbl || !uLbl) {
+      return `通过“${posLabel}”呼应你的${dayLabel || '本命'}根基${rev ? '（逆位提示先厘清内在阻碍）' : ''}。`;
+    }
+    if (rel === 'same') {
+      return `牌面${cLbl}与你的生辰${uLbl}${dayLabel ? `（${dayLabel}）` : ''}同气相求，落在“${posLabel}”体现你的本能反应。`;
+    }
+    if (rel === 'support') {
+      return `牌面${cLbl}生助你的本命${uLbl}，在“${posLabel}”带来顺势推力${rev ? '，理顺节奏即可发力' : ''}。`;
+    }
+    if (rel === 'tension') {
+      return `牌面${cLbl}与你的本命${uLbl}形成张力，提示你在“${posLabel}”需要刻意调和与稳住步调。`;
+    }
+    return `牌面${cLbl}与你的本命${uLbl}互补，引导你在“${posLabel}”兼顾理想与落地。`;
+  }
+
+  if (!cLbl || !uLbl) {
+    return `สะท้อนจังหวะพื้นฐานดวง${dayLabel ? `คนเกิด${dayLabel}` : 'ของคุณ'}ผ่านตำแหน่ง "${posLabel}"${rev ? ' (พลังกลับหัวเตือนให้เช็กปมค้างคาภายใน)' : ''}`;
+  }
+  if (rel === 'same') {
+    return `ธาตุ${cLbl}ของไพ่ตรงกับธาตุ${uLbl}ประจำวันเกิด${dayLabel ? ` (${dayLabel})` : ''} ในตำแหน่ง "${posLabel}"${rev ? ' — ระวังอารมณ์หรือแรงผลักดันที่มากเกินพอดี' : ' — ขับจริตธรรมชาติของคุณออกมาชัดที่สุด'}`;
+  }
+  if (rel === 'support') {
+    return `ธาตุ${cLbl}ช่วยหนุนธาตุ${uLbl}ตามวันเกิดของคุณในตำแหน่ง "${posLabel}"${rev ? ' — พอคลี่คลายจุดลังเลได้จะขยับต่อได้ไว' : ' — เป็นจังหวะเกื้อหนุนให้เรื่องนี้เดินต่อได้ราบรื่น'}`;
+  }
+  if (rel === 'tension') {
+    return `ธาตุ${cLbl}ปะทะกับธาตุ${uLbl}ตามวันเกิดในตำแหน่ง "${posLabel}"${rev ? ' — เตือนให้ชะลอและปรับวิธีรับมือให้สมดุล' : ' — เป็นจุดทดสอบให้ปรับจังหวะให้เข้ากับฐานดวง'}`;
+  }
+  return `ธาตุ${cLbl}ถ่วงดุลกับธาตุ${uLbl}ตามวันเกิดในตำแหน่ง "${posLabel}"${rev ? ' — อย่ารีบเร่ง ค่อยๆ จัดระบบให้เข้าที่' : ' — ช่วยเติมมุมมองที่ฐานดวงยังขาดในเรื่องนี้'}`;
+}
+
+export function buildNatalDrawerInsight(userProfile = {}, natalCards = [], lang = 'th', options = {}) {
+  const target = normalizeLang(lang);
+  const cards = hydrateDeckCards(Array.isArray(natalCards) ? natalCards : []);
+  const posList = getLocalizedCelticPositions(target);
+
+  const mergedUser = { ...(userProfile && typeof userProfile === 'object' ? userProfile : {}) };
+  if (!mergedUser.dayName || !mergedUser.birthCard) {
+    computeNatalProfile(mergedUser, options?.referenceDate);
+  } else {
+    const ext = computeExtendedNatalContext(mergedUser, options?.referenceDate);
+    if (ext.annualThaksa) mergedUser.annualThaksa = ext.annualThaksa;
+    if (ext.zodiacSign) mergedUser.zodiacSign = ext.zodiacSign;
+    if (typeof ext.age === 'number') mergedUser.age = ext.age;
+  }
+
+  const intersection = computeAstroCardIntersection(mergedUser, cards, target, {
+    isNatal10: true,
+    referenceDate: options?.referenceDate
+  });
+  const quint = computeTarotQuintessence(cards, { lang: target });
+
+  const astro = intersection.userAstro || {};
+  const dayI18n = THAKSA_DAY_I18N[astro.birthDayName || mergedUser.dayName]?.[target];
+  const dayLabel = dayI18n?.day || astro.birthDayName || mergedUser.dayName || '';
+  const elemLabel = dayI18n?.elem || astro.birthDayElement || mergedUser.elemShort || '';
+  const ageCompleted = typeof astro.ageCompleted === 'number'
+    ? astro.ageCompleted
+    : (typeof mergedUser.age === 'number' ? mergedUser.age : null);
+  const birthCardLabel = resolveLocalizedBirthCard(mergedUser, target);
+  const zodiacLabel = mergedUser.zodiacSign?.[target] || mergedUser.zodiacSign?.en || '';
+
+  const displayName = String(mergedUser.fullname || mergedUser.fullName || mergedUser.nickname || '').trim();
+  const subtitle = [displayName, dayLabel, birthCardLabel].filter(Boolean).join(' · ');
+
+  const profileBadges = [];
+  if (dayLabel || elemLabel || ageCompleted !== null) {
+    if (target === 'en') {
+      profileBadges.push(
+        [dayLabel, elemLabel ? `${elemLabel} birth element` : '', ageCompleted !== null ? `Age ${ageCompleted}` : '']
+          .filter(Boolean).join(' · ')
+      );
+    } else if (target === 'zh') {
+      profileBadges.push(
+        [dayLabel, elemLabel ? `本命${elemLabel}元素` : '', ageCompleted !== null ? `${ageCompleted} 周岁` : '']
+          .filter(Boolean).join(' · ')
+      );
+    } else {
+      profileBadges.push(
+        [dayLabel, elemLabel ? `ธาตุ${elemLabel}ตามวันเกิด` : '', ageCompleted !== null ? `อายุ ${ageCompleted} ปีบริบูรณ์` : '']
+          .filter(Boolean).join(' · ')
+      );
+    }
+  }
+  const annualSummary = mergedUser.annualThaksa ? formatAnnualThaksaSummary(mergedUser.annualThaksa, target) : '';
+  if (annualSummary) profileBadges.push(annualSummary);
+  if (zodiacLabel || birthCardLabel) {
+    profileBadges.push([zodiacLabel, birthCardLabel].filter(Boolean).join(' · '));
+  }
+  if (quint?.shortOfflineClause) {
+    profileBadges.push(quint.shortOfflineClause);
+  }
+
+  const birthCardNameEn = String(mergedUser.birthCard || '').split('(')[0].trim().toLowerCase();
+  const userDayGdElem = ELEM_TH_TO_GD[astro.birthDayElement || mergedUser.elemShort || ''] || '';
+
+  const items = cards.map((card, idx) => {
+    const posLabel = posList[idx] || `#${idx + 1}`;
+    const cardLabel = getLocalizedCardLabelInline(card, target);
+    const data = getLocalizedCardData(card, target);
+
+    let meaning = data.core || '';
+    if (card.reversed) {
+      const diag = diagnoseReversedCard(card, { lang: target, posIndex: idx, totalCards: cards.length, posLabel });
+      const nuance = diag?.constructiveReframe || getReversedEnergyNuance(card, target);
+      if (nuance) {
+        meaning = meaning ? `${meaning} — ${nuance}` : nuance;
+      }
+    }
+
+    const links = [];
+    const seenLink = new Set();
+    const pushLink = (txt) => {
+      const clean = String(txt || '').replace(/\s+/g, ' ').trim();
+      if (clean && !seenLink.has(clean)) {
+        seenLink.add(clean);
+        links.push(clean);
+      }
+    };
+
+    const cardThaksa = (intersection.thaksaLinks || []).filter((x) => x.cardUid === card.uid);
+    const cardPlanets = (intersection.planetLinks || []).filter((x) => x.cardUid === card.uid);
+    const cardZodiacs = (intersection.zodiacLinks || []).filter((x) => x.cardUid === card.uid);
+    const cardPairs = (intersection.thaiPairLinks || []).filter((x) => x.cardUid === card.uid);
+    const cardCourts = (intersection.courtMirrors || []).filter((x) => x.cardUid === card.uid);
+
+    cardThaksa.forEach((x) => pushLink(x.label));
+    cardPlanets.forEach((x) => pushLink(x.label));
+    cardPairs.forEach((x) => pushLink(x.label));
+    cardZodiacs.forEach((x) => pushLink(x.label));
+
+    const isBirthCardMatch = Boolean(birthCardNameEn && String(card.name || '').trim().toLowerCase() === birthCardNameEn);
+    if (isBirthCardMatch) {
+      pushLink(
+        target === 'en'
+          ? `Directly matches your natal Birth Card in "${posLabel}" — mirrors your core identity.`
+          : target === 'zh'
+            ? `正是你的本命守护牌落在“${posLabel}”，直接映照核心性格与课题。`
+            : `ตรงกับไพ่ประจำตัวตามวันเกิดของคุณในตำแหน่ง "${posLabel}" สะท้อนตัวตนหลักโดยตรง`
+      );
+    }
+
+    if (quint?.majorUid && quint.majorUid === card.uid) {
+      pushLink(
+        target === 'en'
+          ? 'Also serves as the Quintessence anchor summarizing all 10 natal cards.'
+          : target === 'zh'
+            ? '同时也是统摄整组十张牌的精髓主轴牌。'
+            : 'ตรงกับไพ่แก่นรวมพลังของพื้นดวงทั้ง 10 ใบพอดี'
+      );
+    }
+
+    cardCourts.forEach((x) => {
+      if (x.elementResonance || x.zodiacSpanMatch) pushLink(x.label);
+    });
+
+    const cardElem = resolveCardGdElement(card);
+    if (links.length < 2) {
+      pushLink(buildElementalPosBridgeText(card, posLabel, cardElem, userDayGdElem, dayLabel, target));
+    }
+
+    const hasKalakini = cardThaksa.some((x) => x.thaksaRole === 'kalakiniJon');
+    const hasEnemyPair = cardPairs.some((x) => x.primaryRelation === 'enemy');
+    const hasPositiveThaksa = cardThaksa.some((x) => x.thaksaRole === 'siJon' || x.thaksaRole === 'dejJon');
+    const hasFriendlyPair = cardPairs.some((x) => ['friend', 'power', 'same_element'].includes(x.primaryRelation));
+    const hasSameSign = cardZodiacs.some((x) => x.relation === 'same_sign');
+    const elemRel = classifyBirthElementBridge(cardElem, userDayGdElem);
+
+    let tone = 'balanced';
+    if (hasKalakini || hasEnemyPair || (card.reversed && elemRel === 'tension')) {
+      tone = 'caution';
+    } else if (!card.reversed && (hasPositiveThaksa || cardPlanets.length > 0 || isBirthCardMatch || hasFriendlyPair || hasSameSign || elemRel === 'support' || elemRel === 'same')) {
+      tone = 'favorable';
+    }
+
+    return {
+      index: idx,
+      card,
+      posLabel,
+      cardLabel,
+      meaning,
+      destinySummary: links.slice(0, 2).join(' · '),
+      tone
+    };
+  });
+
+  return {
+    overview: {
+      displayName,
+      subtitle,
+      profileBadges,
+      highlights: (intersection.highlights || []).slice(0, 3)
+    },
+    items
   };
 }
 
@@ -2222,7 +2469,11 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     && (Number(state?.deckNumber) || 1) <= 1;
 
   if (Boolean(options?.isFuture10) && refCards.length === 10 && !options?.isSameSpreadFollowUp) {
-    const fPos = getLocalizedFuture10Positions(lang);
+    const isFutureHorizonQ = !q
+      || /(?:อนาคต|ปีหน้า|เดือนหน้า|ระยะยาว|1-2\s*ปี|ข้างหน้า|ต่อไป|ภาพใหญ่.*ปี|future|next\s+year|long[\s-]?term|horizon|roadmap|trajectory|未来|明年|长远|走势)/i.test(q)
+      || qProfile.intent === 'timing'
+      || qProfile.isAgeTiming;
+    const fPos = isFutureHorizonQ ? getLocalizedFuture10Positions(lang) : getLocalizedCelticPositions(lang);
     const futureThaksa = computeUpcomingThaksaWindows(state.user, state.user?.annualThaksa || null, qProfile, {
       lang,
       referenceDate: bkkNow.isoDate
@@ -2249,29 +2500,55 @@ export function synthesizeDeepReply(state, question, cards, options = {}) {
     const cardData = (c) => getLocalizedCardData(c, lang);
     const cNow = refCards[0];
     const cCross = refCards[1];
+    const cRoot = refCards[2];
     const c36 = refCards[4];
     const c612 = refCards[5];
     const cStance = refCards[6];
+    const cEnv = refCards[7];
     const cOut = refCards[9];
     const futureLine = futureThaksa?.shortOfflineClause || '';
     const transitNote = transits10?.shortOfflineClause || '';
     const outTone = scoreCardPolarity(cOut);
+    if (!isFutureHorizonQ) {
+      if (lang === 'en') {
+        const p1 = `Zooming into the full 10-card macro picture on "${q}", ${nick}, the heart of the matter sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
+        const p2 = `Beneath the surface, ${cardLbl(cRoot)} (${cardData(cRoot).core}) drives your deeper motive while ${cardLbl(cEnv)} shows how people and outside conditions are pushing on this situation.`;
+        const p3 = `Your leverage point is adjusting your stance through ${cardLbl(cStance)} so the near turn (${cardLbl(c612)}) works in your favor instead of draining energy.`;
+        const p4 = `The macro landing card ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a risk you need to close early' : 'toward a solid, lasting breakthrough'} — ${cardData(cOut).advice}`;
+        return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
+      }
+      if (lang === 'zh') {
+        const p1 = `用 10 张深度全景来拆解“${q}”，${nick}，核心局面落在 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面角力。`;
+        const p2 = `表象之下，${cardLbl(cRoot)}（${cardData(cRoot).core}）是真正的深层驱动，而 ${cardLbl(cEnv)} 揭示了周围人与外部环境正在施加的实际推力。`;
+        const p3 = `破局关键在于以 ${cardLbl(cStance)} 调整自身姿态，接住 ${cardLbl(c612)} 带来的近期转机。`;
+        const p4 = `大局最终落点在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你尽早堵住隐患' : '长线格局稳健向好'}，当下关键：${cardData(cOut).advice}`;
+        return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
+      }
+      const p1 = `ผ่าภาพใหญ่แบบเจาะลึก 10 ใบในเรื่อง "${q}" นะ${nick} — แก่นเรื่องตอนนี้ตั้งอยู่บน ${cardLbl(cNow)} โดยมีแรงต้านหรือจุดตัดสำคัญที่ ${cardLbl(cCross)} (${fPos[1]})`;
+      const p2 = `ลึกลงไปใต้ผิวน้ำ มีรากฐานจาก ${cardLbl(cRoot)} (${cardData(cRoot).core}) คอยขับเคลื่อนอยู่ ขณะที่ฝั่งคนรอบข้างและปัจจัยภายนอกสะท้อนผ่าน ${cardLbl(cEnv)} ซึ่งเป็นตัวแปรที่มองข้ามไม่ได้`;
+      const p3 = `จุดพลิกเกมอยู่ในมือของ${nick}เอง ผ่านการปรับท่าทีแบบ ${cardLbl(cStance)} เพื่อรับจังหวะเปลี่ยนระยะใกล้ที่ ${cardLbl(c612)}`;
+      const p4 = `บทสรุปภาพใหญ่ตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้รีบปิดช่องโหว่ก่อนบานปลาย' : 'ที่เปิดทางเติบโตได้มั่นคงและชัดเจนในระยะยาว'} — ${cardData(cOut).advice}`;
+      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
+    }
     if (lang === 'en') {
-      const p1 = `Looking 1–2+ years ahead on "${q || 'your path'}", ${nick}, your anchor sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
-      const p2 = `Expect the 3–6 month shift around ${cardLbl(c36)} (${cardData(c36).core}), pivoting into months 6–12 via ${cardLbl(c612)}. Adjusting through ${cardLbl(cStance)} shapes how the long horizon settles.${futureLine ? ` ${futureLine}.` : ''}${transitNote ? ` ${transitNote}.` : ''}`;
-      const p3 = `Your 1–2+ year landing point in ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a clear need for disciplined pacing' : 'toward durable growth'} — ${cardData(cOut).advice}`;
-      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+      const p1 = `Looking deep and far ahead (1–2+ years) on "${q || 'your path'}", ${nick}, your anchor sits on ${cardLbl(cNow)} crossing ${cardLbl(cCross)} (${fPos[1]}).`;
+      const p2 = `Beneath the surface, ${cardLbl(cRoot)} shapes your deeper foundation while ${cardLbl(c36)} (${cardData(c36).core}) forms the 3–6 month shift, pivoting into months 6–12 via ${cardLbl(c612)}.`;
+      const p3 = `With ${cardLbl(cEnv)} showing outside allies and pressure, adjusting through ${cardLbl(cStance)} determines how cleanly you cross the turning point.${futureLine ? ` ${futureLine}.` : ''}${transitNote ? ` ${transitNote}.` : ''}`;
+      const p4 = `Your 1–2+ year landing point in ${cardLbl(cOut)} points ${outTone === 'caution' ? 'to a clear need for disciplined pacing' : 'toward durable growth'} — ${cardData(cOut).advice}`;
+      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
     }
     if (lang === 'zh') {
-      const p1 = `放眼未来 1 至 2 年以上来看，${nick}，眼下局面的核心立足于 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面考验。`;
-      const p2 = `第 3–6 个月将由 ${cardLbl(c36)} 带出节奏（${cardData(c36).core}），到第 6–12 个月迎来 ${cardLbl(c612)} 的关键转折；若能以 ${cardLbl(cStance)} 调整姿态，长线盘面会稳步向你倾斜。${futureLine ? ` ${futureLine}。` : ''}${transitNote ? ` ${transitNote}。` : ''}`;
-      const p3 = `1 至 2 年以上的长远落点收在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你早做风险预案' : '长线回馈扎实可期'}，当下关键：${cardData(cOut).advice}`;
-      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+      const p1 = `以 10 张深度全景放眼未来 1 至 2 年以上，${nick}，眼下局面的核心立足于 ${cardLbl(cNow)} 与 ${cardLbl(cCross)} 的正面考验。`;
+      const p2 = `深层根基由 ${cardLbl(cRoot)} 托底，第 3–6 个月将由 ${cardLbl(c36)} 带出节奏（${cardData(c36).core}），到第 6–12 个月迎来 ${cardLbl(c612)} 的关键转折。`;
+      const p3 = `结合外部环境 ${cardLbl(cEnv)}，若能以 ${cardLbl(cStance)} 调整姿态，长线盘面会稳步向你倾斜。${futureLine ? ` ${futureLine}。` : ''}${transitNote ? ` ${transitNote}。` : ''}`;
+      const p4 = `1 至 2 年以上的长远落点收在 ${cardLbl(cOut)}——${outTone === 'caution' ? '提醒你早做风险预案' : '长线回馈扎实可期'}，当下关键：${cardData(cOut).advice}`;
+      return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
     }
-    const p1 = `มองภาพใหญ่ล่วงหน้า 1–2 ปีขึ้นไปนะ${nick} — จุดตั้งต้นของเรื่องนี้วางอยู่บน ${cardLbl(cNow)} โดยมีแรงปะทะหลักที่ ${cardLbl(cCross)} (${fPos[1]})`;
-    const p2 = `ช่วง 3–6 เดือนข้างหน้าเกมจะเริ่มก่อตัวผ่าน ${cardLbl(c36)} (${cardData(c36).core}) ก่อนเข้าจุดเปลี่ยนในเดือนที่ 6–12 ที่ ${cardLbl(c612)} ขณะที่กุญแจคุมจังหวะระยะยาวคือการปรับท่าทีแบบ ${cardLbl(cStance)}${futureLine ? ` (${futureLine})` : ''}${transitNote ? ` · ${transitNote}` : ''}`;
-    const p3 = `ปลายทาง 1–2 ปีขึ้นไปตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้วางแผนปิดความเสี่ยงแต่เนิ่นๆ' : 'ที่เปิดทางเติบโตได้มั่นคงจริงถ้ายืนระยะถึง'} — ${cardData(cOut).advice}`;
-    return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}`, lang);
+    const p1 = `เจาะลึกภาพใหญ่และมองไกลล่วงหน้า 1–2 ปีขึ้นไปนะ${nick} — จุดตั้งต้นของเรื่องนี้วางอยู่บน ${cardLbl(cNow)} โดยมีแรงปะทะหลักที่ ${cardLbl(cCross)} (${fPos[1]})`;
+    const p2 = `รากฐานลึกๆ มาจาก ${cardLbl(cRoot)} ก่อนที่ช่วง 3–6 เดือนข้างหน้าเกมจะเริ่มก่อตัวผ่าน ${cardLbl(c36)} (${cardData(c36).core}) แล้วเข้าจุดเปลี่ยนสำคัญในเดือนที่ 6–12 ที่ ${cardLbl(c612)}`;
+    const p3 = `เมื่อชั่งร่วมกับปัจจัยคนรอบข้าง (${cardLbl(cEnv)}) กุญแจคุมเกมระยะยาวคือการปรับท่าทีแบบ ${cardLbl(cStance)}${futureLine ? ` (${futureLine})` : ''}${transitNote ? ` · ${transitNote}` : ''}`;
+    const p4 = `ปลายทาง 1–2 ปีขึ้นไปตกที่ ${cardLbl(cOut)} ${outTone === 'caution' ? 'ซึ่งเตือนชัดให้วางแผนปิดความเสี่ยงแต่เนิ่นๆ' : 'ที่เปิดทางเติบโตได้มั่นคงจริงถ้ายืนระยะถึง'} — ${cardData(cOut).advice}`;
+    return sanitizeOfflineReply(`${p1}\n\n${p2}\n\n${p3}\n\n${p4}`, lang);
   }
   if (refCards.length === 10) {
     const pickIdx = selectRelevantNatalIndices(topic, intent, q);

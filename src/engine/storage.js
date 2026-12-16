@@ -5,6 +5,45 @@
  */
 const STORAGE_PREFIX = 'sati_account_v1_';
 const GRAPHICS_QUALITY_KEY = 'sati_graphics_quality';
+const DEVICE_SYNC_TOKEN_KEY = 'sati_device_sync_token_v1';
+const VALID_SYNC_TOKEN_RE = /^[a-zA-Z0-9_-]{16,128}$/;
+
+export function getOrCreateDeviceSyncToken() {
+  try {
+    const existing = globalThis.localStorage?.getItem(DEVICE_SYNC_TOKEN_KEY);
+    if (existing && VALID_SYNC_TOKEN_RE.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // ignore storage read error
+  }
+
+  let generated = '';
+  try {
+    if (globalThis.crypto?.getRandomValues) {
+      const bytes = new Uint8Array(18);
+      globalThis.crypto.getRandomValues(bytes);
+      generated = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    generated = '';
+  }
+  if (!generated) {
+    generated = `sati_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  try {
+    globalThis.localStorage?.setItem(DEVICE_SYNC_TOKEN_KEY, generated);
+  } catch {
+    // ignore storage write error
+  }
+  return generated;
+}
+
+export function getStateSyncHeaders(extra = {}) {
+  const token = getOrCreateDeviceSyncToken();
+  return token ? { ...extra, 'x-sati-sync-token': token } : { ...extra };
+}
 
 export function normalizeGraphicsQuality(mode) {
   return mode === 'high' || mode === 'low' ? mode : 'auto';
@@ -146,7 +185,9 @@ export async function loadAccountState(email) {
 
   // 1. Try Backend DB first
   try {
-    const res = await fetch(`/api/sati/state?email=${encodeURIComponent(cleanEmail)}`);
+    const res = await fetch(`/api/sati/state?email=${encodeURIComponent(cleanEmail)}`, {
+      headers: getStateSyncHeaders()
+    });
     if (res.ok) {
       const data = await res.json();
       if (hasUsableRecord(data?.record)) {
@@ -185,7 +226,7 @@ export async function saveAccountState(state) {
   try {
     await fetch('/api/sati/state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email: cleanEmail, record })
     });
   } catch {
@@ -227,7 +268,7 @@ export async function clearAccountState(email, preserveMeta = null) {
   try {
     await fetch('/api/sati/state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email: cleanEmail, record: clearedRecord })
     });
   } catch {
@@ -292,7 +333,7 @@ export async function saveRawAccountRecord(email, record) {
   try {
     await fetch('/api/sati/state', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ email: cleanEmail, record })
     });
   } catch {

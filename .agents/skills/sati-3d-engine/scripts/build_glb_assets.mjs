@@ -490,36 +490,34 @@ function buildSanctuaryRoomGLB() {
   root.name = 'SanctuaryRoom';
 
   const MATS = {
-    tentFloor: { name: 'TentFloorWood', color: '#2b1b14', roughness: 0.88, metalness: 0.05 },
-    tentCarpet: { name: 'TentCarpet', color: '#3b1c36', roughness: 0.92, metalness: 0.03 },
-    tentWall: { name: 'TentWalls', color: '#5c3c2e', roughness: 0.9, metalness: 0.02 },
-    woodFrame: { name: 'TentWoodRibs', color: '#45281a', roughness: 0.82, metalness: 0.08 },
-    curtainRed: { name: 'CurtainBurgundy', color: '#5b1828', roughness: 0.86, metalness: 0.04 },
-    purpleCloth: { name: 'AltarClothPurple', color: '#5b3078', roughness: 0.82, metalness: 0.05 },
-    goldTrim: { name: 'GoldTrim', color: '#dfaf3a', roughness: 0.34, metalness: 0.65 },
-    tapestrySun: { name: 'TapestrySunEye', color: '#ffffff', roughness: 0.85, metalness: 0.04 },
-    tapestryOrb: { name: 'TapestrySacredOrb', color: '#ffffff', roughness: 0.85, metalness: 0.04 },
-    tapestryStar: { name: 'TapestryStarNight', color: '#ffffff', roughness: 0.85, metalness: 0.04 },
-    orbIridescent: { name: 'CrystalOrbIridescent', color: '#ffffff', emissive: '#9478d6', emissiveIntensity: 0.25, roughness: 0.14, metalness: 0.1 },
-    orbCore: { name: 'CrystalOrbCore', color: '#ffd8f0', emissive: '#ffccf9', emissiveIntensity: 1.0, roughness: 0.1 },
-    potionGreen: { name: 'PotionGreen', color: '#2d8a58', emissive: '#1e6e42', emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1 },
-    potionPurple: { name: 'PotionPurple', color: '#6b3896', emissive: '#54267a', emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1 },
-    potionAmber: { name: 'PotionAmber', color: '#bf7c2a', emissive: '#8c5315', emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.1 },
-    clayJar: { name: 'TerracottaJar', color: '#9c7862', roughness: 0.82, metalness: 0.04 },
-    bookLeather: { name: 'BookLeather', color: '#63262e', roughness: 0.78 },
-    waxCandle: { name: 'CandleWax', color: '#f2e8d5', roughness: 0.68 },
-    flameMat: { name: 'CandleFlame', color: '#ffcf5c', emissive: '#ffaa2e', emissiveIntensity: 1.2, roughness: 0.1 }
+    tentFloor: { name: 'TentFloorWood', color: '#3a2319', roughness: 0.86, metalness: 0.05 },
+    tentCarpet: { name: 'TentCarpet', color: '#572238', roughness: 0.90, metalness: 0.03 },
+    tentWall: { name: 'TentWalls', color: '#ffffff', roughness: 0.88, metalness: 0.02 },
+    woodFrame: { name: 'TentWoodRibs', color: '#5c3825', roughness: 0.78, metalness: 0.06 },
+    curtainRed: { name: 'CurtainBurgundy', color: '#6b2137', roughness: 0.84, metalness: 0.04 },
+    ivoryCloth: { name: 'AltarClothIvory', color: '#e8dac5', roughness: 0.80, metalness: 0.04 },
+    goldTrim: { name: 'GoldTrim', color: '#dfc074', roughness: 0.32, metalness: 0.68 },
+    tapestrySun: { name: 'TapestrySunEye', color: '#ffffff', roughness: 0.84, metalness: 0.04 },
+    tapestryOrb: { name: 'TapestrySacredOrb', color: '#ffffff', roughness: 0.84, metalness: 0.04 },
+    tapestryStar: { name: 'TapestryStarNight', color: '#ffffff', roughness: 0.84, metalness: 0.04 },
+    potionGreen: { name: 'PotionCeladon', color: '#6ba38d', emissive: '#3f705d', emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.1 },
+    potionPurple: { name: 'PotionRoseQuartz', color: '#c4788c', emissive: '#8a4457', emissiveIntensity: 0.25, roughness: 0.22, metalness: 0.1 },
+    potionAmber: { name: 'PotionAmber', color: '#d4923a', emissive: '#9c6318', emissiveIntensity: 0.32, roughness: 0.24, metalness: 0.1 },
+    clayJar: { name: 'TerracottaJar', color: '#a8836c', roughness: 0.80, metalness: 0.04 },
+    bookLeather: { name: 'BookLeather', color: '#6b2836', roughness: 0.78 },
+    waxCandle: { name: 'CandleWax', color: '#f7efe0', roughness: 0.64 },
+    flameMat: { name: 'CandleFlame', color: '#ffe082', emissive: '#ffb84d', emissiveIntensity: 1.25, roughness: 0.12 }
   };
 
-  // Floor & Woven Carpet
+  // Floor & Warm Rose-Burgundy Woven Carpet
   const floorParts = [
-    { geo: new THREE.CylinderGeometry(9.5, 9.5, 0.16, 12), pos: [0, -0.08, -1.0], vc: { color: '#2a1a14', jitter: 0.03 } }
+    { geo: new THREE.CylinderGeometry(9.5, 9.5, 0.16, 12), pos: [0, -0.08, -1.0], vc: { color: '#3a2319', jitter: 0.03 } }
   ];
   const carpetParts = [
-    { geo: new THREE.CylinderGeometry(4.2, 4.2, 0.03, 12), pos: [0, 0.015, -0.4], vc: { color: '#3b1b36', jitter: 0.05 } }
+    { geo: new THREE.CylinderGeometry(4.2, 4.2, 0.03, 12), pos: [0, 0.015, -0.4], vc: { color: '#572238', jitter: 0.04 } }
   ];
 
-  // Octagonal Wooden Tent Frame & Warm Canvas Tent Walls
+  // Octagonal Walnut Pavilion Frame, Arches & Twilight Starlit Canopy
   const tentWallParts = [];
   const woodParts = [];
   const tentRadius = 6.4;
@@ -534,12 +532,19 @@ function buildSanctuaryRoomGLB() {
     const x2 = Math.cos(a2) * tentRadius;
     const z2 = Math.sin(a2) * tentRadius - 1.2;
 
-    // Vertical wooden tent post at corner
-    woodParts.push({
-      geo: new THREE.CylinderGeometry(0.11, 0.13, wallH, 6),
-      pos: [x1, wallH / 2, z1],
-      vc: { color: '#45281a', jitter: 0.05 }
-    });
+    // Vertical walnut pavilion corner post + base plinth
+    woodParts.push(
+      {
+        geo: new THREE.CylinderGeometry(0.115, 0.135, wallH, 7),
+        pos: [x1, wallH / 2, z1],
+        vc: { color: '#5c3825', jitter: 0.045 }
+      },
+      {
+        geo: new THREE.CylinderGeometry(0.17, 0.19, 0.24, 7),
+        pos: [x1, 0.12, z1],
+        vc: { color: '#4a2c1c', jitter: 0.04 }
+      }
+    );
 
     // Diagonal roof rafter beam to peak
     const midX = (x1 - 0) * 0.5;
@@ -551,20 +556,20 @@ function buildSanctuaryRoomGLB() {
     const qBeam = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), beamDir);
     const eBeam = new THREE.Euler().setFromQuaternion(qBeam);
     woodParts.push({
-      geo: new THREE.CylinderGeometry(0.08, 0.1, len, 6),
+      geo: new THREE.CylinderGeometry(0.085, 0.105, len, 6),
       pos: [midX, (wallH + roofPeakY) / 2, midZ],
       rot: [eBeam.x, eBeam.y, eBeam.z],
-      vc: { color: '#3d2216', jitter: 0.05 }
+      vc: { color: '#4e2e1d', jitter: 0.045 }
     });
 
     // Horizontal octagonal cornice cross-beam linking tent top wall joints
     const segLenBeam = Math.hypot(x2 - x1, z2 - z1);
     const segRotBeam = Math.atan2(x2 - x1, z2 - z1) + Math.PI / 2;
     woodParts.push({
-      geo: new THREE.BoxGeometry(segLenBeam + 0.12, 0.14, 0.16),
+      geo: new THREE.BoxGeometry(segLenBeam + 0.12, 0.15, 0.17),
       pos: [(x1 + x2) / 2, wallH - 0.06, (z1 + z2) / 2],
       rot: [0, segRotBeam, 0],
-      vc: { color: '#3f2417', jitter: 0.05 }
+      vc: { color: '#52301e', jitter: 0.045 }
     });
 
     // Wall panel (leave front camera opening open so camera never clips!)
@@ -578,9 +583,30 @@ function buildSanctuaryRoomGLB() {
         pos: [(x1 + x2) / 2, wallH / 2, (z1 + z2) / 2],
         rot: [0, segRotY, 0]
       });
+      // Walnut mid-rail wainscoting & arched pavilion braces
+      woodParts.push(
+        {
+          geo: new THREE.BoxGeometry(segLenBeam + 0.04, 0.11, 0.14),
+          pos: [(x1 + x2) / 2, 1.56, (z1 + z2) / 2],
+          rot: [0, segRotBeam, 0],
+          vc: { color: '#4a2b1b', jitter: 0.04 }
+        },
+        {
+          geo: new THREE.BoxGeometry(segLenBeam * 0.44, 0.09, 0.11),
+          pos: [x1 * 0.72 + x2 * 0.28, wallH - 0.56, z1 * 0.72 + z2 * 0.28],
+          rot: [0, segRotBeam, 0.52],
+          vc: { color: '#5c3825', jitter: 0.04 }
+        },
+        {
+          geo: new THREE.BoxGeometry(segLenBeam * 0.44, 0.09, 0.11),
+          pos: [x1 * 0.28 + x2 * 0.72, wallH - 0.56, z1 * 0.28 + z2 * 0.72],
+          rot: [0, segRotBeam, -0.52],
+          vc: { color: '#5c3825', jitter: 0.04 }
+        }
+      );
     }
 
-    // Sloped tent ceiling canopy triangle
+    // Sloped pavilion roof canopy triangle (UV v in [0.56..1.0] maps cleanly to twilight starlit sky)
     const roofGeo = new THREE.BufferGeometry();
     const verts = new Float32Array([
       x1, wallH, z1,
@@ -588,81 +614,98 @@ function buildSanctuaryRoomGLB() {
       0, roofPeakY, -1.2
     ]);
     roofGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-    roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2));
+    roofGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0.56, 1, 0.56, 0.5, 1.0], 2));
     roofGeo.computeVertexNormals();
     tentWallParts.push({ geo: roofGeo, pos: [0, 0, 0] });
   }
 
-  // Heavy Burgundy Framed Curtains Left & Right (matching media_1794626916630_0f3a7cff.jpg!)
+  // Soft Warm Ivory & Wine-Burgundy Framed Curtains Left & Right
   const curtainParts = [];
   const goldParts = [
-    { geo: new THREE.TorusGeometry(2.8, 0.04, 6, 24), pos: [0, 0.03, -0.4], rot: [Math.PI / 2, 0, 0], vc: { color: '#d4a63a', jitter: 0.04 } },
-    // Carved wooden peak medallion ring at tent apex
-    { geo: new THREE.CylinderGeometry(0.38, 0.48, 0.22, 8), pos: [0, roofPeakY - 0.15, -1.2], vc: { color: '#cf9e32', jitter: 0.05 } }
+    { geo: new THREE.TorusGeometry(2.8, 0.032, 6, 24), pos: [0, 0.03, -0.4], rot: [Math.PI / 2, 0, 0], vc: { color: '#dfc074', jitter: 0.04 } },
+    // Carved walnut & champagne-gold peak medallion ring at pavilion apex
+    { geo: new THREE.CylinderGeometry(0.42, 0.52, 0.20, 8), pos: [0, roofPeakY - 0.15, -1.2], vc: { color: '#dfc074', jitter: 0.04 } }
   ];
 
+  // Twin Hanging Brass Sanctuary Lanterns framing Archmage Sati (no extra PointLight)
   [-1, 1].forEach((side) => {
-    // Draped curtain sheet pulled to the side framing the tent view without blocking cards/orbs
+    const lx = side * 2.15;
+    const ly = 2.86;
+    const lz = -3.85;
+    goldParts.push(
+      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.72, 5), pos: [lx, ly + 0.55, lz], vc: { color: '#c89e48', jitter: 0.03 } },
+      { geo: new THREE.ConeGeometry(0.18, 0.14, 6), pos: [lx, ly + 0.20, lz], vc: { color: '#d4ab54', jitter: 0.04 } },
+      { geo: new THREE.CylinderGeometry(0.13, 0.11, 0.04, 6), pos: [lx, ly - 0.14, lz], vc: { color: '#d4ab54', jitter: 0.04 } }
+    );
+    root.add(createMeshNode(
+      `LanternGlow_${side < 0 ? 'L' : 'R'}`,
+      [{ geometry: new THREE.CylinderGeometry(0.11, 0.095, 0.28, 6), material: MATS.flameMat }],
+      [lx, ly + 0.01, lz]
+    ));
+  });
+
+  [-1, 1].forEach((side) => {
+    // Draped curtain sheet pulled to the side framing the pavilion view without darkening edges
     const curtainGeo = createSculptedLoft([
-      { y: 4.55, rx: 0.54, rz: 0.44, waveAmp: 0.06, waveFreq: 6 },
-      { y: 3.15, rx: 0.46, rz: 0.39, waveAmp: 0.08, waveFreq: 6 },
-      { y: 1.92, rx: 0.26, rz: 0.24, waveAmp: 0.04, waveFreq: 5 }, // cinched tie-back waist
-      { y: 0.92, rx: 0.52, rz: 0.43, waveAmp: 0.09, waveFreq: 6 },
-      { y: 0.0, rx: 0.66, rz: 0.50, waveAmp: 0.10, waveFreq: 6 }
+      { y: 4.55, rx: 0.52, rz: 0.42, waveAmp: 0.055, waveFreq: 6 },
+      { y: 3.15, rx: 0.44, rz: 0.37, waveAmp: 0.075, waveFreq: 6 },
+      { y: 1.92, rx: 0.25, rz: 0.23, waveAmp: 0.038, waveFreq: 5 },
+      { y: 0.92, rx: 0.50, rz: 0.41, waveAmp: 0.085, waveFreq: 6 },
+      { y: 0.0, rx: 0.64, rz: 0.48, waveAmp: 0.095, waveFreq: 6 }
     ], 12, false, false);
     curtainParts.push({
       geo: curtainGeo,
-      pos: [side * 2.74, 0, -0.18],
+      pos: [side * 2.86, 0, -0.22],
       rot: [0, -side * 0.28, side * 0.07],
-      vc: { color: '#5e1829', jitter: 0.06, yGrad: 0.015 }
+      vc: { color: '#6b2137', jitter: 0.05, yGrad: 0.02 }
     });
-    // Sculpted double gold tie-back cuff + tassel finial around curtain waist
+    // Sculpted champagne-gold tie-back cuff + tassel finial around curtain waist
     goldParts.push(
       {
-        geo: new THREE.CylinderGeometry(0.30, 0.28, 0.13, 8),
-        pos: [side * 2.67, 1.92, -0.18],
+        geo: new THREE.CylinderGeometry(0.28, 0.26, 0.11, 8),
+        pos: [side * 2.79, 1.92, -0.22],
         rot: [0, 0, side * 0.07],
-        vc: { color: '#dfb140', jitter: 0.05 }
+        vc: { color: '#dfc074', jitter: 0.04 }
       },
       {
-        geo: new THREE.OctahedronGeometry(0.06, 0),
-        pos: [side * 2.42, 1.76, -0.18],
-        vc: { color: '#ebb948', jitter: 0.04 }
+        geo: new THREE.OctahedronGeometry(0.055, 0),
+        pos: [side * 2.55, 1.76, -0.22],
+        vc: { color: '#ebd088', jitter: 0.04 }
       }
     );
   });
 
-  // 3 Hanging Mystical Tapestries Behind Sati (UV-mapped canvas artwork!)
+  // 3 Hanging Mystical Tapestries Framing Sati symmetrically (UV-mapped canvas artwork!)
   const tapestrySunNode = createMeshNode('TapestryLeft', [
-    { geometry: createDrapedClothSheet(1.55, 1.5, 2.55, 6, 4, 0.035, 0.04), material: MATS.tapestrySun }
-  ], [-2.55, 1.45, -5.05], [0, 0.38, 0]);
+    { geometry: createDrapedClothSheet(1.52, 1.48, 2.48, 6, 4, 0.032, 0.04), material: MATS.tapestrySun }
+  ], [-2.75, 1.52, -4.95], [0, 0.42, 0]);
 
   const tapestryOrbNode = createMeshNode('TapestryCenter', [
-    { geometry: createDrapedClothSheet(1.75, 1.7, 2.75, 6, 4, 0.035, 0.04), material: MATS.tapestryOrb }
-  ], [-0.85, 1.55, -5.75], [0, 0.12, 0]);
+    { geometry: createDrapedClothSheet(1.75, 1.70, 2.68, 6, 4, 0.032, 0.04), material: MATS.tapestryOrb }
+  ], [0.0, 1.66, -5.85], [0, 0.0, 0]);
 
   const tapestryStarNode = createMeshNode('TapestryRight', [
-    { geometry: createDrapedClothSheet(1.85, 1.8, 2.8, 6, 4, 0.035, 0.04), material: MATS.tapestryStar }
-  ], [1.65, 1.52, -5.45], [0, -0.28, 0]);
+    { geometry: createDrapedClothSheet(1.52, 1.48, 2.48, 6, 4, 0.032, 0.04), material: MATS.tapestryStar }
+  ], [2.75, 1.52, -4.95], [0, -0.42, 0]);
 
   root.add(tapestrySunNode, tapestryOrbNode, tapestryStarNode);
 
-  // Tapestry hanging wooden rods + gold finials
+  // Tapestry hanging walnut rods + champagne-gold finials
   [
-    { p: [-2.55, 4.02, -5.05], ry: 0.38, w: 1.85 },
-    { p: [-0.85, 4.32, -5.75], ry: 0.12, w: 2.05 },
-    { p: [1.65, 4.34, -5.45], ry: -0.28, w: 2.15 }
+    { p: [-2.75, 4.02, -4.95], ry: 0.42, w: 1.82 },
+    { p: [0.0, 4.36, -5.85], ry: 0.0, w: 2.05 },
+    { p: [2.75, 4.02, -4.95], ry: -0.42, w: 1.82 }
   ].forEach(({ p, ry, w }) => {
     woodParts.push({
-      geo: new THREE.CylinderGeometry(0.04, 0.04, w, 6),
+      geo: new THREE.CylinderGeometry(0.038, 0.038, w, 6),
       pos: p,
       rot: [0, ry, Math.PI / 2],
-      vc: { color: '#5c3622', jitter: 0.04 }
+      vc: { color: '#613c28', jitter: 0.04 }
     });
   });
 
-  // Side Wooden Tables / Bookshelf Altars + Potion Bottles + Clay Jar + Candles
-  const purpleClothParts = [];
+  // Side Walnut Tables / Bookshelf Altars + Potion Flasks + Clay Jar + Candles
+  const ivoryClothParts = [];
   const potionGreenParts = [];
   const potionPurpleParts = [];
   const potionAmberParts = [];
@@ -670,11 +713,11 @@ function buildSanctuaryRoomGLB() {
   const bookParts = [];
   const waxParts = [];
 
-  // Left Side Carved Cabinet Altar (Corner Posts, Recessed Panel, Purple Runner, Potion Flasks, Amphora)
+  // Left Side Carved Walnut Altar (Corner Posts, Recessed Panel, Warm Ivory Runner, Potion Flasks, Amphora)
   woodParts.push(
-    { geo: new THREE.BoxGeometry(1.36, 1.32, 0.86), pos: [-2.65, 0.66, -1.65], rot: [0, 0.42, 0], vc: { color: '#3b2014', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(1.56, 0.11, 1.06), pos: [-2.65, 1.375, -1.65], rot: [0, 0.42, 0], vc: { color: '#593422', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(1.50, 0.14, 0.98), pos: [-2.65, 0.07, -1.65], rot: [0, 0.42, 0], vc: { color: '#361d11', jitter: 0.04 } }
+    { geo: new THREE.BoxGeometry(1.36, 1.32, 0.86), pos: [-2.65, 0.66, -1.65], rot: [0, 0.42, 0], vc: { color: '#4d2e1e', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(1.56, 0.11, 1.06), pos: [-2.65, 1.375, -1.65], rot: [0, 0.42, 0], vc: { color: '#633d28', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(1.50, 0.14, 0.98), pos: [-2.65, 0.07, -1.65], rot: [0, 0.42, 0], vc: { color: '#45281a', jitter: 0.04 } }
   );
   // Corner carved pillars on Left Altar
   [[-0.64, -0.39], [0.64, -0.39], [-0.64, 0.39], [0.64, 0.39]].forEach(([ox, oz]) => {
@@ -683,55 +726,54 @@ function buildSanctuaryRoomGLB() {
     woodParts.push({
       geo: new THREE.CylinderGeometry(0.065, 0.075, 1.28, 6),
       pos: [-2.65 + ox * cosR + oz * sinR, 0.68, -1.65 - ox * sinR + oz * cosR],
-      vc: { color: '#4d2d1d', jitter: 0.05 }
+      vc: { color: '#5c3825', jitter: 0.04 }
     });
   });
-  purpleClothParts.push({
+  ivoryClothParts.push({
     geo: createDrapedClothSheet(1.36, 1.42, 0.56, 6, 3, 0.025, 0.02),
     pos: [-2.43, 0.88, -1.21],
     rot: [0, 0.42, 0],
-    vc: { color: '#6b378f', jitter: 0.06 }
+    vc: { color: '#e8dac5', jitter: 0.04 }
   });
-  purpleClothParts.push({
+  ivoryClothParts.push({
     geo: new THREE.BoxGeometry(1.42, 0.04, 0.96),
     pos: [-2.65, 1.44, -1.65],
     rot: [0, 0.42, 0],
-    vc: { color: '#753d9c', jitter: 0.06 }
+    vc: { color: '#efe2cc', jitter: 0.04 }
   });
   goldParts.push(
-    { geo: new THREE.ConeGeometry(0.045, 0.13, 6), pos: [-3.02, 0.78, -0.96], vc: { color: '#dfaf3a', jitter: 0.04 } },
-    { geo: new THREE.ConeGeometry(0.045, 0.13, 6), pos: [-1.88, 0.78, -1.48], vc: { color: '#dfaf3a', jitter: 0.04 } }
+    { geo: new THREE.ConeGeometry(0.045, 0.13, 6), pos: [-3.02, 0.78, -0.96], vc: { color: '#dfc074', jitter: 0.04 } },
+    { geo: new THREE.ConeGeometry(0.045, 0.13, 6), pos: [-1.88, 0.78, -1.48], vc: { color: '#dfc074', jitter: 0.04 } }
   );
 
-  // Right Side Open-Shelf Bookshelf (Back Frame, Side Uprights, Mid Shelf, Purple Runner, Books, Candles, Flasks)
+  // Right Side Open-Shelf Bookshelf (Back Frame, Side Uprights, Mid Shelf, Warm Ivory Runner, Books, Candles, Flasks)
   woodParts.push(
-    // Back panel + side uprights + base plinth + mid shelf + beveled crown top
-    { geo: new THREE.BoxGeometry(1.62, 1.54, 0.09), pos: [2.88, 0.77, -1.94], rot: [0, -0.42, 0], vc: { color: '#331c12', jitter: 0.04 } },
-    { geo: new THREE.BoxGeometry(0.11, 1.54, 0.72), pos: [2.09, 0.77, -1.34], rot: [0, -0.42, 0], vc: { color: '#452819', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(0.11, 1.54, 0.72), pos: [3.41, 0.77, -1.94], rot: [0, -0.42, 0], vc: { color: '#452819', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(1.66, 0.12, 0.74), pos: [2.75, 0.14, -1.65], rot: [0, -0.42, 0], vc: { color: '#3d2215', jitter: 0.04 } },
-    { geo: new THREE.BoxGeometry(1.56, 0.09, 0.68), pos: [2.75, 0.80, -1.65], rot: [0, -0.42, 0], vc: { color: '#4c2c1c', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(1.78, 0.11, 0.84), pos: [2.75, 1.58, -1.65], rot: [0, -0.42, 0], vc: { color: '#5c3623', jitter: 0.05 } }
+    { geo: new THREE.BoxGeometry(1.62, 1.54, 0.09), pos: [2.88, 0.77, -1.94], rot: [0, -0.42, 0], vc: { color: '#452819', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(0.11, 1.54, 0.72), pos: [2.09, 0.77, -1.34], rot: [0, -0.42, 0], vc: { color: '#573320', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(0.11, 1.54, 0.72), pos: [3.41, 0.77, -1.94], rot: [0, -0.42, 0], vc: { color: '#573320', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(1.66, 0.12, 0.74), pos: [2.75, 0.14, -1.65], rot: [0, -0.42, 0], vc: { color: '#4e2d1d', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(1.56, 0.09, 0.68), pos: [2.75, 0.80, -1.65], rot: [0, -0.42, 0], vc: { color: '#5c3824', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(1.78, 0.11, 0.84), pos: [2.75, 1.58, -1.65], rot: [0, -0.42, 0], vc: { color: '#69412b', jitter: 0.04 } }
   );
-  purpleClothParts.push(
+  ivoryClothParts.push(
     {
       geo: new THREE.BoxGeometry(0.74, 0.04, 0.84),
       pos: [2.85, 1.64, -1.69],
       rot: [0, -0.42, 0],
-      vc: { color: '#753d9c', jitter: 0.06 }
+      vc: { color: '#efe2cc', jitter: 0.04 }
     },
     {
       geo: createDrapedClothSheet(0.68, 0.68, 0.52, 5, 2, 0.018, 0.02),
       pos: [2.67, 1.15, -1.31],
       rot: [0, -0.42, 0],
-      vc: { color: '#69348b', jitter: 0.06 }
+      vc: { color: '#e5d5be', jitter: 0.04 }
     }
   );
 
-  // Sculpted Hardcover Spellbooks inside Right Open Bookshelf (Lower & Upper tiers + Gold Spine Bands!)
+  // Sculpted Hardcover Books inside Right Open Bookshelf (Warm Burgundy, Espresso, Ivory & Indigo Leather)
   const cosB = Math.cos(-0.42);
   const sinB = Math.sin(-0.42);
-  const bookColors = ['#6e2833', '#2a566b', '#4b2a5e', '#754122', '#265c45', '#5a2232', '#233b66'];
+  const bookColors = ['#6e2839', '#384666', '#5a2b3c', '#7a4b2c', '#4a5c52', '#642435', '#d4c3a8'];
   for (let b = 0; b < 7; b++) {
     const lx = -0.48 + b * 0.14;
     const hBook = 0.42 + (b % 3) * 0.06;
@@ -744,13 +786,13 @@ function buildSanctuaryRoomGLB() {
       geo: new THREE.BoxGeometry(wBook, hBook, 0.42),
       pos: [bx, by, bz],
       rot: [0, -0.42, tilt],
-      vc: { color: bookColors[b], jitter: 0.06 }
+      vc: { color: bookColors[b], jitter: 0.05 }
     });
     goldParts.push({
       geo: new THREE.BoxGeometry(wBook + 0.008, 0.045, 0.43),
       pos: [bx, by + hBook * 0.24, bz],
       rot: [0, -0.42, tilt],
-      vc: { color: '#d8aa38', jitter: 0.04 }
+      vc: { color: '#dfc074', jitter: 0.04 }
     });
   }
 
@@ -771,11 +813,10 @@ function buildSanctuaryRoomGLB() {
     { y: 0.52, rx: 0.02, rz: 0.02 }
   ], 6, true, true);
 
-  potionGreenParts.push({ geo: bottleGeo, pos: [-2.95, 1.46, -1.95], vc: { color: '#2b8a58', jitter: 0.08 } });
-  potionPurpleParts.push({ geo: bottleGeo, pos: [-2.42, 1.46, -1.98], scale: [0.85, 1.15, 0.85], vc: { color: '#763da8', jitter: 0.08 } });
-  potionAmberParts.push({ geo: bottleGeo, pos: [2.30, 1.66, -1.78], scale: [0.85, 0.94, 0.85], vc: { color: '#c9842c', jitter: 0.08 } });
-  potionPurpleParts.push({ geo: decanterGeo, pos: [2.56, 1.66, -1.86], scale: [0.88, 0.96, 0.88], vc: { color: '#7f44b8', jitter: 0.08 } });
-  // Cork stoppers on left/right bottles
+  potionGreenParts.push({ geo: bottleGeo, pos: [-2.95, 1.46, -1.95], vc: { color: '#6ba38d', jitter: 0.06 } });
+  potionPurpleParts.push({ geo: bottleGeo, pos: [-2.42, 1.46, -1.98], scale: [0.85, 1.15, 0.85], vc: { color: '#c4788c', jitter: 0.06 } });
+  potionAmberParts.push({ geo: bottleGeo, pos: [2.30, 1.66, -1.78], scale: [0.85, 0.94, 0.85], vc: { color: '#d4923a', jitter: 0.06 } });
+  potionPurpleParts.push({ geo: decanterGeo, pos: [2.56, 1.66, -1.86], scale: [0.88, 0.96, 0.88], vc: { color: '#cc8899', jitter: 0.06 } });
   [
     [-2.95, 1.90, -1.95],
     [-2.42, 1.96, -1.98],
@@ -784,7 +825,7 @@ function buildSanctuaryRoomGLB() {
     woodParts.push({
       geo: new THREE.CylinderGeometry(0.042, 0.036, 0.075, 6),
       pos: [cx, cy, cz],
-      vc: { color: '#9c6e44', jitter: 0.05 }
+      vc: { color: '#9c6e44', jitter: 0.04 }
     });
   });
 
@@ -795,40 +836,40 @@ function buildSanctuaryRoomGLB() {
     { y: 0.58, rx: 0.28, rz: 0.28 },
     { y: 0.68, rx: 0.32, rz: 0.32 }
   ], 10, true, false);
-  clayParts.push({ geo: jarGeo, pos: [-3.1, 0.0, 0.15], vc: { color: '#9c7862', jitter: 0.06 } });
-  potionGreenParts.push({ geo: bottleGeo, pos: [-2.52, 0.0, 0.36], scale: [0.72, 0.86, 0.72], vc: { color: '#2b8a58', jitter: 0.08 } });
-  potionPurpleParts.push({ geo: decanterGeo, pos: [-2.28, 0.0, 0.22], scale: [0.68, 0.78, 0.68], vc: { color: '#6b3896', jitter: 0.08 } });
+  clayParts.push({ geo: jarGeo, pos: [-3.1, 0.0, 0.15], vc: { color: '#a8836c', jitter: 0.05 } });
+  potionGreenParts.push({ geo: bottleGeo, pos: [-2.52, 0.0, 0.36], scale: [0.72, 0.86, 0.72], vc: { color: '#6ba38d', jitter: 0.06 } });
+  potionPurpleParts.push({ geo: decanterGeo, pos: [-2.28, 0.0, 0.22], scale: [0.68, 0.78, 0.68], vc: { color: '#c4788c', jitter: 0.06 } });
 
   // Side Shelf Dripping Candles + Brass Saucers (Right Shelf)
   const shelfCandles = [
-    { x: 3.05, y: 1.66, z: -1.55, h: 0.40, r: 0.058 },
-    { x: 3.22, y: 1.66, z: -1.42, h: 0.28, r: 0.050 },
-    { x: 2.94, y: 1.66, z: -1.40, h: 0.18, r: 0.045 }
+    { x: 3.05, y: 1.66, z: -1.55, h: 0.40, r: 0.052 },
+    { x: 3.22, y: 1.66, z: -1.42, h: 0.28, r: 0.046 },
+    { x: 2.94, y: 1.66, z: -1.40, h: 0.18, r: 0.042 }
   ];
   shelfCandles.forEach((sc, idx) => {
     goldParts.push({
       geo: new THREE.CylinderGeometry(sc.r * 1.45, sc.r * 1.65, 0.03, 7),
       pos: [sc.x, sc.y + 0.015, sc.z],
-      vc: { color: '#c8962e', jitter: 0.04 }
+      vc: { color: '#d4ab54', jitter: 0.04 }
     });
     waxParts.push(
       {
         geo: new THREE.CylinderGeometry(sc.r * 0.88, sc.r * 1.12, sc.h, 7),
         pos: [sc.x, sc.y + sc.h / 2 + 0.02, sc.z],
-        vc: { color: '#f3ead8', jitter: 0.04 }
+        vc: { color: '#f7efe0', jitter: 0.03 }
       },
       {
         geo: new THREE.CylinderGeometry(sc.r * 1.25, sc.r * 1.32, 0.035, 7),
         pos: [sc.x, sc.y + sc.h * 0.88 + 0.02, sc.z],
-        vc: { color: '#efe1c6', jitter: 0.04 }
+        vc: { color: '#f0e3cb', jitter: 0.03 }
       }
     );
     root.add(createMeshNode(
       `ShelfFlame_${idx}`,
-      [{ geometry: new THREE.OctahedronGeometry(0.055, 0), material: MATS.flameMat }],
+      [{ geometry: new THREE.OctahedronGeometry(0.052, 0), material: MATS.flameMat }],
       [sc.x, sc.y + sc.h + 0.08, sc.z],
       [0, 0, 0],
-      [0.8, 1.5, 0.8]
+      [0.75, 1.55, 0.75]
     ));
   });
 
@@ -838,7 +879,7 @@ function buildSanctuaryRoomGLB() {
     { geometry: mergeParts(tentWallParts), material: MATS.tentWall },
     { geometry: mergeParts(woodParts), material: MATS.woodFrame },
     { geometry: mergeParts(curtainParts), material: MATS.curtainRed },
-    { geometry: mergeParts(purpleClothParts), material: MATS.purpleCloth },
+    { geometry: mergeParts(ivoryClothParts), material: MATS.ivoryCloth },
     { geometry: mergeParts(goldParts), material: MATS.goldTrim },
     { geometry: mergeParts(potionGreenParts), material: MATS.potionGreen },
     { geometry: mergeParts(potionPurpleParts), material: MATS.potionPurple },
@@ -860,26 +901,28 @@ function buildDivinationTableGLB() {
   root.name = 'DivinationTable';
 
   const MATS = {
-    woodCarved: { name: 'TableWoodCarved', color: '#472a1c', roughness: 0.78, metalness: 0.08 },
-    woodDark: { name: 'TableWoodDark', color: '#2b1810', roughness: 0.85, metalness: 0.05 },
-    velvetTop: { name: 'TableVelvet', color: '#ffffff', roughness: 0.9, metalness: 0.04 },
-    velvetDrape: { name: 'TableVelvetDrape', color: '#45152b', roughness: 0.88, metalness: 0.04 },
-    goldBright: { name: 'TableGold', color: '#dfb13f', roughness: 0.34, metalness: 0.65 },
-    brassMetal: { name: 'BrassCandelabra', color: '#b58426', roughness: 0.4, metalness: 0.6 },
-    waxCandle: { name: 'CandleWax', color: '#f3ead8', roughness: 0.68 },
-    flameMat: { name: 'CandleFlame', color: '#ffcf5c', emissive: '#ffaa2e', emissiveIntensity: 1.25, roughness: 0.1 },
-    orbIridescent: { name: 'CrystalOrbIridescent', color: '#ffffff', emissive: '#9478d6', emissiveIntensity: 0.25, roughness: 0.14, metalness: 0.1 },
-    orbCore: { name: 'CrystalOrbCore', color: '#ffd8f0', emissive: '#ffccf9', emissiveIntensity: 1.0, roughness: 0.1 }
+    woodCarved: { name: 'TableWoodCarved', color: '#5b3624', roughness: 0.76, metalness: 0.06 },
+    woodDark: { name: 'TableWoodDark', color: '#432618', roughness: 0.82, metalness: 0.05 },
+    velvetTop: { name: 'TableVelvet', color: '#ffffff', roughness: 0.88, metalness: 0.04 },
+    velvetDrape: { name: 'TableVelvetDrape', color: '#5d1d34', roughness: 0.86, metalness: 0.04 },
+    goldBright: { name: 'TableGold', color: '#dfc074', roughness: 0.30, metalness: 0.72 },
+    brassMetal: { name: 'BrassCandelabra', color: '#c89c48', roughness: 0.36, metalness: 0.66 },
+    waxCandle: { name: 'CandleWax', color: '#f7efe0', roughness: 0.64 },
+    flameMat: { name: 'CandleFlame', color: '#ffe082', emissive: '#ffb84d', emissiveIntensity: 1.2, roughness: 0.1 },
+    orbIridescent: { name: 'CrystalOrbIridescent', color: '#fffaf0', emissive: '#e8b468', emissiveIntensity: 0.22, roughness: 0.08, metalness: 0.06 },
+    orbCore: { name: 'CrystalOrbCore', color: '#fff6de', emissive: '#ffd984', emissiveIntensity: 1.0, roughness: 0.1 }
   };
 
   const woodParts = [
-    { geo: new THREE.CylinderGeometry(2.38, 2.26, 0.16, 8), pos: [0, 0.86, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#472a1c', jitter: 0.04 } },
-    { geo: new THREE.CylinderGeometry(0.58, 0.92, 0.78, 8), pos: [0, 0.39, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#3b2116', jitter: 0.05 } }
+    { geo: new THREE.CylinderGeometry(2.38, 2.26, 0.16, 8), pos: [0, 0.86, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#5b3624', jitter: 0.04 } },
+    { geo: new THREE.CylinderGeometry(2.44, 2.38, 0.075, 8), pos: [0, 0.94, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#633c28', jitter: 0.035 } },
+    { geo: new THREE.CylinderGeometry(0.58, 0.92, 0.78, 8), pos: [0, 0.39, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#4b2b1b', jitter: 0.04 } }
   ];
   const darkWoodParts = [];
   const velvetDrapeParts = [];
   const goldParts = [
-    { geo: new THREE.CylinderGeometry(2.43, 2.43, 0.05, 8), pos: [0, 0.94, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#dfaf3a', jitter: 0.04 } }
+    // Sleek recessed brushed champagne-gold bevel inlay fillet around walnut rim
+    { geo: new THREE.CylinderGeometry(2.35, 2.35, 0.022, 8), pos: [0, 0.968, 0], rot: [0, Math.PI / 8, 0], vc: { color: '#dfc074', jitter: 0.03 } }
   ];
 
   // Carved Octagonal Apron Panels, Corner Tassels & Velvet Overhang Drape
@@ -887,55 +930,54 @@ function buildDivinationTableGLB() {
     const cornerA = (i * Math.PI) / 4 + Math.PI / 8;
     const faceA = (i * Math.PI) / 4;
 
-    // 8 Carved wooden legs
+    // 8 Carved walnut legs
     const lx = Math.cos(cornerA) * 2.02;
     const lz = Math.sin(cornerA) * 2.02;
     darkWoodParts.push({
       geo: new THREE.CylinderGeometry(0.12, 0.085, 0.82, 6),
       pos: [lx, 0.41, lz],
-      vc: { color: '#2b1810', jitter: 0.04 }
+      vc: { color: '#432618', jitter: 0.04 }
     });
     goldParts.push({
-      geo: new THREE.CylinderGeometry(0.1, 0.11, 0.1, 6),
-      pos: [lx, 0.06, lz],
-      vc: { color: '#c9972e', jitter: 0.04 }
+      geo: new THREE.CylinderGeometry(0.1, 0.11, 0.09, 6),
+      pos: [lx, 0.055, lz],
+      vc: { color: '#d4ab54', jitter: 0.04 }
     });
 
-    // Hanging corner gold tassel & bead
+    // Refined champagne-gold corner accent bead & tassel
     const tx = Math.cos(cornerA) * 2.34;
     const tz = Math.sin(cornerA) * 2.34;
     goldParts.push(
-      { geo: new THREE.OctahedronGeometry(0.055, 0), pos: [tx, 0.72, tz], vc: { color: '#e5b845', jitter: 0.05 } },
-      { geo: new THREE.ConeGeometry(0.052, 0.16, 6), pos: [tx, 0.61, tz], vc: { color: '#d4a02e', jitter: 0.05 } }
+      { geo: new THREE.OctahedronGeometry(0.046, 0), pos: [tx, 0.73, tz], vc: { color: '#ebd088', jitter: 0.04 } },
+      { geo: new THREE.ConeGeometry(0.044, 0.14, 6), pos: [tx, 0.63, tz], vc: { color: '#d4ab54', jitter: 0.04 } }
     );
 
-    // Draped Velvet Side Flap hanging over each octagonal edge (wavy low-poly fold)
+    // Draped Warm Rose-Burgundy Velvet Side Flap hanging over each octagonal edge
     const fx = Math.cos(faceA) * 2.18;
     const fz = Math.sin(faceA) * 2.18;
     const rotY = -faceA + Math.PI / 2;
     velvetDrapeParts.push({
-      geo: createDrapedClothSheet(1.72, 1.76, 0.28, 5, 2, 0.032, 0.025),
+      geo: createDrapedClothSheet(1.72, 1.76, 0.26, 5, 2, 0.030, 0.022),
       pos: [fx, 0.69, fz],
       rot: [0.06, rotY, 0],
-      vc: { color: '#45152b', jitter: 0.07 }
+      vc: { color: '#5d1d34', jitter: 0.055 }
     });
 
-    // Gothic Carved Wooden Twin-Arch Apron Moldings & Studs beneath velvet flap
+    // Carved Walnut Apron Moldings & Subtle Gold Studs
     woodParts.push(
       {
         geo: new THREE.BoxGeometry(1.64, 0.14, 0.09),
         pos: [Math.cos(faceA) * 1.98, 0.72, Math.sin(faceA) * 1.98],
         rot: [0, rotY, 0],
-        vc: { color: '#3b2116', jitter: 0.05 }
+        vc: { color: '#4e2e1d', jitter: 0.04 }
       },
       {
         geo: new THREE.BoxGeometry(0.14, 0.44, 0.09),
         pos: [Math.cos(faceA) * 1.98, 0.48, Math.sin(faceA) * 1.98],
         rot: [0, rotY, 0],
-        vc: { color: '#331b11', jitter: 0.05 }
+        vc: { color: '#432618', jitter: 0.04 }
       }
     );
-    // Angled Gothic pointed arch struts + gold filigree studs
     [-1, 1].forEach((s) => {
       const rx = Math.cos(faceA) * 1.98 - Math.sin(faceA) * (s * 0.34);
       const rz = Math.sin(faceA) * 1.98 + Math.cos(faceA) * (s * 0.34);
@@ -943,20 +985,19 @@ function buildDivinationTableGLB() {
         geo: new THREE.BoxGeometry(0.62, 0.09, 0.08),
         pos: [rx, 0.56, rz],
         rot: [0, rotY, s * 0.52],
-        vc: { color: '#45281a', jitter: 0.05 }
+        vc: { color: '#563321', jitter: 0.04 }
       });
     });
     goldParts.push({
-      geo: new THREE.OctahedronGeometry(0.042, 0),
+      geo: new THREE.OctahedronGeometry(0.036, 0),
       pos: [Math.cos(faceA) * 2.04, 0.58, Math.sin(faceA) * 2.04],
-      vc: { color: '#dfb140', jitter: 0.04 }
+      vc: { color: '#dfc074', jitter: 0.04 }
     });
   }
 
-  // UV-Mapped Velvet Tabletop (so cards sit on a clean, lush dark burgundy-plum surface!)
+  // UV-Mapped Velvet Tabletop (1024x1024 crisp sacred compass lines)
   const velvetTopGeo = new THREE.CylinderGeometry(2.26, 2.26, 0.035, 8);
   velvetTopGeo.rotateY(Math.PI / 8);
-  // Remap top face UVs cleanly to planar [0..1]
   const vPos = velvetTopGeo.attributes.position.array;
   const vUv = new Float32Array((vPos.length / 3) * 2);
   for (let i = 0; i < vPos.length / 3; i++) {
@@ -965,46 +1006,46 @@ function buildDivinationTableGLB() {
   }
   velvetTopGeo.setAttribute('uv', new THREE.BufferAttribute(vUv, 2));
 
-  // Brass Candelabras & Melted Wax Candles on Table Corners (with Curved Candelabra Arms & Dripping Wax)
+  // Slender Antique Brass Candelabras & Warm Ivory Candles
   const brassParts = [];
   const waxParts = [];
   let flameIdx = 0;
-  [[-2.06, 0.24], [2.06, 0.24]].forEach(([bx, bz]) => {
+  [[-2.04, 0.22], [2.04, 0.22]].forEach(([bx, bz]) => {
     brassParts.push(
-      { geo: new THREE.CylinderGeometry(0.15, 0.22, 0.055, 7), pos: [bx, 0.99, bz], vc: { color: '#b88628', jitter: 0.04 } },
-      { geo: new THREE.CylinderGeometry(0.045, 0.068, 0.18, 7), pos: [bx, 1.07, bz], vc: { color: '#b88628', jitter: 0.04 } },
-      { geo: new THREE.OctahedronGeometry(0.055, 0), pos: [bx, 1.09, bz], vc: { color: '#d8aa38', jitter: 0.04 } }
+      { geo: new THREE.CylinderGeometry(0.14, 0.20, 0.048, 8), pos: [bx, 0.99, bz], vc: { color: '#c89c48', jitter: 0.04 } },
+      { geo: new THREE.CylinderGeometry(0.040, 0.062, 0.18, 8), pos: [bx, 1.07, bz], vc: { color: '#c89c48', jitter: 0.04 } },
+      { geo: new THREE.OctahedronGeometry(0.048, 0), pos: [bx, 1.09, bz], vc: { color: '#dfc074', jitter: 0.04 } }
     );
-    [[0, 0, 0.36], [-0.14, 0.13, 0.25], [0.14, -0.11, 0.21]].forEach(([ox, oz, h]) => {
+    [[0, 0, 0.37], [-0.14, 0.13, 0.26], [0.14, -0.11, 0.22]].forEach(([ox, oz, h]) => {
       const cx = bx + ox;
       const cz = bz + oz;
       if (ox !== 0 || oz !== 0) {
         brassParts.push({
-          geo: new THREE.BoxGeometry(0.028, 0.028, Math.hypot(ox, oz) + 0.02),
+          geo: new THREE.BoxGeometry(0.024, 0.024, Math.hypot(ox, oz) + 0.02),
           pos: [bx + ox * 0.5, 1.08, bz + oz * 0.5],
           rot: [-0.22, Math.atan2(ox, oz), 0],
-          vc: { color: '#c4922e', jitter: 0.04 }
+          vc: { color: '#c89c48', jitter: 0.04 }
         });
       }
-      brassParts.push({ geo: new THREE.CylinderGeometry(0.088, 0.052, 0.036, 7), pos: [cx, 1.11, cz], vc: { color: '#c99632', jitter: 0.04 } });
+      brassParts.push({ geo: new THREE.CylinderGeometry(0.082, 0.048, 0.032, 8), pos: [cx, 1.11, cz], vc: { color: '#d4ab54', jitter: 0.04 } });
       waxParts.push(
         {
-          geo: new THREE.CylinderGeometry(0.055, 0.068, h, 7),
+          geo: new THREE.CylinderGeometry(0.046, 0.058, h, 8),
           pos: [cx, 1.13 + h / 2, cz],
-          vc: { color: '#f3ead8', jitter: 0.04 }
+          vc: { color: '#f7efe0', jitter: 0.03 }
         },
         {
-          geo: new THREE.CylinderGeometry(0.072, 0.078, 0.03, 7),
-          pos: [cx, 1.13 + h * 0.86, cz],
-          vc: { color: '#efe2c8', jitter: 0.04 }
+          geo: new THREE.CylinderGeometry(0.062, 0.068, 0.028, 8),
+          pos: [cx, 1.13 + h * 0.87, cz],
+          vc: { color: '#f0e3cb', jitter: 0.03 }
         }
       );
       root.add(createMeshNode(
         `CandleFlame_${flameIdx++}`,
-        [{ geometry: new THREE.OctahedronGeometry(0.06, 0), material: MATS.flameMat }],
+        [{ geometry: new THREE.OctahedronGeometry(0.052, 0), material: MATS.flameMat }],
         [cx, 1.18 + h, cz],
         [0, 0, 0],
-        [0.82, 1.5, 0.82]
+        [0.75, 1.55, 0.75]
       ));
     });
   });
@@ -1020,77 +1061,71 @@ function buildDivinationTableGLB() {
   ]);
   root.add(tableMeshNode);
 
-  // Table Centerpiece Crystal Ball on Ornate 3-Legged Gothic Stand (F4)
-  // Tabletop surface is at y = 0.98, ball center is at (0, 1.28, -0.92)
+  // Table Centerpiece Crystal Ball on Sculpted Antique-Gold Lotus Tripod Stand
   const standParts = [
-    // Brass ring collar cradling the crystal sphere at local y = -0.18
-    { geo: new THREE.CylinderGeometry(0.23, 0.21, 0.05, 6), pos: [0, -0.18, 0], vc: { color: '#c59632', jitter: 0.04 } },
-    // Beaded gold decorative trim ring
-    { geo: new THREE.CylinderGeometry(0.19, 0.21, 0.03, 6), pos: [0, -0.20, 0], vc: { color: '#dfaf3a', jitter: 0.04 } },
-    // Carved Gothic center stem finial & brass boss
-    { geo: new THREE.CylinderGeometry(0.065, 0.095, 0.06, 6), pos: [0, -0.22, 0], vc: { color: '#b58426', jitter: 0.04 } },
-    { geo: new THREE.OctahedronGeometry(0.065, 0), pos: [0, -0.245, 0], vc: { color: '#dfaf3a', jitter: 0.05 } }
+    { geo: new THREE.CylinderGeometry(0.22, 0.19, 0.045, 8), pos: [0, -0.185, 0], vc: { color: '#d4ab54', jitter: 0.035 } },
+    { geo: new THREE.CylinderGeometry(0.18, 0.20, 0.028, 8), pos: [0, -0.205, 0], vc: { color: '#dfc074', jitter: 0.035 } },
+    { geo: new THREE.CylinderGeometry(0.060, 0.090, 0.055, 8), pos: [0, -0.225, 0], vc: { color: '#c89c48', jitter: 0.035 } },
+    { geo: new THREE.OctahedronGeometry(0.058, 0), pos: [0, -0.248, 0], vc: { color: '#ebd088', jitter: 0.04 } }
   ];
+
+  // 6 Lotus-petal cradle prongs hugging the lower orb equator cleanly
+  for (let p = 0; p < 6; p++) {
+    const a = (p * Math.PI * 2) / 6;
+    const cosA = Math.cos(a);
+    const sinA = Math.sin(a);
+    standParts.push({
+      geo: new THREE.ConeGeometry(0.055, 0.125, 4),
+      pos: [cosA * 0.225, -0.135, sinA * 0.225],
+      rot: [-sinA * 0.36, -a + Math.PI / 4, cosA * 0.36],
+      vc: { color: '#dfc074', jitter: 0.04 }
+    });
+  }
 
   for (let leg = 0; leg < 3; leg++) {
     const a = (leg * Math.PI * 2) / 3 + Math.PI / 6;
     const cosA = Math.cos(a);
     const sinA = Math.sin(a);
-    // Upper gothic prongs extending up to grasp lower sphere
-    standParts.push({
-      geo: new THREE.ConeGeometry(0.032, 0.10, 4),
-      pos: [cosA * 0.22, -0.13, sinA * 0.22],
-      rot: [-sinA * 0.22, -a, cosA * 0.22],
-      vc: { color: '#dfaf3a', jitter: 0.04 }
-    });
-    // Upper curved leg segment
-    standParts.push({
-      geo: new THREE.BoxGeometry(0.05, 0.11, 0.05),
-      pos: [cosA * 0.15, -0.23, sinA * 0.15],
-      rot: [sinA * 0.36, -a, -cosA * 0.36],
-      vc: { color: '#b58426', jitter: 0.04 }
-    });
-    // Lower outward flaring leg segment
-    standParts.push({
-      geo: new THREE.BoxGeometry(0.052, 0.08, 0.055),
-      pos: [cosA * 0.22, -0.275, sinA * 0.22],
-      rot: [-sinA * 0.24, -a, cosA * 0.24],
-      vc: { color: '#a07420', jitter: 0.04 }
-    });
-    // Ornate brass claw foot resting on table surface at local y = -0.30
-    standParts.push({
-      geo: new THREE.CylinderGeometry(0.045, 0.06, 0.025, 5),
-      pos: [cosA * 0.25, -0.295, sinA * 0.25],
-      vc: { color: '#dfaf3a', jitter: 0.04 }
-    });
-    // Carved wood inlay accent
-    standParts.push({
-      geo: new THREE.BoxGeometry(0.035, 0.06, 0.035),
-      pos: [cosA * 0.18, -0.25, sinA * 0.18],
-      rot: [sinA * 0.36, -a, -cosA * 0.36],
-      vc: { color: '#472a1c', jitter: 0.05 }
-    });
+    standParts.push(
+      {
+        geo: new THREE.BoxGeometry(0.046, 0.105, 0.046),
+        pos: [cosA * 0.15, -0.23, sinA * 0.15],
+        rot: [sinA * 0.36, -a, -cosA * 0.36],
+        vc: { color: '#c89c48', jitter: 0.035 }
+      },
+      {
+        geo: new THREE.BoxGeometry(0.048, 0.078, 0.050),
+        pos: [cosA * 0.22, -0.275, sinA * 0.22],
+        rot: [-sinA * 0.24, -a, cosA * 0.24],
+        vc: { color: '#b48a3c', jitter: 0.035 }
+      },
+      {
+        geo: new THREE.CylinderGeometry(0.042, 0.058, 0.022, 6),
+        pos: [cosA * 0.25, -0.295, sinA * 0.25],
+        vc: { color: '#dfc074', jitter: 0.035 }
+      }
+    );
   }
 
-  // Golden Mystic Rune Halo Ring seated cleanly around the base of TabletopCrystalBall
+  // Thin Brushed Champagne-Gold Halo Ring around orb base
   standParts.push({
-    geo: new THREE.TorusGeometry(0.28, 0.016, 5, 12),
+    geo: new THREE.TorusGeometry(0.27, 0.012, 5, 16),
     pos: [0, -0.295, 0],
     rot: [Math.PI / 2, 0, 0],
-    vc: { color: '#e3b644', jitter: 0.04 }
+    vc: { color: '#dfc074', jitter: 0.03 }
   });
   for (let st = 0; st < 6; st++) {
     const a = (st * Math.PI * 2) / 6;
     standParts.push({
-      geo: new THREE.OctahedronGeometry(0.024, 0),
-      pos: [Math.cos(a) * 0.28, -0.29, Math.sin(a) * 0.28],
-      vc: { color: '#f0c85a', jitter: 0.04 }
+      geo: new THREE.OctahedronGeometry(0.020, 0),
+      pos: [Math.cos(a) * 0.27, -0.292, Math.sin(a) * 0.27],
+      vc: { color: '#f0da9a', jitter: 0.03 }
     });
   }
 
-  // Low-poly faceted crystal sphere (r = 0.25m, icosahedron subdiv 2 with deterministic facet jitter)
-  const orbGeo = bakePart(new THREE.IcosahedronGeometry(0.25, 2), null, { iridescent: true, jitter: 0.08, seed: 21 });
-  const coreGeo = new THREE.OctahedronGeometry(0.11, 0);
+  // Luminous pearl-gold & soft rose-champagne faceted crystal sphere
+  const orbGeo = bakePart(new THREE.IcosahedronGeometry(0.25, 2), null, { color: '#fff2dc', jitter: 0.055, yGrad: 0.05, seed: 21 });
+  const coreGeo = new THREE.IcosahedronGeometry(0.115, 1);
 
   const tabletopOrbNode = createMeshNode('TabletopCrystalBall', [
     { geometry: orbGeo, material: MATS.orbIridescent },
@@ -1111,264 +1146,231 @@ function buildArchmageSatiGLB() {
   root.name = 'ArchmageSati';
 
   const MATS = {
-    robeEmbroidered: { name: 'RobeEmbroidered', color: '#ffffff', roughness: 0.78, metalness: 0.08 },
-    robeBurgundy: { name: 'RobeBurgundy', color: '#611d2f', roughness: 0.78, metalness: 0.06 },
-    tunicPlum: { name: 'TunicPlum', color: '#4e2c69', roughness: 0.8, metalness: 0.06 },
-    scarfPurple: { name: 'ScarfCapePurple', color: '#783f96', roughness: 0.76, metalness: 0.05 },
-    sashMagenta: { name: 'SashRosePlum', color: '#94437a', roughness: 0.78, metalness: 0.05 },
-    goldTrim: { name: 'ArchmageGold', color: '#dfb13c', roughness: 0.42, metalness: 0.42 },
-    skinLight: { name: 'SkinLight', color: '#dba684', roughness: 0.65, metalness: 0.04 },
-    skinShade: { name: 'SkinShade', color: '#bf8866', roughness: 0.7, metalness: 0.04 },
-    beardSilver: { name: 'BeardSilver', color: '#dce0ea', roughness: 0.72, metalness: 0.06 },
-    eyeDark: { name: 'EyeDark', color: '#1b141a', roughness: 0.25 },
-    eyeGlint: { name: 'EyeGlint', color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.6 },
-    gemGlow: { name: 'TurbanJewelGlow', color: '#ffd9ef', emissive: '#ff8cd6', emissiveIntensity: 0.9, roughness: 0.15, metalness: 0.2 },
-    crystalViolet: { name: 'CrystalEarring', color: '#9c5cff', emissive: '#6e32d6', emissiveIntensity: 0.45, roughness: 0.18, metalness: 0.2 },
-    emeraldGem: { name: 'RingEmerald', color: '#3bc47d', emissive: '#1e8a52', emissiveIntensity: 0.35, roughness: 0.18 },
-    throneWood: { name: 'ThroneWood', color: '#3b2216', roughness: 0.84, metalness: 0.08 }
+    robeEmbroidered: { name: 'RobeEmbroidered', color: '#ffffff', roughness: 0.76, metalness: 0.06 },
+    robeBurgundy: { name: 'RobeBurgundy', color: '#6c2036', roughness: 0.78, metalness: 0.06 },
+    tunicWine: { name: 'TunicWine', color: '#521629', roughness: 0.80, metalness: 0.05 },
+    ivorySilk: { name: 'ScarfIvorySilk', color: '#efe2cc', roughness: 0.76, metalness: 0.04 },
+    sashBurgundy: { name: 'SashWineBurgundy', color: '#7d2842', roughness: 0.76, metalness: 0.05 },
+    goldTrim: { name: 'ArchmageGold', color: '#dfc074', roughness: 0.36, metalness: 0.54 },
+    skinLight: { name: 'SkinLight', color: '#e3b08e', roughness: 0.62, metalness: 0.04 },
+    skinShade: { name: 'SkinShade', color: '#cb9472', roughness: 0.68, metalness: 0.04 },
+    beardSilver: { name: 'BeardSilver', color: '#eaeef5', roughness: 0.70, metalness: 0.05 },
+    eyeDark: { name: 'EyeDark', color: '#2d1b16', roughness: 0.22 },
+    eyeGlint: { name: 'EyeGlint', color: '#fff8eb', emissive: '#fff4dc', emissiveIntensity: 0.75 },
+    gemGlow: { name: 'TurbanJewelGlow', color: '#ffe9ba', emissive: '#ffd478', emissiveIntensity: 1.1, roughness: 0.15, metalness: 0.25 },
+    throneWood: { name: 'ThroneWood', color: '#4d2e1e', roughness: 0.80, metalness: 0.06 }
   };
 
-  // 1. Carved Fortune-Teller Chair Behind Sati
+  // 1. Carved Warm Walnut Sanctuary Chair & Wine-Burgundy Cushion Behind Sati
   const throneWoodParts = [
-    { geo: new THREE.BoxGeometry(1.32, 1.95, 0.14), pos: [0, 1.12, -0.44], vc: { color: '#3b2216', jitter: 0.04 } },
-    { geo: new THREE.CylinderGeometry(0.24, 0.7, 0.36, 6), pos: [0, 2.22, -0.44], scale: [1.15, 1, 0.26], vc: { color: '#4a2b1c', jitter: 0.04 } },
-    { geo: new THREE.CylinderGeometry(0.08, 0.1, 2.1, 6), pos: [-0.66, 1.1, -0.4], vc: { color: '#3b2216', jitter: 0.04 } },
-    { geo: new THREE.CylinderGeometry(0.08, 0.1, 2.1, 6), pos: [0.66, 1.1, -0.4], vc: { color: '#3b2216', jitter: 0.04 } }
+    { geo: new THREE.BoxGeometry(1.30, 1.92, 0.14), pos: [0, 1.12, -0.44], vc: { color: '#4d2e1e', jitter: 0.04 } },
+    { geo: new THREE.CylinderGeometry(0.26, 0.68, 0.34, 8), pos: [0, 2.20, -0.44], scale: [1.14, 1, 0.24], vc: { color: '#5c3825', jitter: 0.04 } },
+    { geo: new THREE.CylinderGeometry(0.075, 0.095, 2.08, 7), pos: [-0.65, 1.10, -0.40], vc: { color: '#4d2e1e', jitter: 0.04 } },
+    { geo: new THREE.CylinderGeometry(0.075, 0.095, 2.08, 7), pos: [0.65, 1.10, -0.40], vc: { color: '#4d2e1e', jitter: 0.04 } }
+  ];
+  const throneCushionParts = [
+    { geo: new THREE.BoxGeometry(1.06, 1.56, 0.06), pos: [0, 1.16, -0.35], vc: { color: '#631d32', jitter: 0.04 } }
   ];
   const throneGoldParts = [
-    { geo: new THREE.OctahedronGeometry(0.11, 0), pos: [-0.66, 2.24, -0.4], vc: { color: '#dfa938', jitter: 0.05 } },
-    { geo: new THREE.OctahedronGeometry(0.11, 0), pos: [0.66, 2.24, -0.4], vc: { color: '#dfa938', jitter: 0.05 } }
+    { geo: new THREE.OctahedronGeometry(0.095, 0), pos: [-0.65, 2.22, -0.40], vc: { color: '#dfc074', jitter: 0.04 } },
+    { geo: new THREE.OctahedronGeometry(0.095, 0), pos: [0.65, 2.22, -0.40], vc: { color: '#dfc074', jitter: 0.04 } },
+    { geo: new THREE.OctahedronGeometry(0.075, 0), pos: [0, 2.40, -0.44], vc: { color: '#ebd088', jitter: 0.04 } }
   ];
   root.add(createMeshNode('SatiThrone', [
     { geometry: mergeParts(throneWoodParts), material: MATS.throneWood },
+    { geometry: mergeParts(throneCushionParts), material: MATS.sashBurgundy },
     { geometry: mergeParts(throneGoldParts), material: MATS.goldTrim }
   ]));
 
-  // 2. SatiTorso Node (Sculpted Burgundy Robe + Embroidered Skirt + Purple Cape & Scarf w/ Tassels)
-  // Inner Plum Tunic (visible down the front center split!)
+  // 2. SatiTorso Node (Wine-Burgundy Tunic + Embroidered Coat + Warm Ivory Silk Shoulder Mantle + Champagne-Gold Trim)
   const tunicParts = [
     {
       geo: createSculptedLoft([
-        { y: 0.04, rx: 0.56, rz: 0.44, waveAmp: 0.025, waveFreq: 8 },
+        { y: 0.04, rx: 0.56, rz: 0.44, waveAmp: 0.022, waveFreq: 8 },
         { y: 0.65, rx: 0.42, rz: 0.33 },
         { y: 1.02, rx: 0.44, rz: 0.34 },
         { y: 1.32, rx: 0.26, rz: 0.22 }
       ], 12, true, true),
       pos: [0, 0, 0],
-      vc: { color: '#4d2b68', jitter: 0.06, yGrad: 0.04 }
+      vc: { color: '#521629', jitter: 0.05, yGrad: 0.035 }
     }
   ];
 
-  // Outer Burgundy Coat (UV-mapped for stars & crescent moons embroidery!)
+  // Outer Embroidered Wine-Burgundy Coat
   const coatGeo = createOpenFrontCoat([
-    { y: 0.02, rx: 0.66, rz: 0.52, waveAmp: 0.032, waveFreq: 8 },
-    { y: 0.45, rx: 0.52, rz: 0.42, waveAmp: 0.02, waveFreq: 8 },
+    { y: 0.02, rx: 0.66, rz: 0.52, waveAmp: 0.028, waveFreq: 8 },
+    { y: 0.45, rx: 0.52, rz: 0.42, waveAmp: 0.018, waveFreq: 8 },
     { y: 0.72, rx: 0.44, rz: 0.35 },
     { y: 1.08, rx: 0.48, rz: 0.37 },
     { y: 1.34, rx: 0.32, rz: 0.26 }
   ], 14, 0.38);
 
-  // Diagonal Rose-Plum Waist Sash
+  // Diagonal Wine-Burgundy Waist Sash
   const sashParts = [
     {
       geo: createSculptedLoft([
-        { y: 0.64, rx: 0.46, rz: 0.37, waveAmp: 0.015, waveFreq: 6 },
-        { y: 0.74, rx: 0.48, rz: 0.38, waveAmp: 0.015, waveFreq: 6 },
+        { y: 0.64, rx: 0.46, rz: 0.37, waveAmp: 0.012, waveFreq: 6 },
+        { y: 0.74, rx: 0.48, rz: 0.38, waveAmp: 0.012, waveFreq: 6 },
         { y: 0.84, rx: 0.45, rz: 0.36 }
       ], 12, false, false),
       pos: [0, 0, 0],
-      rot: [0.06, 0, 0.08],
-      vc: { color: '#94437a', jitter: 0.06 }
+      rot: [0.06, 0, 0.07],
+      vc: { color: '#7d2842', jitter: 0.045 }
     }
   ];
 
-  // Draped Purple Scarf Collar, Front Stoles & Flowing Back Cape (matching turnaround sheet!)
-  const purpleCapeParts = [
-    // Flowing faceted back cape
+  // Warm Ivory-Cream Silk Draped Ceremonial Mantle & Shoulder Shawl Cowl
+  const ivorySilkParts = [
+    // Softly draped ivory back mantle behind shoulders
     {
-      geo: createDrapedClothSheet(0.86, 1.24, 1.38, 8, 6, 0.055, 0.22),
-      pos: [0, 0.06, -0.34],
-      rot: [-0.08, 0, 0],
-      vc: { color: '#7a4199', jitter: 0.08, yGrad: 0.04 }
+      geo: createDrapedClothSheet(0.84, 1.18, 1.34, 8, 6, 0.045, 0.20),
+      pos: [0, 0.08, -0.34],
+      rot: [-0.07, 0, 0],
+      vc: { color: '#e6d8c0', jitter: 0.04, yGrad: 0.025 }
     },
-    // Shoulder cowl scarf wrap (sits cleanly behind silver beard so beard is never clipped)
+    // Relaxed ivory shawl cowl resting smoothly over shoulders behind beard
     {
       geo: createSculptedLoft([
-        { y: 1.14, rx: 0.49, rz: 0.33, waveAmp: 0.025, waveFreq: 6 },
-        { y: 1.24, rx: 0.39, rz: 0.27, waveAmp: 0.02, waveFreq: 6 },
-        { y: 1.33, rx: 0.29, rz: 0.22 }
+        { y: 1.15, rx: 0.50, rz: 0.33, waveAmp: 0.020, waveFreq: 6 },
+        { y: 1.24, rx: 0.41, rz: 0.27, waveAmp: 0.016, waveFreq: 6 },
+        { y: 1.33, rx: 0.31, rz: 0.22 }
       ], 12, false, false),
-      pos: [0, 0, -0.05],
-      vc: { color: '#8446a6', jitter: 0.07 }
+      pos: [0, 0, -0.04],
+      vc: { color: '#efe2cc', jitter: 0.035 }
     }
   ];
 
-  // Left & Right Hanging Scarf Stoles with Gold Tassels
   const torsoGoldParts = [];
   [-1, 1].forEach((side) => {
-    purpleCapeParts.push({
-      geo: createDrapedClothSheet(0.16, 0.21, 0.66, 3, 4, 0.015, 0.02),
-      pos: [side * 0.23, 0.74, 0.36],
-      rot: [-0.14, side * 0.16, -side * 0.06],
-      vc: { color: '#8648a8', jitter: 0.07 }
+    // Ivory-cream ceremonial front stoles cascading smoothly over chest
+    ivorySilkParts.push({
+      geo: createDrapedClothSheet(0.16, 0.20, 0.64, 3, 4, 0.012, 0.015),
+      pos: [side * 0.24, 0.75, 0.35],
+      rot: [-0.14, side * 0.17, -side * 0.06],
+      vc: { color: '#efe2cc', jitter: 0.035 }
     });
-    // Gold geometric scarf border & 3 tiny hanging tassels per stole
+    // Champagne-gold trim hem across bottom of each ivory stole
     torsoGoldParts.push({
-      geo: new THREE.BoxGeometry(0.21, 0.055, 0.035),
-      pos: [side * 0.25, 0.75, 0.42],
-      rot: [-0.14, side * 0.16, -side * 0.06],
-      vc: { color: '#dfb13b', jitter: 0.05 }
+      geo: new THREE.BoxGeometry(0.20, 0.042, 0.030),
+      pos: [side * 0.26, 0.76, 0.41],
+      rot: [-0.14, side * 0.17, -side * 0.06],
+      vc: { color: '#dfc074', jitter: 0.035 }
     });
     for (let t = -1; t <= 1; t++) {
       torsoGoldParts.push({
-        geo: new THREE.ConeGeometry(0.022, 0.075, 5),
-        pos: [side * 0.25 + t * 0.055, 0.68, 0.43],
-        vc: { color: '#e5bc4c', jitter: 0.04 }
+        geo: new THREE.ConeGeometry(0.018, 0.065, 5),
+        pos: [side * 0.26 + t * 0.052, 0.695, 0.42],
+        vc: { color: '#ebd088', jitter: 0.03 }
       });
     }
-    // Gold lapel strips down front opening of burgundy coat
+    // Champagne-gold V-trim border strips flanking the wine-burgundy coat lapels
     torsoGoldParts.push({
-      geo: new THREE.BoxGeometry(0.065, 1.24, 0.045),
+      geo: new THREE.BoxGeometry(0.055, 1.22, 0.042),
       pos: [side * 0.19, 0.68, 0.36],
       rot: [-0.07, side * 0.22, -side * 0.05],
-      vc: { color: '#dfa938', jitter: 0.05 }
+      vc: { color: '#dfc074', jitter: 0.04 }
     });
   });
 
-  // Chest Necklaces & Hanging Tarot Medallion
+  // Subtle gold collar clasp & filigree chest medallion
   torsoGoldParts.push(
-    { geo: new THREE.TorusGeometry(0.21, 0.016, 5, 12, Math.PI), pos: [0, 1.24, 0.22], rot: [0.85, 0, Math.PI], vc: { color: '#e2b74a', jitter: 0.04 } },
-    { geo: new THREE.BoxGeometry(0.08, 0.11, 0.025), pos: [0, 1.02, 0.36], rot: [-0.12, 0, 0], vc: { color: '#e2b74a', jitter: 0.04 } }
+    { geo: new THREE.TorusGeometry(0.20, 0.013, 5, 14, Math.PI), pos: [0, 1.24, 0.22], rot: [0.85, 0, Math.PI], vc: { color: '#dfc074', jitter: 0.035 } },
+    { geo: new THREE.OctahedronGeometry(0.048, 0), pos: [0, 1.03, 0.36], scale: [1.0, 1.25, 0.45], vc: { color: '#ebd088', jitter: 0.03 } }
   );
 
   root.add(createMeshNode('SatiTorso', [
-    { geometry: mergeParts(tunicParts), material: MATS.tunicPlum },
+    { geometry: mergeParts(tunicParts), material: MATS.tunicWine },
     { geometry: coatGeo, material: MATS.robeEmbroidered },
-    { geometry: mergeParts(sashParts), material: MATS.sashMagenta },
-    { geometry: mergeParts(purpleCapeParts), material: MATS.scarfPurple },
+    { geometry: mergeParts(sashParts), material: MATS.sashBurgundy },
+    { geometry: mergeParts(ivorySilkParts), material: MATS.ivorySilk },
     { geometry: mergeParts(torsoGoldParts), material: MATS.goldTrim }
   ]));
 
-  // 3. SatiHead Node (Sculpted Face + Multi-Lock Silver Beard + Twisted Turban + Golden Dome + Glowing Gem!)
+  // 3. SatiHead Node (Warm Kindly Sage Face + Neatly Sculpted Silver Hair + Slim Gold Circlet Diadem + Cohesive Silver Beard)
   const headSkinParts = [
-    // Tapered Sculpted Human Head (Cranium -> Cheekbones -> Chin)
+    // Tapered Sculpted Face (Cranium -> Cheekbones -> Rounded Chin)
     {
       geo: createSculptedLoft([
-        { y: -0.18, rx: 0.11, rz: 0.12 },
-        { y: -0.06, rx: 0.165, rz: 0.185 },
-        { y: 0.04, rx: 0.19, rz: 0.205 },
-        { y: 0.14, rx: 0.18, rz: 0.19 },
-        { y: 0.22, rx: 0.12, rz: 0.13 }
-      ], 10, true, true),
+        { y: -0.17, rx: 0.105, rz: 0.115 },
+        { y: -0.05, rx: 0.160, rz: 0.180 },
+        { y: 0.04, rx: 0.185, rz: 0.200 },
+        { y: 0.14, rx: 0.175, rz: 0.188 },
+        { y: 0.23, rx: 0.120, rz: 0.130 }
+      ], 12, true, true),
       pos: [0, 0.02, 0.02],
-      vc: { color: '#dba684', jitter: 0.05 }
+      vc: { color: '#e3b08e', jitter: 0.035 }
     },
-    // Sculpted Nose Bridge
-    { geo: new THREE.ConeGeometry(0.038, 0.135, 4), pos: [0, 0.025, 0.225], rot: [0.22, Math.PI / 4, 0], vc: { color: '#dca887', jitter: 0.04 } }
+    // Warm sculpted nose bridge
+    { geo: new THREE.ConeGeometry(0.035, 0.125, 4), pos: [0, 0.028, 0.220], rot: [0.20, Math.PI / 4, 0], vc: { color: '#e3b08e', jitter: 0.03 } }
   ];
 
   const headShadeParts = [
-    // Neck
-    { geo: new THREE.CylinderGeometry(0.11, 0.14, 0.22, 7), pos: [0, -0.16, 0.0], vc: { color: '#bf8866', jitter: 0.04 } },
-    // Expressive Brow Ridge & Recessed Eye Sockets
-    { geo: new THREE.BoxGeometry(0.24, 0.036, 0.07), pos: [0, 0.095, 0.195], vc: { color: '#c48d6b', jitter: 0.04 } },
-    { geo: new THREE.OctahedronGeometry(0.032, 0), pos: [0, -0.032, 0.248], vc: { color: '#c48d6b', jitter: 0.04 } },
-    // Left & Right Ears
-    { geo: new THREE.BoxGeometry(0.035, 0.09, 0.05), pos: [-0.195, 0.02, 0.02], rot: [0, -0.2, 0.1], vc: { color: '#c89270', jitter: 0.04 } },
-    { geo: new THREE.BoxGeometry(0.035, 0.09, 0.05), pos: [0.195, 0.02, 0.02], rot: [0, 0.2, -0.1], vc: { color: '#c89270', jitter: 0.04 } }
+    { geo: new THREE.CylinderGeometry(0.108, 0.138, 0.22, 8), pos: [0, -0.16, 0.0], vc: { color: '#cb9472', jitter: 0.035 } },
+    { geo: new THREE.BoxGeometry(0.23, 0.032, 0.065), pos: [0, 0.095, 0.192], vc: { color: '#d09b79', jitter: 0.03 } },
+    { geo: new THREE.OctahedronGeometry(0.028, 0), pos: [0, -0.032, 0.244], vc: { color: '#cf9876', jitter: 0.03 } },
+    { geo: new THREE.BoxGeometry(0.034, 0.088, 0.048), pos: [-0.192, 0.02, 0.02], rot: [0, -0.2, 0.08], vc: { color: '#d29c7a', jitter: 0.03 } },
+    { geo: new THREE.BoxGeometry(0.034, 0.088, 0.048), pos: [0.192, 0.02, 0.02], rot: [0, 0.2, -0.08], vc: { color: '#d29c7a', jitter: 0.03 } }
   ];
 
   const eyeDarkParts = [
-    // Expressive dark faceted eyes
-    { geo: new THREE.OctahedronGeometry(0.025, 1), pos: [-0.072, 0.055, 0.205], scale: [1.1, 0.95, 0.6], vc: { color: '#1b141a', jitter: 0.02 } },
-    { geo: new THREE.OctahedronGeometry(0.025, 1), pos: [0.072, 0.055, 0.205], scale: [1.1, 0.95, 0.6], vc: { color: '#1b141a', jitter: 0.02 } }
+    // Warm, calm, kind dark-brown faceted eyes
+    { geo: new THREE.OctahedronGeometry(0.024, 1), pos: [-0.070, 0.056, 0.204], scale: [1.15, 0.92, 0.6], vc: { color: '#2d1b16', jitter: 0.02 } },
+    { geo: new THREE.OctahedronGeometry(0.024, 1), pos: [0.070, 0.056, 0.204], scale: [1.15, 0.92, 0.6], vc: { color: '#2d1b16', jitter: 0.02 } }
   ];
   const eyeGlintParts = [
-    { geo: new THREE.OctahedronGeometry(0.008, 0), pos: [-0.066, 0.062, 0.22] },
-    { geo: new THREE.OctahedronGeometry(0.008, 0), pos: [0.078, 0.062, 0.22] }
+    { geo: new THREE.OctahedronGeometry(0.0085, 0), pos: [-0.064, 0.063, 0.219] },
+    { geo: new THREE.OctahedronGeometry(0.0085, 0), pos: [0.076, 0.063, 0.219] }
   ];
 
-  // Layered Multi-Strand Sculpted Silver Beard + Eyebrows + Mustache!
+  // Sculpted Silver-White Hair, Expressive Arched Eyebrows, Mustache & Well-Proportioned Beard
   const beardParts = [
-    // Arched Expressive Eyebrows
-    { geo: new THREE.BoxGeometry(0.088, 0.026, 0.038), pos: [-0.074, 0.096, 0.22], rot: [0, 0.2, 0.16], vc: { color: '#cfd5e2', jitter: 0.05 } },
-    { geo: new THREE.BoxGeometry(0.088, 0.026, 0.038), pos: [0.074, 0.096, 0.22], rot: [0, -0.2, -0.16], vc: { color: '#cfd5e2', jitter: 0.05 } },
-    // Curved Mustache Wings
-    { geo: new THREE.ConeGeometry(0.044, 0.15, 5), pos: [-0.062, -0.072, 0.235], rot: [0.22, 0, -1.18], vc: { color: '#e4e8f2', jitter: 0.06 } },
-    { geo: new THREE.ConeGeometry(0.044, 0.15, 5), pos: [0.062, -0.072, 0.235], rot: [0.22, 0, 1.18], vc: { color: '#e4e8f2', jitter: 0.06 } },
-    // Main Center Beard Locks (overlapping sculpted silver locks clear of scarf)
-    { geo: new THREE.ConeGeometry(0.095, 0.46, 5), pos: [0, -0.27, 0.235], rot: [Math.PI - 0.24, 0, 0], vc: { color: '#dce1ec', jitter: 0.07 } },
-    { geo: new THREE.ConeGeometry(0.072, 0.4, 5), pos: [-0.065, -0.25, 0.225], rot: [Math.PI - 0.22, 0, -0.1], vc: { color: '#cfd6e4', jitter: 0.07 } },
-    { geo: new THREE.ConeGeometry(0.072, 0.4, 5), pos: [0.065, -0.25, 0.225], rot: [Math.PI - 0.22, 0, 0.1], vc: { color: '#cfd6e4', jitter: 0.07 } },
-    { geo: new THREE.ConeGeometry(0.055, 0.33, 5), pos: [-0.115, -0.2, 0.19], rot: [Math.PI - 0.18, 0, -0.2], vc: { color: '#c4ccdc', jitter: 0.07 } },
-    { geo: new THREE.ConeGeometry(0.055, 0.33, 5), pos: [0.115, -0.2, 0.19], rot: [Math.PI - 0.18, 0, 0.2], vc: { color: '#c4ccdc', jitter: 0.07 } },
-    // Lower beard tip lock
-    { geo: new THREE.ConeGeometry(0.065, 0.36, 4), pos: [0, -0.35, 0.255], rot: [Math.PI - 0.22, Math.PI / 4, 0], vc: { color: '#b8c0d2', jitter: 0.06 } },
-    // Silver hair tufts under turban sides
-    { geo: new THREE.BoxGeometry(0.06, 0.16, 0.16), pos: [-0.17, 0.06, -0.02], vc: { color: '#c4ccdc', jitter: 0.06 } },
-    { geo: new THREE.BoxGeometry(0.06, 0.16, 0.16), pos: [0.17, 0.06, -0.02], vc: { color: '#c4ccdc', jitter: 0.06 } }
-  ];
-
-  // Layered Wrapped Burgundy-Plum Turban (matching turnaround & tent scene!)
-  const turbanClothParts = [
-    // Lower criss-cross turban wrap ring
-    {
-      geo: new THREE.TorusGeometry(0.24, 0.105, 6, 14),
-      pos: [0, 0.18, 0.0],
-      rot: [Math.PI / 2 - 0.12, 0.14, 0],
-      scale: [1.06, 1.12, 0.95],
-      vc: { color: '#6b2236', jitter: 0.08 }
-    },
-    // Diagonal crossed turban fold Left & Right
-    {
-      geo: new THREE.TorusGeometry(0.23, 0.09, 6, 12),
-      pos: [-0.02, 0.24, 0.0],
-      rot: [Math.PI / 2 + 0.18, -0.24, 0.15],
-      scale: [1.08, 1.1, 0.88],
-      vc: { color: '#5c1b2e', jitter: 0.08 }
-    },
-    {
-      geo: new THREE.TorusGeometry(0.22, 0.085, 6, 12),
-      pos: [0.02, 0.25, -0.01],
-      rot: [Math.PI / 2 - 0.18, 0.24, -0.15],
-      scale: [1.06, 1.08, 0.88],
-      vc: { color: '#78283e', jitter: 0.08 }
-    }
-  ];
-
-  // Purple neck wrap tucked cleanly around back & sides behind ears/beard
-  const headPurpleWrapParts = [
-    {
-      geo: new THREE.TorusGeometry(0.19, 0.062, 5, 10, Math.PI * 1.15),
-      pos: [0, -0.14, -0.06],
-      rot: [Math.PI / 2 + 0.18, 0, Math.PI * 0.92],
-      vc: { color: '#723b91', jitter: 0.07 }
-    }
-  ];
-
-  const headGoldParts = [
-    // Faceted Golden Turban Dome Peak
+    // Swept-back Faceted Silver Hair Crown & Sides (replaces bulky cartoon turban!)
     {
       geo: createSculptedLoft([
-        { y: 0.28, rx: 0.19, rz: 0.2 },
-        { y: 0.39, rx: 0.175, rz: 0.185 },
-        { y: 0.48, rx: 0.11, rz: 0.12 },
-        { y: 0.52, rx: 0.04, rz: 0.04 }
-      ], 10, false, true),
-      pos: [0, 0, -0.01],
-      vc: { color: '#dfb13b', jitter: 0.08 }
+        { y: 0.14, rx: 0.195, rz: 0.205, waveAmp: 0.014, waveFreq: 7 },
+        { y: 0.22, rx: 0.198, rz: 0.208, waveAmp: 0.012, waveFreq: 7 },
+        { y: 0.28, rx: 0.165, rz: 0.178, waveAmp: 0.010, waveFreq: 6 },
+        { y: 0.32, rx: 0.085, rz: 0.095 }
+      ], 12, false, true),
+      pos: [0, 0.01, -0.015],
+      vc: { color: '#eaeef5', jitter: 0.045 }
     },
-    // Gold oval jewel bezel on center forehead of turban
-    { geo: new THREE.CylinderGeometry(0.065, 0.075, 0.04, 8), pos: [0, 0.23, 0.305], rot: [Math.PI / 2 - 0.15, 0, 0], scale: [0.85, 1, 1.25], vc: { color: '#e2b542', jitter: 0.05 } }
+    // Soft Hair Temple Sweeps & Nape
+    { geo: new THREE.BoxGeometry(0.055, 0.15, 0.19), pos: [-0.175, 0.09, -0.03], rot: [0.12, 0, -0.08], vc: { color: '#dfe4ee', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(0.055, 0.15, 0.19), pos: [0.175, 0.09, -0.03], rot: [0.12, 0, 0.08], vc: { color: '#dfe4ee', jitter: 0.04 } },
+    { geo: new THREE.BoxGeometry(0.24, 0.22, 0.08), pos: [0, 0.02, -0.17], rot: [0.10, 0, 0], vc: { color: '#d5dbe6', jitter: 0.04 } },
+    // Gentle Arched Silver Eyebrows
+    { geo: new THREE.BoxGeometry(0.084, 0.024, 0.034), pos: [-0.072, 0.095, 0.218], rot: [0, 0.2, 0.12], vc: { color: '#e6ebf3', jitter: 0.035 } },
+    { geo: new THREE.BoxGeometry(0.084, 0.024, 0.034), pos: [0.072, 0.095, 0.218], rot: [0, -0.2, -0.12], vc: { color: '#e6ebf3', jitter: 0.035 } },
+    // Neat Curved Mustache Wings
+    { geo: new THREE.ConeGeometry(0.040, 0.135, 5), pos: [-0.058, -0.068, 0.228], rot: [0.22, 0, -1.16], vc: { color: '#f0f3f8', jitter: 0.04 } },
+    { geo: new THREE.ConeGeometry(0.040, 0.135, 5), pos: [0.058, -0.068, 0.228], rot: [0.22, 0, 1.16], vc: { color: '#f0f3f8', jitter: 0.04 } },
+    // Well-Proportioned Sculpted Silver Beard (cohesive jawline contour)
+    { geo: new THREE.ConeGeometry(0.108, 0.34, 6), pos: [0, -0.22, 0.205], rot: [Math.PI - 0.20, 0, 0], vc: { color: '#eaeef5', jitter: 0.045 } },
+    { geo: new THREE.ConeGeometry(0.072, 0.28, 5), pos: [-0.062, -0.20, 0.195], rot: [Math.PI - 0.18, 0, -0.08], vc: { color: '#dfe4ee', jitter: 0.045 } },
+    { geo: new THREE.ConeGeometry(0.072, 0.28, 5), pos: [0.062, -0.20, 0.195], rot: [Math.PI - 0.18, 0, 0.08], vc: { color: '#dfe4ee', jitter: 0.045 } },
+    { geo: new THREE.ConeGeometry(0.062, 0.25, 4), pos: [0, -0.26, 0.218], rot: [Math.PI - 0.20, Math.PI / 4, 0], vc: { color: '#d5dbe6', jitter: 0.04 } }
+  ];
+
+  // Slim Brushed Champagne-Gold Circlet Diadem (replaces bulky dome!)
+  const headGoldParts = [
+    {
+      geo: new THREE.TorusGeometry(0.196, 0.016, 6, 16),
+      pos: [0, 0.165, 0.01],
+      rot: [Math.PI / 2 - 0.08, 0, 0],
+      scale: [0.98, 1.05, 1.0],
+      vc: { color: '#dfc074', jitter: 0.03 }
+    },
+    {
+      geo: new THREE.OctahedronGeometry(0.036, 0),
+      pos: [0, 0.175, 0.212],
+      scale: [0.95, 1.25, 0.45],
+      vc: { color: '#ebd088', jitter: 0.03 }
+    }
   ];
 
   const headGemGlowParts = [
-    { geo: new THREE.OctahedronGeometry(0.048, 1), pos: [0, 0.23, 0.325], scale: [0.82, 1.18, 0.6] }
-  ];
-
-  const earringParts = [
-    { geo: new THREE.OctahedronGeometry(0.048, 0), pos: [-0.215, -0.04, 0.02], scale: [0.75, 1.35, 0.75], vc: { color: '#9c5cff', jitter: 0.08 } },
-    { geo: new THREE.OctahedronGeometry(0.048, 0), pos: [0.215, -0.04, 0.02], scale: [0.75, 1.35, 0.75], vc: { color: '#9c5cff', jitter: 0.08 } }
+    { geo: new THREE.OctahedronGeometry(0.022, 0), pos: [0, 0.175, 0.228], scale: [0.85, 1.15, 0.55] }
   ];
 
   root.add(createMeshNode('SatiHead', [
@@ -1377,56 +1379,48 @@ function buildArchmageSatiGLB() {
     { geometry: mergeParts(eyeDarkParts), material: MATS.eyeDark },
     { geometry: mergeParts(eyeGlintParts), material: MATS.eyeGlint },
     { geometry: mergeParts(beardParts), material: MATS.beardSilver },
-    { geometry: mergeParts(turbanClothParts), material: MATS.robeBurgundy },
-    { geometry: mergeParts(headPurpleWrapParts), material: MATS.scarfPurple },
     { geometry: mergeParts(headGoldParts), material: MATS.goldTrim },
-    { geometry: mergeParts(headGemGlowParts), material: MATS.gemGlow },
-    { geometry: mergeParts(earringParts), material: MATS.crystalViolet }
+    { geometry: mergeParts(headGemGlowParts), material: MATS.gemGlow }
   ], [0, 1.56, 0.06]));
 
-  // 4. SatiLeftArm & SatiRightArm (Clean draped shoulders, flared sleeves, satin gold cuffs & ringed hands)
+  // 4. SatiLeftArm & SatiRightArm (Wine-Burgundy Sleeves + Warm Ivory Silk Inner Cuffs + Champagne Gold Trim + Pearl-Gold Ring)
   [-1, 1].forEach((side) => {
     const sleeveParts = [
-      // Rounded shoulder cap seamlessly bridging torso coat to upper sleeve
-      { geo: new THREE.IcosahedronGeometry(0.135, 1), pos: [0, 0, 0], scale: [0.95, 0.88, 1.0], vc: { color: '#641e31', jitter: 0.06 } },
-      // Upper arm hanging naturally downward
-      { geo: new THREE.CylinderGeometry(0.108, 0.13, 0.36, 8), pos: [side * 0.02, -0.17, 0.04], rot: [0.22, 0, -side * 0.08], vc: { color: '#611d2f', jitter: 0.06 } },
-      // Forearm extending calmly onto back edge of tarot table
-      { geo: new THREE.CylinderGeometry(0.115, 0.155, 0.42, 8), pos: [side * 0.01, -0.4, 0.26], rot: [1.14, 0, side * 0.06], vc: { color: '#58192a', jitter: 0.06 } }
+      { geo: new THREE.IcosahedronGeometry(0.132, 1), pos: [0, 0, 0], scale: [0.95, 0.88, 1.0], vc: { color: '#6c2036', jitter: 0.045 } },
+      { geo: new THREE.CylinderGeometry(0.106, 0.128, 0.36, 8), pos: [side * 0.02, -0.17, 0.04], rot: [0.22, 0, -side * 0.08], vc: { color: '#6c2036', jitter: 0.045 } },
+      { geo: new THREE.CylinderGeometry(0.112, 0.150, 0.42, 8), pos: [side * 0.01, -0.40, 0.26], rot: [1.14, 0, side * 0.06], vc: { color: '#631d32', jitter: 0.045 } }
     ];
     const goldArmParts = [
-      { geo: new THREE.CylinderGeometry(0.158, 0.158, 0.036, 8), pos: [0, -0.47, 0.45], rot: [1.14, 0, side * 0.06], vc: { color: '#d4a63a', jitter: 0.04 } },
-      // Gold wrist bracelet
-      { geo: new THREE.TorusGeometry(0.068, 0.014, 6, 8), pos: [-side * 0.01, -0.49, 0.54], rot: [0.25, 0, 0], vc: { color: '#dfb140', jitter: 0.04 } },
-      // Gold rings on fingers
-      { geo: new THREE.TorusGeometry(0.016, 0.0055, 5, 6), pos: [-side * 0.02 + 0.018, -0.515, 0.71], rot: [Math.PI / 2, 0, 0], vc: { color: '#dfb140', jitter: 0.03 } }
+      { geo: new THREE.CylinderGeometry(0.154, 0.154, 0.032, 8), pos: [0, -0.47, 0.45], rot: [1.14, 0, side * 0.06], vc: { color: '#dfc074', jitter: 0.035 } },
+      { geo: new THREE.TorusGeometry(0.065, 0.012, 6, 8), pos: [-side * 0.01, -0.49, 0.54], rot: [0.25, 0, 0], vc: { color: '#ebd088', jitter: 0.03 } },
+      { geo: new THREE.TorusGeometry(0.015, 0.005, 5, 6), pos: [-side * 0.02 + 0.018, -0.515, 0.71], rot: [Math.PI / 2, 0, 0], vc: { color: '#dfc074', jitter: 0.03 } }
     ];
-    const plumInnerParts = [
-      { geo: new THREE.CylinderGeometry(0.082, 0.1, 0.13, 7), pos: [0, -0.48, 0.49], rot: [1.2, 0, 0], vc: { color: '#452459', jitter: 0.05 } }
+    const ivoryCuffParts = [
+      { geo: new THREE.CylinderGeometry(0.082, 0.10, 0.13, 7), pos: [0, -0.48, 0.49], rot: [1.2, 0, 0], vc: { color: '#efe2cc', jitter: 0.035 } }
     ];
     const handSkinParts = [
-      { geo: new THREE.BoxGeometry(0.14, 0.05, 0.145), pos: [-side * 0.02, -0.505, 0.61], rot: [0.15, 0, 0], vc: { color: '#dba684', jitter: 0.04 } },
-      { geo: new THREE.BoxGeometry(0.028, 0.035, 0.08), pos: [-side * 0.095, -0.515, 0.65], rot: [0.25, -side * 0.55, 0], vc: { color: '#dba684', jitter: 0.04 } }
+      { geo: new THREE.BoxGeometry(0.136, 0.048, 0.142), pos: [-side * 0.02, -0.505, 0.61], rot: [0.15, 0, 0], vc: { color: '#e3b08e', jitter: 0.03 } },
+      { geo: new THREE.BoxGeometry(0.026, 0.033, 0.078), pos: [-side * 0.092, -0.515, 0.65], rot: [0.25, -side * 0.55, 0], vc: { color: '#e3b08e', jitter: 0.03 } }
     ];
     const handShadeParts = [];
     for (let f = 0; f < 4; f++) {
-      const fx = -side * 0.02 + (f - 1.5) * 0.033;
-      const fLen = f === 1 || f === 2 ? 0.088 : 0.076;
+      const fx = -side * 0.02 + (f - 1.5) * 0.032;
+      const fLen = f === 1 || f === 2 ? 0.086 : 0.074;
       handSkinParts.push({
-        geo: new THREE.BoxGeometry(0.026, 0.034, fLen),
+        geo: new THREE.BoxGeometry(0.025, 0.032, fLen),
         pos: [fx, -0.518, 0.72],
         rot: [0.35, 0, 0],
-        vc: { color: '#dba684', jitter: 0.04 }
+        vc: { color: '#e3b08e', jitter: 0.03 }
       });
       handShadeParts.push({
-        geo: new THREE.BoxGeometry(0.022, 0.028, 0.06),
-        pos: [fx, -0.545, 0.785],
+        geo: new THREE.BoxGeometry(0.021, 0.026, 0.058),
+        pos: [fx, -0.544, 0.783],
         rot: [0.62, 0, 0],
-        vc: { color: '#c48d6b', jitter: 0.04 }
+        vc: { color: '#cb9472', jitter: 0.03 }
       });
     }
     const ringGemParts = [
-      { geo: new THREE.OctahedronGeometry(0.013, 0), pos: [-side * 0.02 + 0.018, -0.502, 0.71] }
+      { geo: new THREE.OctahedronGeometry(0.012, 0), pos: [-side * 0.02 + 0.018, -0.502, 0.71] }
     ];
 
     root.add(createMeshNode(
@@ -1434,10 +1428,10 @@ function buildArchmageSatiGLB() {
       [
         { geometry: mergeParts(sleeveParts), material: MATS.robeBurgundy },
         { geometry: mergeParts(goldArmParts), material: MATS.goldTrim },
-        { geometry: mergeParts(plumInnerParts), material: MATS.tunicPlum },
+        { geometry: mergeParts(ivoryCuffParts), material: MATS.ivorySilk },
         { geometry: mergeParts(handSkinParts), material: MATS.skinLight },
         { geometry: mergeParts(handShadeParts), material: MATS.skinShade },
-        { geometry: mergeParts(ringGemParts), material: MATS.emeraldGem }
+        { geometry: mergeParts(ringGemParts), material: MATS.gemGlow }
       ],
       [side * 0.42, 1.18, 0.03]
     ));
@@ -1447,19 +1441,20 @@ function buildArchmageSatiGLB() {
 }
 
 // ============================================================================
-// 4. PLAYER FIRST-PERSON HANDS GLB WITH GOLD BRACELETS & RINGS
+// 4. PLAYER FIRST-PERSON HANDS GLB WITH WARM WINE SLEEVES, IVORY/GOLD CUFFS & RINGS
 // ============================================================================
 function buildPlayerHandsGLB() {
   const root = new THREE.Object3D();
   root.name = 'PlayerHandsRoot';
 
   const MATS = {
-    skinLight: { name: 'PlayerSkin', color: '#dba684', roughness: 0.62, metalness: 0.04 },
-    skinShade: { name: 'PlayerSkinShade', color: '#c18a68', roughness: 0.68, metalness: 0.04 },
-    sleeveBurgundy: { name: 'PlayerSleeve', color: '#591b2e', roughness: 0.82, metalness: 0.06 },
-    cuffGold: { name: 'PlayerCuffGold', color: '#e2b542', roughness: 0.30, metalness: 0.68 },
-    gemEmerald: { name: 'PlayerGemEmerald', color: '#27a362', emissive: '#14693c', emissiveIntensity: 0.45, roughness: 0.14 },
-    gemRuby: { name: 'PlayerGemRuby', color: '#cf2d52', emissive: '#941834', emissiveIntensity: 0.45, roughness: 0.14 }
+    skinLight: { name: 'PlayerSkin', color: '#e3b08e', roughness: 0.60, metalness: 0.04 },
+    skinShade: { name: 'PlayerSkinShade', color: '#cc9674', roughness: 0.66, metalness: 0.04 },
+    sleeveBurgundy: { name: 'PlayerSleeve', color: '#641d33', roughness: 0.80, metalness: 0.05 },
+    ivoryCuff: { name: 'PlayerIvoryCuff', color: '#efe2cc', roughness: 0.75, metalness: 0.04 },
+    cuffGold: { name: 'PlayerCuffGold', color: '#dfc074', roughness: 0.30, metalness: 0.68 },
+    gemPearl: { name: 'PlayerGemPearl', color: '#f6ebd6', emissive: '#e8d4ad', emissiveIntensity: 0.35, roughness: 0.14 },
+    gemGarnet: { name: 'PlayerGemGarnet', color: '#9c354c', emissive: '#5e1828', emissiveIntensity: 0.28, roughness: 0.16 }
   };
 
   [-1, 1].forEach((side) => {
@@ -1469,14 +1464,14 @@ function buildPlayerHandsGLB() {
     handNode.name = side < 0 ? 'PlayerLeftHand' : 'PlayerRightHand';
     handNode.position.set(side * 0.78, 1.18, 2.08);
 
-    // Sculpted long crimson forearm sleeve (-1.05m), gold cuff, bracelet, and tapered palm prism
+    // Sculpted long wine-burgundy forearm sleeve (-1.05m), double gold & ivory cuff, and tapered palm prism
     const sleeveGeo = createSculptedLoft([
       { y: -0.05, rx: 0.058, rz: 0.046, waveAmp: 0.004, waveFreq: 5 },
       { y: -0.25, rx: 0.074, rz: 0.059, oz: -0.018, waveAmp: 0.006, waveFreq: 5 },
       { y: -0.60, rx: 0.095, rz: 0.076, oz: -0.052, waveAmp: 0.008, waveFreq: 5 },
       { y: -1.05, rx: 0.114, rz: 0.092, oz: -0.092, waveAmp: 0.008, waveFreq: 5 }
     ], 10, true, true);
-    sleeveGeo.rotateX(Math.PI / 2);
+    sleeveGeo.rotateX(-Math.PI / 2);
 
     const palmGeo = createSculptedLoft([
       { y: -0.015, rx: 0.041, rz: 0.022 },
@@ -1486,47 +1481,52 @@ function buildPlayerHandsGLB() {
     palmGeo.rotateX(-Math.PI / 2);
 
     const goldParts = [
-      { geo: new THREE.CylinderGeometry(0.062, 0.056, 0.032, 10), pos: [0, -0.002, 0.04], rot: [Math.PI / 2, 0, 0], vc: { color: '#e2b542', jitter: 0.04 } },
-      { geo: new THREE.TorusGeometry(0.044, 0.009, 5, 10), pos: [0, 0.002, 0.015], rot: [0, 0, 0], vc: { color: '#ebc356', jitter: 0.04 } }
+      { geo: new THREE.CylinderGeometry(0.062, 0.056, 0.026, 10), pos: [0, -0.002, 0.042], rot: [Math.PI / 2, 0, 0], vc: { color: '#dfc074', jitter: 0.03 } },
+      { geo: new THREE.CylinderGeometry(0.066, 0.061, 0.014, 10), pos: [0, -0.003, 0.072], rot: [Math.PI / 2, 0, 0], vc: { color: '#ebd088', jitter: 0.03 } },
+      { geo: new THREE.TorusGeometry(0.043, 0.008, 5, 10), pos: [0, 0.002, 0.014], rot: [0, 0, 0], vc: { color: '#ebd088', jitter: 0.03 } }
+    ];
+    const ivoryParts = [
+      { geo: new THREE.CylinderGeometry(0.055, 0.050, 0.022, 8), pos: [0, -0.001, 0.022], rot: [Math.PI / 2, 0, 0], vc: { color: '#efe2cc', jitter: 0.03 } }
     ];
 
     const wristMesh = createMeshNode(`Wrist_${sfx}`, [
-      { geometry: bakePart(sleeveGeo, null, { color: '#591b2e', jitter: 0.05 }), material: MATS.sleeveBurgundy },
+      { geometry: bakePart(sleeveGeo, null, { color: '#641d33', jitter: 0.04 }), material: MATS.sleeveBurgundy },
+      { geometry: mergeParts(ivoryParts), material: MATS.ivoryCuff },
       { geometry: mergeParts(goldParts), material: MATS.cuffGold },
-      { geometry: bakePart(palmGeo, null, { color: '#dba684', jitter: 0.04 }), material: MATS.skinLight }
+      { geometry: bakePart(palmGeo, null, { color: '#e3b08e', jitter: 0.03 }), material: MATS.skinLight }
     ]);
     handNode.add(wristMesh);
 
-    // Articulated hierarchical Proximal (1) -> Distal (2) finger nodes matching Blender rig naming!
+    // Articulated hierarchical Proximal (1) -> Distal (2) finger nodes
     const fSpecs = [
       { name: 'Thumb', p: [inner * 0.042, -0.003, -0.028], yaw: inner * 0.45, l1: 0.048, l2: 0.042, r: 0.013, gem: null },
-      { name: 'Index', p: [inner * 0.039, 0.003, -0.098], yaw: inner * 0.08, l1: 0.056, l2: 0.050, r: 0.0115, gem: MATS.gemEmerald },
+      { name: 'Index', p: [inner * 0.039, 0.003, -0.098], yaw: inner * 0.08, l1: 0.056, l2: 0.050, r: 0.0115, gem: MATS.gemPearl },
       { name: 'Middle', p: [inner * 0.014, 0.005, -0.103], yaw: inner * 0.02, l1: 0.062, l2: 0.054, r: 0.012, gem: null },
-      { name: 'Ring', p: [-inner * 0.015, 0.004, -0.099], yaw: -inner * 0.05, l1: 0.056, l2: 0.050, r: 0.011, gem: MATS.gemRuby },
+      { name: 'Ring', p: [-inner * 0.015, 0.004, -0.099], yaw: -inner * 0.05, l1: 0.056, l2: 0.050, r: 0.011, gem: MATS.gemGarnet },
       { name: 'Pinky', p: [-inner * 0.040, 0.001, -0.092], yaw: -inner * 0.14, l1: 0.048, l2: 0.044, r: 0.010, gem: null }
     ];
 
     fSpecs.forEach((f) => {
       const proxPrims = [
         {
-          geometry: bakePart(new THREE.CylinderGeometry(f.r * 0.88, f.r * 1.04, f.l1, 6), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, -f.l1 * 0.5), { color: '#dba684', jitter: 0.03 }),
+          geometry: bakePart(new THREE.CylinderGeometry(f.r * 0.88, f.r * 1.04, f.l1, 6), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, -f.l1 * 0.5), { color: '#e3b08e', jitter: 0.025 }),
           material: MATS.skinLight
         }
       ];
       if (f.gem) {
         proxPrims.push({
-          geometry: bakePart(new THREE.TorusGeometry(f.r * 1.02, 0.0035, 4, 8), new THREE.Matrix4().setPosition(0, 0, -f.l1 * 0.52), { color: '#e5bc4c', jitter: 0.03 }),
+          geometry: bakePart(new THREE.TorusGeometry(f.r * 1.02, 0.0032, 4, 8), new THREE.Matrix4().setPosition(0, 0, -f.l1 * 0.52), { color: '#dfc074', jitter: 0.03 }),
           material: MATS.cuffGold
         });
         proxPrims.push({
-          geometry: bakePart(new THREE.OctahedronGeometry(0.0075, 0), new THREE.Matrix4().makeScale(1.1, 0.65, 1.1).setPosition(0, f.r * 1.15, -f.l1 * 0.52)),
+          geometry: bakePart(new THREE.OctahedronGeometry(0.0068, 0), new THREE.Matrix4().makeScale(1.08, 0.62, 1.08).setPosition(0, f.r * 1.12, -f.l1 * 0.52)),
           material: f.gem
         });
       }
       const proxNode = createMeshNode(`${f.name}1_${sfx}`, proxPrims, f.p, [-0.08, f.yaw, 0]);
       const distNode = createMeshNode(`${f.name}2_${sfx}`, [
         {
-          geometry: bakePart(new THREE.CylinderGeometry(f.r * 0.56, f.r * 0.86, f.l2, 6), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, -f.l2 * 0.5), { color: '#c89270', jitter: 0.03 }),
+          geometry: bakePart(new THREE.CylinderGeometry(f.r * 0.56, f.r * 0.86, f.l2, 6), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, 0, -f.l2 * 0.5), { color: '#cc9674', jitter: 0.025 }),
           material: MATS.skinShade
         }
       ], [0, 0, -f.l1], [-0.14, 0, 0]);
@@ -1541,10 +1541,41 @@ function buildPlayerHandsGLB() {
   return exportObjectToGLB(root, path.join(OUT_DIR, 'player_hands.glb'));
 }
 
-const r1 = buildSanctuaryRoomGLB();
-const r2 = buildDivinationTableGLB();
-const r3 = buildArchmageSatiGLB();
-const r4 = buildPlayerHandsGLB();
+function isBlenderAuthoredGLB(filePath) {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const fd = fs.openSync(filePath, 'r');
+    const hdr = Buffer.alloc(20);
+    fs.readSync(fd, hdr, 0, 20, 0);
+    if (hdr.readUInt32LE(0) !== 0x46546c67) {
+      fs.closeSync(fd);
+      return false;
+    }
+    const jsonLen = hdr.readUInt32LE(12);
+    const jsonBuf = Buffer.alloc(Math.min(jsonLen, 16384));
+    fs.readSync(fd, jsonBuf, 0, jsonBuf.length, 20);
+    fs.closeSync(fd);
+    const jsonHead = jsonBuf.toString('utf8');
+    return /"generator"\s*:\s*"[^"]*blender/i.test(jsonHead);
+  } catch {
+    return false;
+  }
+}
+
+const forceRebuild = process.argv.includes('--force');
+function compileOrPreserve(name, builderFn) {
+  const targetPath = path.join(OUT_DIR, name);
+  if (!forceRebuild && isBlenderAuthoredGLB(targetPath)) {
+    const sizeKB = (fs.statSync(targetPath).size / 1024).toFixed(1);
+    return { skipped: true, reason: 'Preserving Blender-authored GLB', sizeKB };
+  }
+  return builderFn();
+}
+
+const r1 = compileOrPreserve('sanctuary_room.glb', buildSanctuaryRoomGLB);
+const r2 = compileOrPreserve('divination_table.glb', buildDivinationTableGLB);
+const r3 = compileOrPreserve('sati_archmage.glb', buildArchmageSatiGLB);
+const r4 = compileOrPreserve('player_hands.glb', buildPlayerHandsGLB);
 
 console.log('SATI Studio-Grade 3D Low-Poly GLB Models Compiled Successfully:');
 console.log(' - public/models/sanctuary_room.glb  :', r1);

@@ -971,7 +971,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       return el;
     };
 
-    const assertObsidianMarginRecord = (rec, label) => {
+    const assertParchmentGoldMarginRecord = (rec, label) => {
       assert.equal(rec.canvas.width, 512, `${label} canvas width must be 512`);
       assert.equal(rec.canvas.height, 768, `${label} canvas height must be 768`);
       assert.deepEqual(rec.scales[0], [2, 2], `${label} must scale 256x384 logical coords by 2x`);
@@ -981,11 +981,11 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
         `${label} must fill outer 256x384 base margin`
       );
       const stops = rec.gradientStops.map((s) => s.color);
-      for (const obsidianStop of ['#0b0d1b', '#141730', '#0d0f20']) {
-        assert.ok(stops.includes(obsidianStop), `${label} outer margin gradient missing obsidian stop ${obsidianStop}`);
+      for (const parchmentStop of ['#f4ead6', '#eadbc0', '#decba8', '#381420', '#4d1d2d']) {
+        assert.ok(stops.includes(parchmentStop), `${label} gradient missing warm parchment/burgundy stop ${parchmentStop}`);
       }
-      for (const bevelTone of ['#171b36', '#111429', '#080a16', '#060711']) {
-        assert.ok(rec.fills.map((c) => c.toLowerCase()).includes(bevelTone), `${label} missing obsidian bevel facet ${bevelTone}`);
+      for (const bevelTone of ['#faf2e3', '#f0e3cb', '#d8c39f', '#cbb38a']) {
+        assert.ok(rec.fills.map((c) => c.toLowerCase()).includes(bevelTone), `${label} missing parchment bevel facet ${bevelTone}`);
       }
       for (const legacyBeige of ['#f3ebd8', '#efe5d2']) {
         assert.equal(stops.includes(legacyBeige), false, `${label} must not contain flat beige gradient stop ${legacyBeige}`);
@@ -994,14 +994,14 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     };
 
     try {
-      // 1. Wheel of Fortune (M_10) — sculpted 8-facet mandala + cartouche
+      // 1. Wheel of Fortune (M_10) — sculpted 8-facet mandala + warm burgundy-gold cartouche
       drawRecords.length = 0;
       const wheelTex = createCardFrontTexture(wheelCard);
       assert.equal(wheelTex.image.width, 512);
       assert.equal(wheelTex.image.height, 768);
       assert.equal(wheelTex.colorSpace, 'srgb');
       assert.equal(drawRecords.length, 1);
-      assertObsidianMarginRecord(drawRecords[0], 'M_10 Wheel of Fortune');
+      assertParchmentGoldMarginRecord(drawRecords[0], 'M_10 Wheel of Fortune');
       assert.ok(drawRecords[0].fills.length >= 120, 'Wheel of Fortune must render rich faceted low-poly mesh');
       assert.ok(drawRecords[0].texts.some((t) => t.text === 'ARCANA · X'));
       assert.ok(drawRecords[0].texts.some((t) => t.text === 'WHEEL OF FORTUNE' && t.fillStyle.toLowerCase() === '#f7e5b4'));
@@ -1022,12 +1022,12 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       assert.equal(swordsThreeTex.image.width, 512);
       assert.equal(swordsThreeTex.image.height, 768);
       assert.equal(drawRecords.length, 2);
-      assertObsidianMarginRecord(drawRecords[0], 'Cups_Ace');
-      assertObsidianMarginRecord(drawRecords[1], 'Swords_Three');
+      assertParchmentGoldMarginRecord(drawRecords[0], 'Cups_Ace');
+      assertParchmentGoldMarginRecord(drawRecords[1], 'Swords_Three');
       assert.ok(drawRecords[0].texts.some((t) => t.text === 'ACE · CUPS'));
       assert.ok(drawRecords[1].texts.some((t) => t.text === 'THREE · SWORDS'));
 
-      // 4. Sanctuary Card Back Texture (512x768 obsidian-indigo prism + 8-point compass star)
+      // 4. Sanctuary Card Back Texture (512x768 ivory-cream parchment & champagne-gold prism + 16-ray sunburst)
       drawRecords.length = 0;
       const backTex = createCardBackTexture();
       assert.equal(backTex.image.width, 512);
@@ -1035,8 +1035,24 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       assert.equal(backTex.colorSpace, 'srgb');
       assert.equal(createCardBackTexture(), backTex, 'createCardBackTexture must return cached singleton texture');
       assert.equal(drawRecords.length, 1);
-      assertObsidianMarginRecord(drawRecords[0], 'Card Back');
-      assert.ok(drawRecords[0].fills.length >= 90, 'Card back must render faceted crystal prism + compass star geometry');
+      const backRec = drawRecords[0];
+      assert.equal(backRec.canvas.width, 512, 'Card Back canvas width must be 512');
+      assert.equal(backRec.canvas.height, 768, 'Card Back canvas height must be 768');
+      assert.deepEqual(backRec.scales[0], [2, 2], 'Card Back must scale 256x384 logical coords by 2x');
+      assert.ok(backRec.clips >= 1, 'Card Back must clip prism geometry cleanly');
+      assert.ok(
+        backRec.rects.some((r) => r.x === 0 && r.y === 0 && r.w === 256 && r.h === 384),
+        'Card Back must fill outer 256x384 base margin'
+      );
+      const backStops = backRec.gradientStops.map((s) => s.color);
+      for (const parchmentStop of ['#faf3e6', '#f2e6d1', '#e4d4b7', '#d8b467', '#b88d3e']) {
+        assert.ok(backStops.includes(parchmentStop), `Card Back gradient missing ivory-gold stop ${parchmentStop}`);
+      }
+      for (const legacyBeige of ['#f3ebd8', '#efe5d2']) {
+        assert.equal(backStops.includes(legacyBeige), false, `Card Back must not contain flat beige gradient stop ${legacyBeige}`);
+        assert.equal(backRec.fills.map((c) => c.toLowerCase()).includes(legacyBeige), false, `Card Back must not fill legacy beige ${legacyBeige}`);
+      }
+      assert.ok(backRec.fills.length >= 90, 'Card back must render faceted ivory prism + celestial gold sunburst geometry');
 
       // 5. Full 78-card deck smoke render & LRU/cache parity at 512x768
       for (const card of deck) {

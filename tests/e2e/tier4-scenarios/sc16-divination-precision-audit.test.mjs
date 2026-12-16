@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +28,7 @@ import {
   extractGenuineBinaryChoices,
   trimToCompleteClause,
   buildNatal10Reading,
+  buildNatalDrawerInsight,
   buildReadingBreakdown,
   synthesizeDeepReply,
   requestSatiReading
@@ -47,14 +50,26 @@ import {
   inferDynamicSpread3Lens
 } from '../../../src/data/tarot78I18n.js';
 
+import { t } from '../../../src/i18n/translations.js';
 import {
+  getOrCreateDeviceSyncToken,
+  getStateSyncHeaders
+} from '../../../src/engine/storage.js';
+import {
+  ALLOWED_GROWTH_EVENTS,
+  PHASE1_VALIDATION_EVENTS,
   DEEP_GEMINI_TIMEOUT_MS,
   FAST_GEMINI_MODEL_ORDER,
   FAST_GEMINI_TIMEOUT_MS,
   GEMINI_MODEL_ORDER,
   SATI_SYSTEM_PROMPT,
   buildSatiPromptBundle,
+  createSatiExpressApp,
   flushSafeStreamBuffer,
+  hashSyncToken,
+  resetEventRateLimitForTest,
+  resetFeedbackRateLimitForTest,
+  resetStateRateLimitForTest,
   resolveClientTimeoutMs,
   resolveThinkingConfigForRequest,
   sanitizeSatiText,
@@ -695,6 +710,20 @@ test('SC-16-08: Distinct domain Thaksa timing, จะได้...หรือ co
   });
   assert.ok(timelineFuture10Bundle.formattedSpread.includes('6-12 เดือน'), 'Explicit future10 timeline query should retain future10 timeline slots');
 
+  // Macro Deep-Dive 10-card query on a non-timeline work/relationship question switches cleanly to full Celtic Cross 10-layer deep dive
+  const macroDeep10Bundle = buildSatiPromptBundle({
+    lang: 'th',
+    isFuture10: true,
+    spreadType: 'future10',
+    celticPositions: futurePos,
+    userProfile: bom,
+    cards: cards10,
+    question: 'ช่วยเจาะลึกปัญหาเรื่องงานที่ทำอยู่ตอนนี้และคนรอบข้างในทีมให้ละเอียดหน่อย',
+    referenceDate: '2026-12-03'
+  });
+  assert.ok(!macroDeep10Bundle.formattedSpread.includes('6-12 เดือน'), `Macro deep-dive non-timeline query should use Celtic Cross slots, not forced 6-12m timeline: ${macroDeep10Bundle.formattedSpread}`);
+  assert.ok(macroDeep10Bundle.userContext.includes('โหมดเจาะลึกภาพใหญ่ 10 ใบ'), 'Expected Macro Deep-Dive 10-card mode directive');
+
   // 5. sanitizeStreamChunk & flushSafeStreamBuffer repair split chunks cleanly without emitting broken intermediate tokens
   assert.equal(sanitizeStreamChunk('งานนี้รelax ได้ และจนกล Aายเป็นการสร้างกำแพง'), 'งานนี้ relax ได้ และจนกลายเป็นการสร้างกำแพง');
   for (const [chunks, expected, banned] of [
@@ -758,4 +787,332 @@ test('SC-16-09: Free-tier 8-model fallback order, 2048 thinkingBudget on full-Fl
   assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'low' }), 16000);
   assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'medium' }), 18000);
   assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'high' }), 18000);
+});
+
+test('SC-16-10: Phase-1 Soft Launch — validation telemetry, state syncToken privacy guard, PDPA modal, voluntary support flow, and strict zero-emoji/zero-AI audit', async () => {
+  // 1. Frozen Phase-1 validation events list (separate from legacy 12-item ALLOWED_GROWTH_EVENTS)
+  assert.equal(Object.isFrozen(ALLOWED_GROWTH_EVENTS), true);
+  assert.equal(ALLOWED_GROWTH_EVENTS.length, 12);
+  assert.equal(Object.isFrozen(PHASE1_VALIDATION_EVENTS), true);
+  assert.deepEqual([...PHASE1_VALIDATION_EVENTS], [
+    'calib_accurate',
+    'calib_inaccurate',
+    'support_open',
+    'support_qr_save',
+    'support_pledge',
+    'feedback_submit',
+    'privacy_open',
+    'returning_visit'
+  ]);
+
+  // 2. Client device syncToken generator & headers (persists deterministically across reads)
+  const hadStorage = Object.prototype.hasOwnProperty.call(globalThis, 'localStorage');
+  const prevStorage = globalThis.localStorage;
+  const memStore = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+    setItem: (k, v) => { memStore.set(k, String(v)); },
+    removeItem: (k) => { memStore.delete(k); }
+  };
+  let tokenA = '';
+  try {
+    tokenA = getOrCreateDeviceSyncToken();
+    assert.match(tokenA, /^[a-zA-Z0-9_-]{16,128}$/);
+    assert.equal(getOrCreateDeviceSyncToken(), tokenA, 'Sync token must persist stably');
+    const hdrs = getStateSyncHeaders({ 'Content-Type': 'application/json' });
+    assert.equal(hdrs['x-sati-sync-token'], tokenA);
+  } finally {
+    if (hadStorage) globalThis.localStorage = prevStorage;
+    else delete globalThis.localStorage;
+  }
+
+  // 3. Ephemeral Express server check: /api/sati/metrics validation rates + /api/sati/state syncToken & rate limit
+  resetStateRateLimitForTest();
+  resetEventRateLimitForTest();
+  resetFeedbackRateLimitForTest();
+  const tmpDir = fsSync.mkdtempSync(path.join(os.tmpdir(), 'sati-sc16-p1-'));
+  const app = createSatiExpressApp({
+    usersDbFile: path.join(tmpDir, 'users_db.json'),
+    feedbackDbFile: path.join(tmpDir, 'feedback_db.json'),
+    analyticsDbFile: path.join(tmpDir, 'analytics_db.json')
+  });
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const postEvent = async (event, extra = {}) => {
+      const res = await fetch(`${baseUrl}/api/sati/event`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.11' },
+        body: JSON.stringify({ event, lang: 'th', mode: 'quick3', ...extra })
+      });
+      assert.equal(res.status, 200, `Event ${event} must return HTTP 200`);
+    };
+
+    for (let i = 0; i < 4; i += 1) await postEvent('page_view');
+    await postEvent('returning_visit');
+    await postEvent('reading_done');
+    await postEvent('reading_done');
+    await postEvent('calib_accurate');
+    await postEvent('calib_accurate');
+    await postEvent('calib_accurate');
+    await postEvent('calib_inaccurate');
+    await postEvent('support_open');
+    await postEvent('support_open');
+    await postEvent('support_qr_save');
+    await postEvent('support_pledge');
+    await postEvent('feedback_submit');
+    await postEvent('privacy_open');
+
+    const fbRes = await fetch(`${baseUrl}/api/sati/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.12' },
+      body: JSON.stringify({ nickname: 'Bom', rating: 5, tags: ['Accurate'], comment: 'Clear guidance', lang: 'th' })
+    });
+    assert.equal(fbRes.status, 200);
+
+    const metricsRes = await fetch(`${baseUrl}/api/sati/metrics`);
+    assert.equal(metricsRes.status, 200);
+    assert.equal(metricsRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(metricsRes.headers.get('x-frame-options'), 'SAMEORIGIN');
+
+    const metrics = await metricsRes.json();
+    assert.equal(metrics.ok, true);
+    assert.deepEqual(Object.keys(metrics.funnel).sort(), [
+      'instantTryRatePct',
+      'ledgerSubmitRatePct',
+      'readingCompletionPct',
+      'shareActionRatePct',
+      'startClickRatePct'
+    ]);
+    assert.deepEqual(metrics.validation, {
+      calibAccurate: 3,
+      calibInaccurate: 1,
+      accuracyRatePct: 75,
+      supportOpens: 2,
+      supportQrSaves: 1,
+      supportPledges: 1,
+      supportOpenRatePct: 100,
+      supportIntentRatePct: 100,
+      returningVisits: 1,
+      returningRatePct: 25,
+      feedbackSubmits: 1,
+      privacyOpens: 1
+    });
+    assert.deepEqual(metrics.feedbackSummary, { count: 1, avgRating: 5 });
+    assert.equal(metrics.topModes[0].key, 'quick3');
+    assert.equal(metrics.topLangs[0].key, 'th');
+
+    // Sync token ownership protection + legacy backwards compatibility
+    assert.ok(hashSyncToken(tokenA).length === 64);
+    assert.equal(hashSyncToken('short'), '');
+
+    const saveProtected = await fetch(`${baseUrl}/api/sati/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-sati-sync-token': tokenA },
+      body: JSON.stringify({
+        email: 'dev_protected@sati.local',
+        record: { user: { nickname: 'Bom' }, _syncTokenHash: 'spoofed' }
+      })
+    });
+    assert.equal(saveProtected.status, 200);
+
+    const getOk = await fetch(`${baseUrl}/api/sati/state?email=dev_protected@sati.local`, {
+      headers: { 'x-sati-sync-token': tokenA }
+    });
+    assert.equal(getOk.status, 200);
+    const getOkJson = await getOk.json();
+    assert.equal(getOkJson.record.user.nickname, 'Bom');
+    assert.equal(Object.prototype.hasOwnProperty.call(getOkJson.record, '_syncTokenHash'), false);
+
+    const getWrongToken = await fetch(`${baseUrl}/api/sati/state?email=dev_protected@sati.local`, {
+      headers: { 'x-sati-sync-token': 'wrong_token_0123456789abcdef' }
+    });
+    assert.equal(getWrongToken.status, 403);
+
+    const getNoToken = await fetch(`${baseUrl}/api/sati/state?email=dev_protected@sati.local`);
+    assert.equal(getNoToken.status, 403);
+
+    const postWrongToken = await fetch(`${baseUrl}/api/sati/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-sati-sync-token': 'wrong_token_0123456789abcdef' },
+      body: JSON.stringify({ email: 'dev_protected@sati.local', record: { user: { nickname: 'Mallory' } } })
+    });
+    assert.equal(postWrongToken.status, 403);
+
+    // Legacy client without sync token stays 100% compatible
+    const saveLegacy = await fetch(`${baseUrl}/api/sati/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'legacy@sati.local', record: { user: { nickname: 'Legacy' } } })
+    });
+    assert.equal(saveLegacy.status, 200);
+    const getLegacy = await fetch(`${baseUrl}/api/sati/state?email=legacy@sati.local`);
+    assert.equal(getLegacy.status, 200);
+    assert.equal((await getLegacy.json()).record.user.nickname, 'Legacy');
+
+    // GET /api/sati/state rate limiter check (60 req / min)
+    resetStateRateLimitForTest();
+    for (let i = 0; i < 60; i += 1) {
+      const okRl = await fetch(`${baseUrl}/api/sati/state?email=legacy@sati.local`, {
+        headers: { 'X-Forwarded-For': '198.51.100.99' }
+      });
+      assert.equal(okRl.status, 200);
+    }
+    const blockedRl = await fetch(`${baseUrl}/api/sati/state?email=legacy@sati.local`, {
+      headers: { 'X-Forwarded-For': '198.51.100.99' }
+    });
+    assert.equal(blockedRl.status, 429);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fsSync.rmSync(tmpDir, { recursive: true, force: true });
+    resetStateRateLimitForTest();
+    resetEventRateLimitForTest();
+    resetFeedbackRateLimitForTest();
+  }
+
+  // 4. DOM hooks, TH/EN/ZH translations, zero-AI-copy & strict zero-emoji check
+  const html = await fs.readFile(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+  for (const id of [
+    'modal-privacy',
+    'btn-login-privacy-open',
+    'btn-settings-privacy-open',
+    'support-tier-chips',
+    'btn-support-pledged',
+    'post-accurate-nudge',
+    'btn-nudge-share',
+    'btn-nudge-support',
+    'btn-nudge-close'
+  ]) {
+    assert.ok(html.includes(`id="${id}"`), `Missing Phase-1 element #${id} in index.html`);
+  }
+  assert.equal(html.includes('#0b0d19'), false, 'index.html must not contain legacy #0b0d19');
+
+  const userCopyBan = /\b(?:AI|Artificial\s+Intelligence|Gemini|ChatGPT|chatbot)\b|ปัญญาประดิษฐ์|เอไอ|ค่า\s*API|เซิร์ฟเวอร์|server|服务器/i;
+  const phase1Keys = [
+    'hudSupportBtn',
+    'modalSupportTitle',
+    'supportHonestTitle',
+    'supportHonestBody',
+    'supportTierLabel',
+    'supportTierAny',
+    'supportTier19',
+    'supportTier39',
+    'supportTier59',
+    'supportQrCaption',
+    'btnSupportPledged',
+    'toastSupportQrSaved',
+    'toastSupportPledged',
+    'postAccurateNudgeText',
+    'btnNudgeShare',
+    'btnNudgeSupport',
+    'btnPrivacyPolicy',
+    'settingsPrivacyLabel',
+    'modalPrivacyTitle',
+    'privacySec1Title',
+    'privacySec1Body',
+    'privacySec2Title',
+    'privacySec2Body',
+    'privacySec3Title',
+    'privacySec3Body'
+  ];
+  for (const lang of ['th', 'en', 'zh']) {
+    for (const key of phase1Keys) {
+      const val = t(lang, key);
+      assert.ok(typeof val === 'string' && val.trim().length > 0 && val !== key, `Missing translation ${lang}.${key}`);
+      assert.equal(EMOJI_RE.test(val), false, `Emoji leaked in ${lang}.${key}: ${val}`);
+      assert.equal(userCopyBan.test(val), false, `Banned AI/server token leaked in ${lang}.${key}: ${val}`);
+    }
+  }
+
+  for (const relPath of [
+    'index.html',
+    'src/i18n/translations.js',
+    'src/main.js',
+    'src/engine/storage.js',
+    'backend/geminiProxyServer.js',
+    'tests/e2e/tier4-scenarios/sc16-divination-precision-audit.test.mjs'
+  ]) {
+    const content = await fs.readFile(path.join(PROJECT_ROOT, relPath), 'utf8');
+    assert.equal(EMOJI_RE.test(content), false, `Unicode emoji detected in ${relPath}`);
+  }
+});
+
+test('SC-16-11: Natal 10-card drawer builds card artwork hooks, reversed nuances, and personalized Thaksa/Zodiac/Element destiny links across th/en/zh', async () => {
+  const bom = makeBomUser('2026-12-03');
+  const cards10 = makeSpread10Cards();
+  const userCopyBan = /\b(?:AI|Artificial\s+Intelligence|Gemini|ChatGPT|chatbot)\b|ปัญญาประดิษฐ์|เอไอ|ค่า\s*API|เซิร์ฟเวอร์|server|服务器/i;
+
+  for (const lang of ['th', 'en', 'zh']) {
+    const insight = buildNatalDrawerInsight(bom, cards10, lang, { referenceDate: '2026-12-03' });
+    assert.ok(insight.overview.subtitle.includes('ธนภัทร พิมกรณ์'), `Subtitle must include name for ${lang}`);
+    assert.ok(!insight.overview.subtitle.startsWith('·') && !insight.overview.subtitle.startsWith('|'));
+    assert.ok(insight.overview.profileBadges.length >= 3, `Expected >=3 natal profile badges for ${lang}`);
+    assert.ok(insight.overview.profileBadges[0].includes('30'), `Completed age 30 expected in primary badge for ${lang}`);
+    if (lang === 'th') {
+      assert.ok(!/(?:วัย|อายุ)\s*31/.test(insight.overview.profileBadges[0]), 'Completed-age badge must never confuse ageYung 31');
+    }
+
+    assert.equal(insight.items.length, 10);
+    for (const item of insight.items) {
+      assert.ok(item.meaning.length > 10, `Card #${item.index + 1} missing meaning (${lang})`);
+      assert.ok(item.destinySummary.length > 15, `Card #${item.index + 1} missing destinySummary (${lang})`);
+      assert.ok(['favorable', 'balanced', 'caution'].includes(item.tone), `Invalid tone: ${item.tone}`);
+      assert.equal(EMOJI_RE.test(item.meaning), false);
+      assert.equal(EMOJI_RE.test(item.destinySummary), false);
+      assert.equal(userCopyBan.test(item.destinySummary), false);
+    }
+
+    // Reversed cards (Two of Swords index 1 & Ten of Wands index 7) include reversed nuance
+    assert.ok(insight.items[1].meaning.includes('—'), `Reversed card 2 should append reversed nuance (${lang})`);
+    assert.ok(insight.items[7].meaning.includes('—'), `Reversed card 8 should append reversed nuance (${lang})`);
+
+    // The Chariot (index 0, Cancer zodiac) connects directly to Bom's Cancer natal sign
+    const chariotLink = insight.items[0].destinySummary;
+    if (lang === 'th') assert.ok(chariotLink.includes('กรกฎ'), `Expected Cancer zodiac link on The Chariot: ${chariotLink}`);
+    if (lang === 'en') assert.ok(/Cancer/i.test(chariotLink), `Expected Cancer link in EN: ${chariotLink}`);
+    if (lang === 'zh') assert.ok(chariotLink.includes('巨蟹'), `Expected Cancer link in ZH: ${chariotLink}`);
+  }
+
+  // Fallback when optional fullname is omitted -> uses nickname without stray divider
+  const noFullname = buildNatalDrawerInsight({ ...bom, fullname: '', fullName: '' }, cards10, 'th', { referenceDate: '2026-12-03' });
+  assert.ok(noFullname.overview.subtitle.startsWith('บอม'), `Expected nickname fallback in subtitle: ${noFullname.overview.subtitle}`);
+
+  // Translations audit
+  for (const lang of ['th', 'en', 'zh']) {
+    for (const key of ['natalOverviewTitle', 'natalDestinyLinkLabel', 'natalTapCardHint', 'natalToneFavorable', 'natalToneCaution', 'natalToneBalanced']) {
+      const val = t(lang, key);
+      assert.ok(typeof val === 'string' && val.trim().length > 0 && val !== key, `Missing ${lang}.${key}`);
+      assert.equal(EMOJI_RE.test(val), false);
+      assert.equal(userCopyBan.test(val), false);
+    }
+  }
+
+  // index.html & src/main.js DOM/controller wiring check
+  const html = await fs.readFile(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+  const modalStart = html.indexOf('id="modal-natal"');
+  const modalEnd = html.indexOf('</dialog>', modalStart);
+  const natalModalHtml = html.slice(modalStart, modalEnd);
+  assert.ok(natalModalHtml.includes('max-w-2xl'));
+  assert.ok(natalModalHtml.includes('id="natal-destiny-summary"'));
+  assert.ok(natalModalHtml.includes('ios-scroll'));
+  assert.equal(natalModalHtml.includes('#0b0d19'), false);
+  assert.equal(EMOJI_RE.test(html), false);
+
+  const mainJs = await fs.readFile(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
+  const brainJs = await fs.readFile(path.join(PROJECT_ROOT, 'src', 'engine', 'satiBrain.js'), 'utf8');
+  for (const snippet of [
+    'buildNatalDrawerInsight(',
+    'getCardFrontDataURL(item.card)',
+    'openCardModal(item.card',
+    'natal-destiny-summary',
+    "rotate-180"
+  ]) {
+    assert.ok(mainJs.includes(snippet), `Missing natal drawer wiring in src/main.js: ${snippet}`);
+  }
+  assert.equal(mainJs.includes('bg-[#0b0d19]/70'), false, 'Legacy cold navy background in #natal-list must be removed');
+  assert.equal(EMOJI_RE.test(mainJs), false);
+  assert.equal(EMOJI_RE.test(brainJs), false);
 });

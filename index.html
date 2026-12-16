@@ -77,27 +77,27 @@
   <title data-i18n="pageTitle">SATI — สำรับแห่งสติ</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Noto+Serif+Thai:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: dark;
       --app-dvh: 100dvh;
-      --bg-deep: #09040a;
-      --obsidian-glass: rgba(20, 6, 14, 0.90);
-      --wood-panel: linear-gradient(165deg, rgba(44, 13, 24, 0.94) 0%, rgba(16, 5, 13, 0.97) 100%);
-      --gold: #d9a441;
-      --gold-bright: #f5d076;
-      --gold-dim: rgba(217, 164, 65, 0.48);
+      --bg-deep: #140b18;
+      --obsidian-glass: rgba(46, 24, 39, 0.78);
+      --wood-panel: linear-gradient(165deg, rgba(64, 34, 52, 0.86) 0%, rgba(34, 17, 30, 0.91) 100%);
+      --gold: #dfb86b;
+      --gold-bright: #f7df9d;
+      --gold-dim: rgba(232, 198, 128, 0.44);
       --crimson-sacred: #8e1b2c;
-      --crimson-glow: rgba(158, 33, 56, 0.28);
-      --text-main: #f6ede0;
-      --text-muted: #c4b1a3;
-      --font-sati: 'Noto Serif Thai', 'Noto Serif SC', serif;
+      --crimson-glow: rgba(223, 184, 107, 0.18);
+      --text-main: #fbf4e9;
+      --text-muted: #d6c5bc;
+      --font-display: 'Noto Serif Thai', 'Noto Serif SC', serif;
+      --font-sati: 'Noto Sans Thai', 'Noto Serif SC', sans-serif;
     }
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
-      font-family: var(--font-sati) !important;
     }
     html, body {
       margin: 0; padding: 0; width: 100%;
@@ -109,70 +109,82 @@
       -webkit-text-size-adjust: 100%;
       background: var(--bg-deep);
       color: var(--text-main);
-      font-family: var(--font-sati) !important;
+      font-family: var(--font-sati);
       user-select: none;
     }
-    .font-display, .font-mystic-sub {
-      font-family: var(--font-sati) !important;
+    button, input, textarea, select {
+      font-family: var(--font-sati);
+    }
+    .font-display, .font-mystic-sub, h1, h2, h3 {
+      font-family: var(--font-display) !important;
     }
     .sati-hero-title {
-      letter-spacing: 0.14em;
-      text-shadow: 0 2px 20px rgba(245, 208, 118, 0.44), 0 0 28px rgba(142, 27, 44, 0.55), 0 5px 22px rgba(0, 0, 0, 0.94);
+      letter-spacing: 0.16em;
+      text-shadow: 0 2px 24px rgba(247, 223, 157, 0.48), 0 0 32px rgba(223, 184, 107, 0.28), 0 4px 18px rgba(18, 9, 22, 0.85);
     }
     .chamfer {
-      clip-path: polygon(
-        12px 0, calc(100% - 12px) 0,
-        100% 12px, 100% calc(100% - 12px),
-        calc(100% - 12px) 100%, 12px 100%,
-        0 calc(100% - 12px), 0 12px
-      );
+      border-radius: 16px;
     }
     .chamfer-sm {
-      clip-path: polygon(
-        7px 0, calc(100% - 7px) 0,
-        100% 7px, 100% calc(100% - 7px),
-        calc(100% - 7px) 100%, 7px 100%,
-        0 calc(100% - 7px), 0 7px
-      );
+      border-radius: 10px;
+    }
+    #top-hud .arcane-plaque,
+    #top-hud .btn-slate,
+    #top-hud .btn-gold,
+    #pregame-lang-bar,
+    #pregame-lang-bar .lang-btn,
+    #clean-mode-bar button,
+    #clean-pick-badge {
+      border-radius: 9999px;
     }
     .panel-glass {
       background: var(--wood-panel);
       border: 1px solid var(--gold-dim);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.78), 0 0 26px rgba(142, 27, 44, 0.18), inset 0 1px 0 rgba(245, 208, 118, 0.22);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 16px 42px rgba(14, 6, 16, 0.52), 0 0 28px rgba(223, 184, 107, 0.10), inset 0 0 0 1px rgba(247, 223, 157, 0.12), inset 0 1px 0 rgba(255, 242, 208, 0.24);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
     }
     .arcane-plaque {
-      background: linear-gradient(180deg, rgba(38, 11, 22, 0.93) 0%, rgba(15, 5, 13, 0.96) 100%);
-      border: 1px solid rgba(217, 164, 65, 0.58);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.78), 0 0 20px rgba(142, 27, 44, 0.22), inset 0 0 16px rgba(217, 164, 65, 0.10);
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
+      background: linear-gradient(180deg, rgba(60, 32, 49, 0.80) 0%, rgba(36, 18, 31, 0.86) 100%);
+      border: 1px solid rgba(232, 198, 128, 0.44);
+      box-shadow: 0 12px 32px rgba(14, 6, 16, 0.46), inset 0 0 0 1px rgba(247, 223, 157, 0.08), inset 0 1px 0 rgba(255, 242, 208, 0.18);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     .btn-gold {
-      background: linear-gradient(135deg, #ecc058 0%, #c88d22 52%, #9a6012 100%);
-      color: #160906;
+      background: linear-gradient(135deg, #f8e2a6 0%, #e1b864 52%, #c9973e 100%);
+      color: #241118;
       font-weight: 600;
-      border: 1px solid #f7df94;
-      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.52), 0 0 14px rgba(217, 164, 65, 0.18);
-      transition: transform 0.12s ease, filter 0.15s ease;
+      border: 1px solid #fcecc0;
+      box-shadow: 0 4px 16px rgba(223, 184, 107, 0.26), inset 0 1px 0 rgba(255, 252, 240, 0.45);
+      transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
     }
-    .btn-gold:hover:not(:disabled) { filter: brightness(1.09); }
-    .btn-gold:active:not(:disabled) { transform: scale(0.96); }
-    .btn-gold:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-gold:hover:not(:disabled) {
+      filter: brightness(1.06);
+      box-shadow: 0 6px 20px rgba(247, 223, 157, 0.34), inset 0 1px 0 rgba(255, 252, 240, 0.55);
+    }
+    .btn-gold:active:not(:disabled) { transform: scale(0.97); }
+    .btn-gold:disabled { opacity: 0.42; cursor: not-allowed; }
     .btn-slate {
-      background: linear-gradient(180deg, rgba(48, 14, 27, 0.92) 0%, rgba(21, 7, 16, 0.95) 100%);
-      border: 1px solid rgba(217, 164, 65, 0.46);
+      background: linear-gradient(180deg, rgba(68, 37, 56, 0.78) 0%, rgba(40, 20, 34, 0.84) 100%);
+      border: 1px solid rgba(232, 198, 128, 0.36);
       color: var(--text-main);
-      box-shadow: inset 0 1px 0 rgba(255, 225, 175, 0.09);
+      box-shadow: inset 0 1px 0 rgba(255, 242, 212, 0.10);
       transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
     }
     .btn-slate:hover:not(:disabled) {
       border-color: var(--gold-bright);
-      background: linear-gradient(180deg, rgba(68, 19, 36, 0.96) 0%, rgba(28, 9, 21, 0.97) 100%);
+      background: linear-gradient(180deg, rgba(84, 46, 68, 0.88) 0%, rgba(50, 25, 42, 0.92) 100%);
     }
-    .btn-slate:active:not(:disabled) { transform: scale(0.96); }
-    .btn-slate:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-slate:active:not(:disabled) { transform: scale(0.97); }
+    .btn-slate:disabled { opacity: 0.38; cursor: not-allowed; }
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid var(--gold-bright);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .btn-gold, .btn-slate, .ui-layer { transition: none !important; }
+    }
     .scrollbar-thin::-webkit-scrollbar { width: 4px; height: 4px; }
     .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
     .scrollbar-thin::-webkit-scrollbar-thumb { background: rgba(217, 164, 65, 0.45); border-radius: 2px; }
@@ -271,7 +283,7 @@
     dialog::backdrop {
       overflow: hidden;
       overscroll-behavior: contain;
-      background: rgba(9, 4, 10, 0.85);
+      background: rgba(18, 9, 22, 0.68);
       backdrop-filter: blur(6px);
       -webkit-backdrop-filter: blur(6px);
     }
@@ -279,24 +291,24 @@
     html[data-sati-perf="low"] .arcane-plaque {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
-      background: linear-gradient(180deg, rgba(36, 10, 20, 0.97) 0%, rgba(12, 4, 10, 0.98) 100%);
+      background: linear-gradient(180deg, rgba(52, 27, 43, 0.96) 0%, rgba(30, 15, 26, 0.98) 100%);
     }
     html[data-sati-perf="low"] dialog::backdrop {
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
-      background: rgba(9, 4, 10, 0.92);
+      background: rgba(18, 9, 22, 0.86);
     }
     @media (max-width: 820px), (hover: none) {
       .panel-glass,
       .arcane-plaque {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        background: linear-gradient(180deg, rgba(36, 10, 20, 0.97) 0%, rgba(12, 4, 10, 0.98) 100%);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        background: linear-gradient(180deg, rgba(58, 31, 48, 0.84) 0%, rgba(34, 17, 30, 0.90) 100%);
       }
       dialog::backdrop {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        background: rgba(9, 4, 10, 0.92);
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        background: rgba(18, 9, 22, 0.74);
       }
     }
 
@@ -439,42 +451,42 @@
         <div id="dialogue-box" class="pointer-auto arcane-plaque chamfer-sm px-3 py-2 relative">
           <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <div class="flex items-center gap-2 min-w-0">
-              <span id="sati-speaker-tag" data-i18n="satiSpeaker" class="font-display px-2 py-0.5 bg-[#d4af37] text-[#120e0a] text-[11px] font-bold tracking-wider shrink-0">สติ</span>
-              <span id="sati-mood-tag" class="text-[11px] text-[#f3d266] shrink-0">ประจำโต๊ะ</span>
-              <span id="sati-offline-badge" data-i18n="offlineBadgeLabel" class="hidden text-[10px] px-1.5 py-0.5 border border-[#d4af37]/40 bg-[#2c0f20]/90 text-[#f3d266]/90 chamfer-sm shrink-0">ไพ่และทักษาสำรอง</span>
-              <span id="dialogue-preview" data-i18n="dialoguePreview" class="hidden text-xs text-[#b0a999] truncate">แตะเลือกไพ่บนโต๊ะได้เลย...</span>
+              <span id="sati-speaker-tag" data-i18n="satiSpeaker" class="font-display px-2.5 py-0.5 rounded-full bg-[#e5c273] text-[#241118] text-[11px] font-bold tracking-wider shrink-0">สติ</span>
+              <span id="sati-mood-tag" class="text-[11px] text-[#f7df9d] shrink-0">ประจำโต๊ะ</span>
+              <span id="sati-offline-badge" data-i18n="offlineBadgeLabel" class="hidden text-[10px] px-2 py-0.5 rounded-full border border-[#e8c680]/40 bg-[#361b2d]/85 text-[#f7df9d]/90 shrink-0">ไพ่และทักษาสำรอง</span>
+              <span id="dialogue-preview" data-i18n="dialoguePreview" class="hidden text-xs text-[#d6c5bc] truncate">แตะเลือกไพ่บนโต๊ะได้เลย...</span>
             </div>
             <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <button id="btn-chat-history" type="button" class="text-[11px] text-[#f3d266] hover:underline flex items-center gap-1 cursor-pointer">
+              <button id="btn-chat-history" type="button" class="text-[11px] text-[#f7df9d] hover:underline flex items-center gap-1 cursor-pointer">
                 <span data-i18n="btnChatHistory">ดูประวัติการคุย</span>
               </button>
-              <button id="btn-expand-dialogue" type="button" data-i18n="btnDialogueTall" aria-pressed="false" class="text-[11px] px-2 py-0.5 btn-slate chamfer-sm cursor-pointer">
+              <button id="btn-expand-dialogue" type="button" data-i18n="btnDialogueTall" aria-pressed="false" class="text-[11px] px-2.5 py-0.5 btn-slate chamfer-sm cursor-pointer">
                 ขยายสูง
               </button>
-              <button id="btn-toggle-dialogue" type="button" class="text-[11px] px-2 py-0.5 btn-slate chamfer-sm cursor-pointer">
+              <button id="btn-toggle-dialogue" type="button" class="text-[11px] px-2.5 py-0.5 btn-slate chamfer-sm cursor-pointer">
                 ย่อกล่อง
               </button>
             </div>
           </div>
-          <div id="sati-step-guide" class="mt-1.5 px-2 py-1 bg-[#240b1a]/85 border-l-2 border-[#d4af37] text-[10.5px] sm:text-[11px] text-[#f3d266] leading-snug">
+          <div id="sati-step-guide" class="mt-1.5 px-2.5 py-1 bg-[#2a1524]/70 border-l-2 border-[#e5c273] rounded-r-lg text-[10.5px] sm:text-[11px] text-[#f7df9d] leading-snug">
             ขั้นที่ 1/3 · สติแนะนำ: หยิบไพ่ 10 ใบแรกเพื่อผูกพื้นดวง อดีต - ปัจจุบัน - อนาคต ของคุณ
           </div>
-          <div id="dialogue-content" class="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#f4efe6] whitespace-pre-line max-h-40 sm:max-h-60 overflow-y-auto scrollbar-thin pr-1">
+          <div id="dialogue-content" class="mt-1.5 text-xs sm:text-sm leading-relaxed text-[#fbf4e9] whitespace-pre-line max-h-40 sm:max-h-60 overflow-y-auto scrollbar-thin pr-1">
             กำลังเตรียมสำรับ...
           </div>
-          <div id="dialogue-footer-actions" class="hidden mt-2 pt-1.5 border-t border-[#d4af37]/20 flex flex-col gap-1.5">
+          <div id="dialogue-footer-actions" class="hidden mt-2 pt-1.5 border-t border-[#e8c680]/20 flex flex-col gap-1.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div id="live-calib-controls" class="flex flex-wrap items-center gap-1.5">
-                <button id="btn-calib-accurate" type="button" data-i18n="btnCalibAccurate" class="btn-slate chamfer-sm px-2 py-0.5 text-[11px] text-[#f4efe6] hover:border-[#6ee7b7] cursor-pointer">
+                <button id="btn-calib-accurate" type="button" data-i18n="btnCalibAccurate" class="btn-slate chamfer-sm px-2.5 py-0.5 text-[11px] text-[#fbf4e9] hover:border-[#6ee7b7] cursor-pointer">
                   ตรงจุดนี้
                 </button>
-                <button id="btn-calib-inaccurate" type="button" data-i18n="btnCalibInaccurate" class="btn-slate chamfer-sm px-2 py-0.5 text-[11px] text-[#f4efe6] hover:border-[#fda4af] cursor-pointer">
+                <button id="btn-calib-inaccurate" type="button" data-i18n="btnCalibInaccurate" class="btn-slate chamfer-sm px-2.5 py-0.5 text-[11px] text-[#fbf4e9] hover:border-[#fda4af] cursor-pointer">
                   ยังไม่ตรง เพราะ...
                 </button>
                 <span id="live-calib-status" class="hidden text-[10.5px] text-[#6ee7b7] font-medium"></span>
               </div>
               <div class="flex items-center gap-2 ml-auto">
-                <button id="btn-live-share-reading" type="button" data-i18n="btnShareReading" class="btn-slate chamfer-sm px-2.5 py-0.5 text-[11px] text-[#f4efe6] hover:border-[#f3d266] cursor-pointer">
+                <button id="btn-live-share-reading" type="button" data-i18n="btnShareReading" class="btn-slate chamfer-sm px-2.5 py-0.5 text-[11px] text-[#fbf4e9] hover:border-[#f7df9d] cursor-pointer">
                   บันทึกรูป / แชร์
                 </button>
                 <button id="btn-live-more-details" type="button" data-i18n="btnMoreDetails" class="btn-gold chamfer-sm px-2.5 py-0.5 text-[11px] cursor-pointer">
@@ -484,13 +496,21 @@
             </div>
             <div id="calib-reason-wrap" class="hidden flex items-center gap-1.5 pt-1">
               <input id="calib-reason-input" type="text" data-i18n-placeholder="calibReasonPlaceholder" placeholder="ระบุข้อเท็จจริงเพื่อปรับจูนความแม่นยำ..."
-                class="flex-1 min-w-0 px-2.5 py-1 bg-[#09040a]/90 border border-[#d4af37]/40 focus:border-[#d4af37] outline-none text-[11px] text-[#f1ede4]" />
+                class="flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 focus:border-[#f7df9d] outline-none text-[11px] text-[#fbf4e9]" />
               <button id="btn-calib-submit" type="button" data-i18n="btnCalibSubmit" class="btn-gold chamfer-sm px-2.5 py-1 text-[11px] font-semibold cursor-pointer shrink-0">
                 บันทึกปรับจูน
               </button>
               <button id="btn-calib-cancel" type="button" data-i18n="btnCalibCancel" class="btn-slate chamfer-sm px-2 py-1 text-[11px] cursor-pointer shrink-0">
                 ยกเลิก
               </button>
+            </div>
+            <div id="post-accurate-nudge" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 bg-[#2a1524]/75 border border-[#e8c680]/40 chamfer-sm">
+              <span data-i18n="postAccurateNudgeText" class="text-[11px] text-[#f3d266] leading-snug">ดีใจที่คำทำนายช่วยสะท้อนใจได้ตรงจุด</span>
+              <div class="flex items-center gap-1.5 ml-auto shrink-0">
+                <button id="btn-nudge-share" type="button" data-i18n="btnNudgeShare" class="btn-slate chamfer-sm px-2 py-0.5 text-[11px] text-[#f4efe6] hover:border-[#f3d266] cursor-pointer">แชร์การ์ด</button>
+                <button id="btn-nudge-support" type="button" data-i18n="btnNudgeSupport" class="btn-gold chamfer-sm px-2 py-0.5 text-[11px] font-semibold cursor-pointer">ร่วมค่าครู</button>
+                <button id="btn-nudge-close" type="button" aria-label="Close" class="text-xs text-[#b0a999] hover:text-[#f4efe6] px-1 cursor-pointer">&times;</button>
+              </div>
             </div>
             <button id="btn-instant-unlock-natal" type="button" data-i18n="btnInstantUnlockNatal" class="hidden w-full btn-gold chamfer-sm py-1.5 px-3 text-xs font-semibold cursor-pointer">อยากแม่นเจาะจงขึ้น? ผูกวันเกิดทักษาฟรี</button>
           </div>
@@ -499,66 +519,69 @@
     </div>
 
     <!-- STAGE 1: TITLE & GMAIL LOGIN SCREEN -->
-    <section id="screen-login" class="pointer-auto fixed inset-0 flex flex-col items-center justify-between py-12 px-5 bg-gradient-to-b from-[#09040a]/70 via-transparent to-[#09040a]/90">
+    <section id="screen-login" class="pointer-auto fixed inset-0 flex flex-col items-center justify-between py-12 px-5 bg-gradient-to-b from-[#190e20]/50 via-transparent to-[#160c1c]/75">
       <div class="text-center mt-8 sm:mt-10 px-2">
-        <h1 class="font-display sati-hero-title text-5xl sm:text-6xl font-black text-[#f4ecda]">
+        <h1 class="font-display sati-hero-title text-5xl sm:text-6xl font-black text-[#fbf4e9]">
           SATI
         </h1>
-        <div class="w-28 h-px bg-gradient-to-r from-transparent via-[#d4af37]/80 to-transparent mx-auto my-3"></div>
-        <p id="login-subtitle" data-i18n="loginSubtitle" class="font-mystic-sub text-base sm:text-lg text-[#e7decb] mt-1 max-w-lg mx-auto leading-relaxed drop-shadow">
+        <div class="w-28 h-px bg-gradient-to-r from-transparent via-[#f7df9d]/75 to-transparent mx-auto my-3"></div>
+        <p id="login-subtitle" data-i18n="loginSubtitle" class="font-mystic-sub text-base sm:text-lg text-[#f3e9db] mt-1 max-w-lg mx-auto leading-relaxed drop-shadow">
           ดูดวงกับหมอดูสติ พื้นที่คุยกันแบบตรงไปตรงมา กันเองและจริงใจ เพื่อให้ทุกท่านได้มุมมองในการใช้ชีวิตอย่างมีคุณค่า ทุกวินาที
         </p>
       </div>
 
       <div class="w-full max-w-sm flex flex-col items-center gap-3 mb-4">
-        <div id="invite-ref-banner" class="hidden w-full arcane-plaque chamfer-sm px-3 py-2 text-xs text-[#f3d266] text-center leading-snug border border-[#d4af37]/60"></div>
+        <div id="invite-ref-banner" class="hidden w-full arcane-plaque chamfer-sm px-3 py-2 text-xs text-[#f7df9d] text-center leading-snug border border-[#e8c680]/50"></div>
         <button id="btn-gmail-login" type="button" class="w-full btn-gold chamfer px-5 py-3.5 flex items-center justify-center gap-2.5 text-base font-semibold cursor-pointer">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="12 2 15.2 8.8 22 12 15.2 15.2 12 22 8.8 15.2 2 12 8.8 8.8 12 2"/>
           </svg>
           <span data-i18n="gmailLoginBtn">เริ่มดูดวงกับสติ</span>
         </button>
-        <button id="btn-instant-try-1" type="button" data-i18n="btnInstantTry1" class="w-full btn-slate chamfer px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#f3d266] border border-[#d4af37]/60 hover:border-[#f3d266] cursor-pointer">ลองหยิบไพ่ 1 ใบฟรีทันที (ไม่ต้องกรอกข้อมูล)</button>
-        <div id="server-warmup-status" data-i18n="serverWarmupPending" class="hidden w-full arcane-plaque chamfer-sm px-3 py-1.5 text-[11px] text-[#f3d266] text-center leading-snug">
+        <button id="btn-instant-try-1" type="button" data-i18n="btnInstantTry1" class="w-full btn-slate chamfer px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#f7df9d] border border-[#e8c680]/50 hover:border-[#f7df9d] cursor-pointer">ลองหยิบไพ่ 1 ใบฟรีทันที (ไม่ต้องกรอกข้อมูล)</button>
+        <div id="server-warmup-status" data-i18n="serverWarmupPending" class="hidden w-full arcane-plaque chamfer-sm px-3 py-1.5 text-[11px] text-[#f7df9d] text-center leading-snug">
           กำลังจุดเทียนและจัดโต๊ะไพ่เตรียมเปิดสำรับ (ครั้งแรกอาจรอสักครู่)...
         </div>
-        <p data-i18n="loginPrivacyNote" class="text-[11px] text-[#9b9db0] text-center">
+        <p data-i18n="loginPrivacyNote" class="text-[11px] text-[#d6c5bc] text-center">
           ข้อมูลชื่อและวันเกิดใช้สำหรับผูกพื้นฐานดวงชะตาเข้ากับหน้าไพ่ในสำรับเท่านั้น
         </p>
+        <button id="btn-login-privacy-open" type="button" data-i18n="btnPrivacyPolicy" class="text-[11px] text-[#f7df9d]/90 underline underline-offset-2 hover:text-[#f7df9d] cursor-pointer">
+          ความเป็นส่วนตัว (PDPA) และขอบเขตคำทำนาย
+        </button>
       </div>
     </section>
 
     <!-- STAGE 2: NATAL LEDGER ONBOARDING (3D Table Ledger) -->
-    <section id="screen-ledger" class="hidden pointer-auto fixed inset-0 flex items-center justify-center p-4 bg-[#09040a]/55">
-      <div class="panel-glass chamfer w-full max-w-md max-h-[88dvh] flex flex-col border border-[#d4af37]/60">
+    <section id="screen-ledger" class="hidden pointer-auto fixed inset-0 flex items-center justify-center p-4 bg-[#140b18]/50">
+      <div class="panel-glass chamfer w-full max-w-md max-h-[88dvh] flex flex-col border border-[#e8c680]/50">
         <div class="ios-scroll overflow-y-auto scrollbar-thin p-5 sm:p-7">
-        <div class="flex items-center justify-between border-b border-[#d4af37]/25 pb-3 mb-4">
+        <div class="flex items-center justify-between border-b border-[#e8c680]/20 pb-3 mb-4">
           <div>
-            <p data-i18n="ledgerEyebrow" class="text-xs text-[#d4af37] tracking-wider uppercase">สมุดบันทึกพื้นดวง</p>
-            <h2 data-i18n="ledgerTitle" class="font-display text-xl font-bold text-[#f1ede4]">ลงชื่อก่อนจับไพ่กับสติ</h2>
+            <p data-i18n="ledgerEyebrow" class="text-xs text-[#dfb86b] tracking-wider uppercase">สมุดบันทึกพื้นดวง</p>
+            <h2 data-i18n="ledgerTitle" class="font-display text-xl font-bold text-[#fbf4e9]">ลงชื่อก่อนจับไพ่กับสติ</h2>
           </div>
-          <div id="ledger-email-tag" data-i18n="ledgerDeviceBadge" class="text-[11px] px-2.5 py-1 bg-[#2c0f20] border border-[#d4af37]/30 text-[#d4af37] truncate max-w-[165px]">
+          <div id="ledger-email-tag" data-i18n="ledgerDeviceBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-[#361b2d]/80 border border-[#e8c680]/30 text-[#f7df9d] truncate max-w-[165px]">
             บันทึกดวงประจำเครื่องนี้
           </div>
         </div>
 
         <!-- Returning Natal Memory & Session Archives Box (Shown after exit / repeat visits) -->
-        <div id="returning-natal-box" class="hidden mb-4 p-3 bg-[#240b1a]/90 border border-[#d4af37]/50 chamfer-sm space-y-2">
-          <p id="returning-natal-info" class="text-xs text-[#f3d266] leading-relaxed"></p>
+        <div id="returning-natal-box" class="hidden mb-4 p-3 bg-[#2a1524]/75 border border-[#e8c680]/40 chamfer-sm space-y-2">
+          <p id="returning-natal-info" class="text-xs text-[#f7df9d] leading-relaxed"></p>
           <button id="btn-use-saved-natal" data-i18n="btnUseSavedNatal" type="button" class="w-full btn-gold chamfer-sm py-2 text-xs font-semibold cursor-pointer">
             ใช้ไพ่พื้นดวง 10 ใบเดิม (เริ่มสำรับ 78 ใบ)
           </button>
-          <button id="btn-quick-daily-3" data-i18n="btnQuickDaily3Now" type="button" class="w-full btn-slate chamfer-sm py-2 text-xs font-semibold text-[#f3d266] border-[#d4af37]/55 hover:border-[#f3d266] cursor-pointer">
+          <button id="btn-quick-daily-3" data-i18n="btnQuickDaily3Now" type="button" class="w-full btn-slate chamfer-sm py-2 text-xs font-semibold text-[#f7df9d] border-[#e8c680]/45 hover:border-[#f7df9d] cursor-pointer">
             เปิดไพ่รายวัน 3 ใบวันนี้ทันที
           </button>
-          <button id="btn-ledger-history" type="button" class="hidden w-full btn-slate chamfer-sm py-1.5 text-xs text-[#f1ede4] cursor-pointer">
+          <button id="btn-ledger-history" type="button" class="hidden w-full btn-slate chamfer-sm py-1.5 text-xs text-[#fbf4e9] cursor-pointer">
             ดูประวัติที่บันทึกไว้
           </button>
         </div>
 
         <!-- Resume Existing Deck Banner (Shown ONLY when mid-session reload without Exit Table) -->
-        <div id="resume-session-box" class="hidden mb-4 p-3 bg-[#240b1a]/90 border border-[#d4af37]/50 chamfer-sm">
-          <p id="resume-deck-info" class="text-xs text-[#f3d266] mb-2"></p>
+        <div id="resume-session-box" class="hidden mb-4 p-3 bg-[#2a1524]/75 border border-[#e8c680]/40 chamfer-sm">
+          <p id="resume-deck-info" class="text-xs text-[#f7df9d] mb-2"></p>
           <button id="btn-resume-deck" data-i18n="btnResumeDeck" type="button" class="w-full btn-gold chamfer-sm py-2 text-xs">
             เข้าสู่สำรับเดิมที่เปิดค้างไว้ทันที
           </button>
@@ -566,25 +589,25 @@
 
         <form id="ledger-form" class="space-y-4">
           <div>
-            <label for="input-nickname" data-i18n="labelNickname" class="block text-xs text-[#c5c7d4] mb-1">ชื่อเล่น (สติจะใช้เรียกชื่อนี้ตลอดการคุย)</label>
+            <label for="input-nickname" data-i18n="labelNickname" class="block text-xs text-[#d6c5bc] mb-1">ชื่อเล่น (สติจะใช้เรียกชื่อนี้ตลอดการคุย)</label>
             <input id="input-nickname" type="text" required data-i18n-placeholder="placeholderNickname" placeholder="เช่น มิน"
-              class="w-full px-3.5 py-2.5 bg-[#09040a]/85 border border-[#d4af37]/35 focus:border-[#d4af37] outline-none text-sm text-[#f1ede4]" />
+              class="w-full px-3.5 py-2.5 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 focus:border-[#f7df9d] outline-none text-sm text-[#fbf4e9]" />
           </div>
 
           <div>
-            <label for="input-fullname" data-i18n="labelFullname" class="block text-xs text-[#c5c7d4] mb-1">ชื่อจริง - นามสกุล (ไม่บังคับ — ช่วยเสริมทักษาชื่อ)</label>
+            <label for="input-fullname" data-i18n="labelFullname" class="block text-xs text-[#d6c5bc] mb-1">ชื่อจริง - นามสกุล (ไม่บังคับ — ช่วยเสริมทักษาชื่อ)</label>
             <input id="input-fullname" type="text" data-i18n-placeholder="placeholderFullname" placeholder="ไม่บังคับ เช่น นรินทร์ สุขสวัสดิ์"
-              class="w-full px-3.5 py-2.5 bg-[#09040a]/85 border border-[#d4af37]/35 focus:border-[#d4af37] outline-none text-sm text-[#f1ede4]" />
+              class="w-full px-3.5 py-2.5 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 focus:border-[#f7df9d] outline-none text-sm text-[#fbf4e9]" />
           </div>
 
           <div>
-            <label data-i18n="labelBirthdate" class="block text-xs text-[#c5c7d4] mb-1">วัน เดือน ปีเกิด (พ.ศ.)</label>
+            <label data-i18n="labelBirthdate" class="block text-xs text-[#d6c5bc] mb-1">วัน เดือน ปีเกิด (พ.ศ.)</label>
             <div class="grid grid-cols-3 gap-2">
-              <select id="input-day" required aria-label="Birth day" class="px-2.5 py-2.5 bg-[#09040a]/85 border border-[#d4af37]/35 text-sm text-[#f1ede4] outline-none"></select>
-              <select id="input-month" required aria-label="Birth month" class="px-2.5 py-2.5 bg-[#09040a]/85 border border-[#d4af37]/35 text-sm text-[#f1ede4] outline-none"></select>
-              <select id="input-year" required aria-label="Birth year" class="px-2.5 py-2.5 bg-[#09040a]/85 border border-[#d4af37]/35 text-sm text-[#f1ede4] outline-none"></select>
+              <select id="input-day" required aria-label="Birth day" class="px-2.5 py-2.5 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 text-sm text-[#fbf4e9] outline-none"></select>
+              <select id="input-month" required aria-label="Birth month" class="px-2.5 py-2.5 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 text-sm text-[#fbf4e9] outline-none"></select>
+              <select id="input-year" required aria-label="Birth year" class="px-2.5 py-2.5 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 text-sm text-[#fbf4e9] outline-none"></select>
             </div>
-            <div id="wednesday-period-wrap" class="hidden mt-2 p-2 bg-[#1c0815]/90 border border-[#d4af37]/35 chamfer-sm">
+            <div id="wednesday-period-wrap" class="hidden mt-2 p-2.5 bg-[#2a1524]/75 border border-[#e8c680]/35 chamfer-sm">
               <div id="wednesday-period-label" data-i18n="wedPeriodLabel" class="text-[11px] text-[#f3d266] mb-1.5">เกิดวันพุธช่วงเวลาไหน (สำหรับผูกทักษาไทย)</div>
               <div class="grid grid-cols-2 gap-1.5">
                 <button id="btn-wed-day" type="button" data-i18n="btnWedDay" aria-pressed="true" class="btn-gold chamfer-sm py-1.5 px-2 text-[11px] font-semibold cursor-pointer">พุธกลางวัน (06:00–17:59)</button>
@@ -607,12 +630,12 @@
             </div>
           </div>
 
-          <div id="ledger-spread3-box" class="hidden p-3 bg-[#1c0815]/90 border border-[#d4af37]/40 chamfer-sm space-y-2.5">
+          <div id="ledger-spread3-box" class="hidden p-3 bg-[#2a1524]/75 border border-[#e8c680]/35 chamfer-sm space-y-2.5">
             <div id="ledger-spread3-options" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
             <div>
-              <label for="input-ledger-question" data-i18n="ledgerQuestionLabel" class="block text-[11px] text-[#c5c7d4] mb-1">เรื่องที่อยากดู (ไม่บังคับ — ถ้าเว้นว่างถือว่าดูภาพรวม)</label>
+              <label for="input-ledger-question" data-i18n="ledgerQuestionLabel" class="block text-[11px] text-[#d6c5bc] mb-1">เรื่องที่อยากดู (ไม่บังคับ — ถ้าเว้นว่างถือว่าดูภาพรวม)</label>
               <input id="input-ledger-question" type="text" data-i18n-placeholder="ledgerQuestionPlaceholder" placeholder="เช่น งานสัปดาห์นี้เป็นยังไง หรือกดดูดวงวันนี้เลยด้านล่าง"
-                class="w-full px-3 py-2 bg-[#09040a]/90 border border-[#d4af37]/35 focus:border-[#d4af37] outline-none text-xs text-[#f1ede4]" />
+                class="w-full px-3 py-2 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 focus:border-[#f7df9d] outline-none text-xs text-[#fbf4e9]" />
             </div>
             <button id="btn-ledger-daily-now" type="button" data-i18n="btnLedgerDailyNow" class="btn-slate chamfer-sm px-2.5 py-1 text-[11px] text-[#f3d266] cursor-pointer">
               ตั้งเป็นดูดวงชีวิตประจำวันวันนี้
@@ -674,7 +697,7 @@
               <span data-i18n="btnDraw3">จั่วเพิ่ม 3 ใบ</span>
             </button>
             <button id="btn-draw-10-opt" type="button" class="btn-slate chamfer-sm h-8 px-1.5 sm:px-2 text-[10px] sm:text-xs flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer truncate">
-              <span data-i18n="btnDraw10Opt" class="truncate">ผัง 10 ใบ (อนาคต 1-2 ปี)</span>
+              <span data-i18n="btnDraw10Opt" class="truncate">เจาะลึก 10 ใบ (ภาพใหญ่ / ไกล)</span>
             </button>
           </div>
 
@@ -683,10 +706,10 @@
           </p>
 
           <!-- Expand Previous Question Quick Bar -->
-          <div id="expand-prev-bar" class="hidden px-2 py-1.5 bg-[#240b1a]/90 border border-[#d4af37]/45 chamfer-sm flex flex-row items-center justify-between gap-2">
-            <div id="expand-prev-text" class="text-[11px] text-[#f3d266] truncate min-w-0 flex-1"></div>
+          <div id="expand-prev-bar" class="hidden px-2.5 py-1.5 bg-[#2a1524]/75 border border-[#e8c680]/38 chamfer-sm flex flex-row items-center justify-between gap-2">
+            <div id="expand-prev-text" class="text-[11px] text-[#f7df9d] truncate min-w-0 flex-1"></div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button id="btn-expand-prev-1" type="button" data-i18n="btnExpandPrev1" class="btn-slate chamfer-sm h-7 px-2.5 text-[11px] text-[#f4efe6] hover:border-[#f3d266] cursor-pointer whitespace-nowrap">
+              <button id="btn-expand-prev-1" type="button" data-i18n="btnExpandPrev1" class="btn-slate chamfer-sm h-7 px-2.5 text-[11px] text-[#fbf4e9] hover:border-[#f7df9d] cursor-pointer whitespace-nowrap">
                 ขยาย 1 ใบ
               </button>
               <button id="btn-expand-prev-3" type="button" data-i18n="btnExpandPrev3" class="btn-gold chamfer-sm h-7 px-2.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap">
@@ -701,7 +724,7 @@
 
           <!-- Unified Random Question Picker (Collapsible 4 Categories + Re-Roll) -->
           <div id="random-prompt-wrap" class="flex flex-col gap-1.5">
-            <div id="preset-category-drawer" class="hidden p-1.5 bg-[#1c0815]/95 border border-[#d4af37]/45 chamfer-sm">
+            <div id="preset-category-drawer" class="hidden p-1.5 bg-[#2a1524]/85 border border-[#e8c680]/35 chamfer-sm">
               <div id="preset-category-bar" class="grid grid-cols-4 gap-1.5">
                 <button type="button" data-cat="love" data-i18n="presetCatLove" class="preset-cat-btn btn-slate chamfer-sm h-7 px-1.5 text-[11px] flex items-center justify-center whitespace-nowrap truncate cursor-pointer">ความรัก</button>
                 <button type="button" data-cat="work" data-i18n="presetCatWork" class="preset-cat-btn btn-slate chamfer-sm h-7 px-1.5 text-[11px] flex items-center justify-center whitespace-nowrap truncate cursor-pointer">การงาน</button>
@@ -712,7 +735,7 @@
             <div id="random-prompt-bar" class="flex items-center gap-1.5">
               <button id="btn-random-prompt-toggle" type="button" aria-expanded="false" class="btn-slate chamfer-sm h-8 px-2.5 text-[11px] sm:text-xs flex-1 flex items-center justify-between gap-2 cursor-pointer">
                 <span id="random-prompt-toggle-label" data-i18n="btnRandomPromptMenu" class="truncate">สุ่มคำถามแนะนำ</span>
-                <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg class="w-3.5 h-3.5 text-[#dfb86b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="6 15 12 9 18 15"/>
                 </svg>
               </button>
@@ -723,7 +746,7 @@
           </div>
 
           <form id="chat-form" class="flex items-end gap-1.5">
-            <textarea id="chat-input" rows="1" data-i18n-placeholder="chatPlaceholder" placeholder="พิมพ์ถามสติต่อได้เลย..." class="flex-1 min-w-0 px-3 py-2 bg-[#09040a]/90 border border-[#d4af37]/40 focus:border-[#f3d266] outline-none text-xs sm:text-sm text-[#f4efe6] leading-snug resize-none overflow-y-auto scrollbar-thin min-h-[38px] max-h-[140px]"></textarea>
+            <textarea id="chat-input" rows="1" data-i18n-placeholder="chatPlaceholder" placeholder="พิมพ์ถามสติต่อได้เลย..." class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#21101d]/80 border border-[#e8c680]/38 focus:border-[#f7df9d] outline-none text-xs sm:text-sm text-[#fbf4e9] leading-snug resize-none overflow-y-auto scrollbar-thin min-h-[38px] max-h-[140px]"></textarea>
             <button id="btn-chat-submit" type="submit" class="btn-gold chamfer-sm px-3 py-2 min-h-[38px] text-xs sm:text-sm shrink-0 whitespace-nowrap cursor-pointer">
               ถามสติ
             </button>
@@ -748,18 +771,22 @@
   </dialog>
 
   <!-- NATIVE MODAL 3: NATAL 10-CARD DRAWER -->
-  <dialog id="modal-natal" closedby="any" aria-labelledby="title-modal-natal" class="w-full max-w-lg">
-    <div class="panel-glass chamfer w-full max-h-[84dvh] flex flex-col p-5 border border-[#d4af37]/60">
-      <div class="flex items-center justify-between border-b border-[#d4af37]/25 pb-3 mb-3">
-        <div>
+  <dialog id="modal-natal" closedby="any" aria-labelledby="title-modal-natal" class="w-full max-w-2xl">
+    <div class="panel-glass chamfer w-full max-h-[86dvh] flex flex-col p-4 sm:p-5 border border-[#d4af37]/60">
+      <div class="flex items-start justify-between gap-2 border-b border-[#d4af37]/25 pb-3 mb-3 shrink-0">
+        <div class="min-w-0">
           <h3 id="title-modal-natal" data-i18n="modalNatalTitle" class="font-display text-base font-bold text-[#f1ede4]">บันทึกพื้นดวง 10 ใบแรก</h3>
-          <p id="natal-summary-sub" class="text-xs text-[#a6a8b8]"></p>
+          <p id="natal-summary-sub" class="text-xs text-[#f3d266] mt-0.5"></p>
+          <p data-i18n="natalTapCardHint" class="text-[11px] text-[#c4b1a3] mt-0.5">แตะรูปไพ่เพื่อขยายดูภาพและความหมายเต็ม</p>
         </div>
-        <form method="dialog">
-          <button value="close" data-i18n="btnClose" autofocus class="btn-slate chamfer-sm px-3 py-1 text-xs">ปิด</button>
+        <form method="dialog" class="shrink-0">
+          <button value="close" data-i18n="btnClose" autofocus class="btn-slate chamfer-sm px-3 py-1 text-xs cursor-pointer">ปิด</button>
         </form>
       </div>
-      <div id="natal-list" class="overflow-y-auto scrollbar-thin space-y-2 pr-1"></div>
+      <div class="ios-scroll overflow-y-auto scrollbar-thin space-y-3 pr-1">
+        <div id="natal-destiny-summary" class="p-3.5 bg-[#2a1524]/75 border border-[#e8c680]/35 chamfer-sm space-y-2"></div>
+        <div id="natal-list" class="space-y-2.5"></div>
+      </div>
     </div>
   </dialog>
 
@@ -813,31 +840,45 @@
   <dialog id="modal-support" closedby="any" aria-labelledby="title-modal-support" class="w-full max-w-md">
     <div class="panel-glass chamfer w-full max-h-[88dvh] flex flex-col p-5 border border-[#d4af37]/65">
       <div class="flex items-center justify-between border-b border-[#d4af37]/25 pb-3 mb-3 shrink-0">
-        <h3 id="title-modal-support" data-i18n="modalSupportTitle" class="font-display text-base font-bold text-[#f3d266]">เลี้ยงกาแฟ / สนับสนุนผู้พัฒนา</h3>
+        <h3 id="title-modal-support" data-i18n="modalSupportTitle" class="font-display text-base font-bold text-[#f3d266]">ร่วมค่าครูตามศรัทธา / สนับสนุนสติ</h3>
         <form method="dialog">
           <button value="close" data-i18n="btnClose" autofocus class="btn-slate chamfer-sm px-3 py-1 text-xs cursor-pointer">ปิด</button>
         </form>
       </div>
       <div class="ios-scroll overflow-y-auto scrollbar-thin space-y-3.5 pr-1">
 
-      <div class="p-3 bg-[#170712]/85 border border-[#d4af37]/30 space-y-1.5 text-xs leading-relaxed text-[#d6cfc2]">
-        <div data-i18n="supportHonestTitle" class="font-semibold text-[#f1ede4] text-sm">SATI เปิดให้ดูดวงฟรีเต็มระบบ 100%</div>
-        <p data-i18n="supportHonestBody">หมอดูสติผสานศาสตร์โหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน และไพ่ทาโรต์ 78 ใบ เปิดให้ดูดวงฟรีไม่มีค่าใช้จ่ายหรือการล็อกเหรียญใดๆ หากหน้าเว็บหรือคำแนะนำวันนี้ช่วยให้คุณสบายใจขึ้น สามารถสแกนร่วมสนับสนุนค่ากาแฟและค่าดูแลห้องดูดวงให้เปิดบริการฟรีต่อไปได้ตามศรัทธาเลยครับ</p>
+      <div class="p-3.5 bg-[#2a1524]/75 border border-[#e8c680]/30 rounded-xl space-y-1.5 text-xs leading-relaxed text-[#e8dcd3]">
+        <div data-i18n="supportHonestTitle" class="font-semibold text-[#fbf4e9] text-sm">SATI เปิดให้ดูดวงฟรีเต็มระบบ 100%</div>
+        <p data-i18n="supportHonestBody">หมอดูสติผสานศาสตร์โหราศาสตร์ทักษาไทย เลข 7 ตัว 9 ฐาน และไพ่ทาโรต์ 78 ใบ เปิดให้ดูดวงฟรีไม่มีค่าใช้จ่ายหรือการล็อกเหรียญใดๆ หากคำทำนายวันนี้ช่วยให้คุณเห็นทางออกหรือสบายใจขึ้น สามารถร่วมค่าครูตามศรัทธาผ่านพร้อมเพย์ด้านล่าง เพื่อเป็นค่าน้ำชาและช่วยดูแลพื้นที่ดูดวงนี้ให้เปิดฟรีต่อไปครับ</p>
+      </div>
+
+      <div class="space-y-1.5 text-center">
+        <div data-i18n="supportTierLabel" class="text-[11px] text-[#d6c5bc]">เลือกความตั้งใจร่วมค่าครู (ไม่บังคับ)</div>
+        <div id="support-tier-chips" class="grid grid-cols-4 gap-1.5" role="group" aria-label="Voluntary tip amount">
+          <button type="button" data-tier="any" data-i18n="supportTierAny" aria-pressed="true" class="support-tier-btn btn-gold chamfer-sm py-1.5 px-1 text-[11px] font-semibold cursor-pointer">ตามศรัทธา</button>
+          <button type="button" data-tier="19" data-i18n="supportTier19" aria-pressed="false" class="support-tier-btn btn-slate chamfer-sm py-1.5 px-1 text-[11px] cursor-pointer">19 บาท</button>
+          <button type="button" data-tier="39" data-i18n="supportTier39" aria-pressed="false" class="support-tier-btn btn-slate chamfer-sm py-1.5 px-1 text-[11px] cursor-pointer">39 บาท</button>
+          <button type="button" data-tier="59" data-i18n="supportTier59" aria-pressed="false" class="support-tier-btn btn-slate chamfer-sm py-1.5 px-1 text-[11px] cursor-pointer">59 บาท</button>
+        </div>
       </div>
 
       <div class="flex flex-col items-center justify-center space-y-2.5 text-center">
-        <div id="donate-qr-frame" class="hidden w-64 sm:w-72 bg-white p-1.5 border-2 border-[#d4af37] rounded-sm shadow-2xl flex flex-col items-center gap-1.5">
+        <div id="donate-qr-frame" class="hidden w-64 sm:w-72 bg-white p-1.5 border-2 border-[#e8c680] rounded-xl shadow-2xl flex flex-col items-center gap-1.5">
           <img id="donate-qr-img" src="/images/donate-qr.jpg" alt="PromptPay Support QR Code" class="w-full max-h-[42dvh] object-contain" />
-          <div data-i18n="supportQrCaption" class="text-[10.5px] font-semibold text-[#113f67] pb-0.5">สแกนหรือบันทึกรูปเพื่อสนับสนุนตามอัธยาศัย</div>
+          <div data-i18n="supportQrCaption" class="text-[10.5px] font-semibold text-[#113f67] pb-0.5">สแกนหรือบันทึกรูปพร้อมเพย์เพื่อร่วมค่าครูตามศรัทธา</div>
         </div>
 
-        <div id="donate-qr-placeholder" class="w-full p-4 bg-[#09040a]/90 border border-dashed border-[#d4af37]/45 text-center space-y-1.5">
+        <div id="donate-qr-placeholder" class="w-full p-4 rounded-xl bg-[#21101d]/80 border border-dashed border-[#e8c680]/40 text-center space-y-1.5">
           <div class="text-xs font-semibold text-[#f3d266]" data-i18n="supportQrPendingTitle">พื้นที่สำหรับ QR Code พร้อมเพย์ของผู้พัฒนา</div>
           <p class="text-[11px] text-[#a6a8b8] leading-relaxed" data-i18n="supportQrPendingHint">ผู้พัฒนากำลังเพิ่มรูป QR Code จริงในเร็วๆ นี้ — เพียงแค่แวะมาเล่นและส่งฟีดแบ็กก็เป็นกำลังใจให้มากแล้วครับ</p>
         </div>
 
         <button id="btn-download-donate-qr" type="button" data-i18n="btnSaveSupportQr" class="hidden btn-gold chamfer-sm px-4 py-2 text-xs font-semibold cursor-pointer">
           บันทึกรูป QR ไว้สแกนในแอปธนาคาร
+        </button>
+
+        <button id="btn-support-pledged" type="button" data-i18n="btnSupportPledged" class="w-full btn-slate border-[#d4af37]/55 text-[#f3d266] hover:border-[#f3d266] chamfer-sm px-4 py-2 text-xs font-semibold cursor-pointer">
+          โอนค่าครูแล้ว / ส่งกำลังใจให้สติ
         </button>
       </div>
 
@@ -875,7 +916,7 @@
         <div id="feedback-tags" class="flex flex-wrap gap-1.5"></div>
 
         <textarea id="feedback-comment" rows="3" data-i18n-placeholder="feedbackCommentPlaceholder" placeholder="เล่าให้ฟังได้เลยว่าชอบอะไร หรืออยากให้ปรับปรุงจุดไหนเพิ่มเติม..."
-          class="w-full px-3 py-2 bg-[#09040a]/85 border border-[#d4af37]/35 focus:border-[#d4af37] outline-none text-xs sm:text-sm text-[#f4efe6] resize-none"></textarea>
+          class="w-full px-3 py-2 rounded-lg bg-[#21101d]/80 border border-[#e8c680]/35 focus:border-[#f7df9d] outline-none text-xs sm:text-sm text-[#fbf4e9] resize-none"></textarea>
 
         <button id="btn-submit-feedback" type="submit" data-i18n="btnSubmitFeedback" class="w-full btn-gold chamfer-sm py-2.5 text-sm font-semibold cursor-pointer">
           ส่งฟีดแบ็กให้ผู้พัฒนา
@@ -925,17 +966,17 @@
       <div class="ios-scroll overflow-y-auto scrollbar-thin space-y-4 pr-1">
 
       <!-- Sound Toggle -->
-      <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/25 flex items-center justify-between gap-3">
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl flex items-center justify-between gap-3">
         <div>
-          <div data-i18n="settingsSoundLabel" class="text-xs font-semibold text-[#f1ede4]">เสียงประกอบในห้องดูดวง</div>
-          <div id="settings-sound-status" class="text-[11px] text-[#a6a8b8]">เปิดเสียงอยู่</div>
+          <div data-i18n="settingsSoundLabel" class="text-xs font-semibold text-[#fbf4e9]">เสียงประกอบในห้องดูดวง</div>
+          <div id="settings-sound-status" class="text-[11px] text-[#d6c5bc]">เปิดเสียงอยู่</div>
         </div>
         <button id="btn-mute" type="button" data-i18n-title="titleMute" class="btn-slate chamfer-sm px-3 py-1.5 flex items-center gap-1.5 text-xs cursor-pointer" title="เปิด/ปิดเสียง" aria-label="เปิดหรือปิดเสียง">
-          <svg id="icon-sound-on" class="w-4 h-4 text-[#d4af37]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <svg id="icon-sound-on" class="w-4 h-4 text-[#dfb86b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
           </svg>
-          <svg id="icon-sound-off" class="hidden w-4 h-4 text-[#b0a999]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <svg id="icon-sound-off" class="hidden w-4 h-4 text-[#d6c5bc]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <line x1="22" y1="9" x2="16" y2="15"/>
             <line x1="16" y1="9" x2="22" y2="15"/>
@@ -944,10 +985,10 @@
       </div>
 
       <!-- Reversed Cards Toggle -->
-      <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/25 flex items-center justify-between gap-3">
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl flex items-center justify-between gap-3">
         <div>
-          <div data-i18n="settingsReversedLabel" class="text-xs font-semibold text-[#f1ede4]">ไพ่กลับหัว (Reversed)</div>
-          <div id="settings-reversed-status" class="text-[11px] text-[#a6a8b8]">เปิดใช้งานอยู่</div>
+          <div data-i18n="settingsReversedLabel" class="text-xs font-semibold text-[#fbf4e9]">ไพ่กลับหัว (Reversed)</div>
+          <div id="settings-reversed-status" class="text-[11px] text-[#d6c5bc]">เปิดใช้งานอยู่</div>
         </div>
         <button id="btn-toggle-reversed" type="button" aria-pressed="true" class="btn-gold chamfer-sm px-3 py-1.5 text-xs font-semibold cursor-pointer shrink-0">
           เปิดอยู่
@@ -955,8 +996,8 @@
       </div>
 
       <!-- 3D Graphics Quality Selector -->
-      <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/25 flex flex-wrap items-center justify-between gap-2">
-        <span data-i18n="settingsQualityLabel" class="text-xs font-semibold text-[#f1ede4]">โหมดกราฟิก 3 มิติ</span>
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl flex flex-wrap items-center justify-between gap-2">
+        <span data-i18n="settingsQualityLabel" class="text-xs font-semibold text-[#fbf4e9]">โหมดกราฟิก 3 มิติ</span>
         <div class="arcane-plaque chamfer-sm p-0.5 flex items-center gap-1" role="group" aria-label="3D graphics quality">
           <button type="button" data-quality="auto" data-i18n="qualityAuto" aria-pressed="true" class="quality-btn btn-gold chamfer-sm px-2 py-1 text-xs cursor-pointer">อัตโนมัติ</button>
           <button type="button" data-quality="high" data-i18n="qualityHigh" aria-pressed="false" class="quality-btn btn-slate chamfer-sm px-2 py-1 text-xs cursor-pointer">สวยสุด</button>
@@ -965,8 +1006,8 @@
       </div>
 
       <!-- Language Selector -->
-      <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/25 flex items-center justify-between gap-3">
-        <span data-i18n="settingsLangLabel" class="text-xs font-semibold text-[#f1ede4]">ภาษาของสติและหน้าไพ่</span>
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl flex items-center justify-between gap-3">
+        <span data-i18n="settingsLangLabel" class="text-xs font-semibold text-[#fbf4e9]">ภาษาของสติและหน้าไพ่</span>
         <div class="arcane-plaque chamfer-sm p-0.5 flex items-center gap-1" role="group" aria-label="In-game language switcher">
           <button type="button" data-lang="th" class="lang-btn btn-gold chamfer-sm px-2 py-1 text-xs cursor-pointer">ไทย</button>
           <button type="button" data-lang="en" class="lang-btn btn-slate chamfer-sm px-2 py-1 text-xs cursor-pointer">EN</button>
@@ -975,18 +1016,18 @@
       </div>
 
       <!-- Deck Inspection Tools (Moved from Top HUD to keep table clean) -->
-      <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/25 space-y-2">
-        <span id="settings-tools-label" data-i18n="settingsToolsLabel" class="block text-xs font-semibold text-[#f1ede4]">ไพ่ในสำรับและสมุดภาพ</span>
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-2">
+        <span id="settings-tools-label" data-i18n="settingsToolsLabel" class="block text-xs font-semibold text-[#fbf4e9]">ไพ่ในสำรับและสมุดภาพ</span>
         <div class="grid grid-cols-2 gap-2">
           <button id="btn-discard-pile" type="button" data-i18n-title="titleDiscardPile" class="btn-slate chamfer-sm h-9 px-2.5 text-xs flex items-center justify-center gap-1.5 cursor-pointer" title="ดูกองไพ่ทิ้งที่ใช้ไปแล้ว">
-            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg class="w-3.5 h-3.5 text-[#dfb86b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <rect x="6" y="4" width="12" height="16" rx="1"/>
               <path d="M4 8h2M18 8h2"/>
             </svg>
-            <span id="hud-discard-count" class="font-semibold text-[#f4efe6] truncate">กองทิ้ง: 0 ใบ</span>
+            <span id="hud-discard-count" class="font-semibold text-[#fbf4e9] truncate">กองทิ้ง: 0 ใบ</span>
           </button>
           <button id="btn-deck-gallery" type="button" data-i18n-title="titleGallery" class="btn-slate chamfer-sm h-9 px-2.5 text-xs flex items-center justify-center gap-1.5 cursor-pointer" title="สมุดภาพไพ่ 78 ใบ">
-            <svg class="w-3.5 h-3.5 text-[#d4af37] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <svg class="w-3.5 h-3.5 text-[#dfb86b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <rect x="3" y="3" width="7" height="9" rx="1"/>
               <rect x="14" y="3" width="7" height="9" rx="1"/>
               <rect x="3" y="14" width="7" height="7" rx="1"/>
@@ -1005,8 +1046,16 @@
         </button>
       </div>
 
+      <!-- PDPA Privacy & Reading Scope Button -->
+      <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl flex items-center justify-between gap-3">
+        <span data-i18n="settingsPrivacyLabel" class="text-xs font-semibold text-[#fbf4e9]">นโยบายความเป็นส่วนตัวและขอบเขตคำทำนาย</span>
+        <button id="btn-settings-privacy-open" type="button" data-i18n="btnPrivacyPolicy" class="btn-slate chamfer-sm px-3 py-1.5 text-xs cursor-pointer shrink-0">
+          ความเป็นส่วนตัว (PDPA) และขอบเขตคำทำนาย
+        </button>
+      </div>
+
       <!-- Exit Table & Save Session -->
-      <div class="p-3 bg-[#1c131d]/85 border border-[#fb7185]/40 space-y-2.5">
+      <div class="p-3 bg-[#2c1622]/75 border border-[#fb7185]/35 rounded-xl space-y-2.5">
         <div data-i18n="settingsExitSectionTitle" class="text-xs font-semibold text-[#fda4af]">จบรอบและออกจากโต๊ะหมอดู</div>
         <button id="btn-exit-table-open" type="button" data-i18n="btnExitTableOpen" class="w-full btn-slate border-[#fb7185]/50 text-[#fda4af] hover:bg-[#fb7185]/15 chamfer-sm py-2 text-xs font-semibold cursor-pointer">
           ออกจากโต๊ะหมอดู &amp; เซฟประวัติ
@@ -1040,21 +1089,21 @@
         </form>
       </div>
       <div class="overflow-y-auto scrollbar-thin space-y-2.5 pr-1 text-xs leading-relaxed">
-        <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/30 space-y-1">
-          <div data-i18n="guideStep1Title" class="font-semibold text-[#f3d266]"></div>
-          <p data-i18n="guideStep1Desc" class="text-[#d6cfc2]"></p>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="guideStep1Title" class="font-semibold text-[#f7df9d]"></div>
+          <p data-i18n="guideStep1Desc" class="text-[#e8dcd3]"></p>
         </div>
-        <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/30 space-y-1">
-          <div data-i18n="guideStep2Title" class="font-semibold text-[#f3d266]"></div>
-          <p data-i18n="guideStep2Desc" class="text-[#d6cfc2]"></p>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="guideStep2Title" class="font-semibold text-[#f7df9d]"></div>
+          <p data-i18n="guideStep2Desc" class="text-[#e8dcd3]"></p>
         </div>
-        <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/30 space-y-1">
-          <div data-i18n="guideStep3Title" class="font-semibold text-[#f3d266]"></div>
-          <p data-i18n="guideStep3Desc" class="text-[#d6cfc2]"></p>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="guideStep3Title" class="font-semibold text-[#f7df9d]"></div>
+          <p data-i18n="guideStep3Desc" class="text-[#e8dcd3]"></p>
         </div>
-        <div class="p-3 bg-[#170712]/80 border border-[#d4af37]/30 space-y-1">
-          <div data-i18n="guideStep4Title" class="font-semibold text-[#f3d266]"></div>
-          <p data-i18n="guideStep4Desc" class="text-[#d6cfc2]"></p>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="guideStep4Title" class="font-semibold text-[#f7df9d]"></div>
+          <p data-i18n="guideStep4Desc" class="text-[#e8dcd3]"></p>
         </div>
       </div>
     </div>
@@ -1085,11 +1134,11 @@
           <button value="close" data-i18n="btnClose" autofocus class="btn-slate chamfer-sm px-3 py-1 text-xs cursor-pointer whitespace-nowrap">ปิด</button>
         </form>
       </div>
-      <div class="grid grid-cols-2 gap-1.5 bg-[#0b0308]/90 p-1 border border-[#d4af37]/25" role="group" aria-label="Share card format">
+      <div class="grid grid-cols-2 gap-1.5 rounded-xl bg-[#21101d]/80 p-1 border border-[#e8c680]/28" role="group" aria-label="Share card format">
         <button id="btn-share-fmt-standard" type="button" data-i18n="btnShareFmtStandard" aria-pressed="true" class="btn-gold chamfer-sm py-1.5 px-3 text-xs font-semibold cursor-pointer whitespace-nowrap">การ์ดเต็มฉบับ</button>
         <button id="btn-share-fmt-story" type="button" data-i18n="btnShareFmtStory9x16" aria-pressed="false" class="btn-slate chamfer-sm py-1.5 px-3 text-xs cursor-pointer whitespace-nowrap">สตอรี่ 9:16 (IG / TikTok)</button>
       </div>
-      <div class="overflow-y-auto scrollbar-thin flex-1 flex justify-center items-start bg-[radial-gradient(circle_at_top,rgba(212,175,55,0.08),rgba(7,9,18,0.96)_72%)] p-2 border border-[#d4af37]/25">
+      <div class="overflow-y-auto scrollbar-thin flex-1 flex justify-center items-start rounded-xl bg-[radial-gradient(circle_at_top,rgba(232,198,128,0.14),rgba(24,11,22,0.92)_72%)] p-2 border border-[#e8c680]/28">
         <img id="share-preview-img" alt="SATI Reading Card" class="w-auto h-auto max-w-full max-h-[48dvh] object-contain rounded-sm shadow-2xl mx-auto" />
       </div>
       <div class="space-y-2 pt-0.5">
@@ -1112,6 +1161,32 @@
           <span data-i18n="btnShareFacebook">แชร์ลิงก์คำทำนายไป Facebook</span>
         </button>
         <p id="share-platform-hint" data-i18n="sharePlatformHintDesktop" class="text-[11px] leading-snug text-[#9b9db0] text-center">บนคอม: บันทึกรูป .png เพื่อลง IG / TikTok หรือแชร์ลิงก์ไป Facebook ได้ทันที</p>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- NATIVE MODAL 13: PDPA PRIVACY & READING SCOPE DISCLAIMER -->
+  <dialog id="modal-privacy" closedby="any" aria-labelledby="title-modal-privacy" class="w-full max-w-lg">
+    <div class="panel-glass chamfer w-full max-h-[85dvh] flex flex-col p-5 border border-[#d4af37]/65 space-y-3">
+      <div class="flex items-center justify-between border-b border-[#d4af37]/25 pb-3">
+        <h3 id="title-modal-privacy" data-i18n="modalPrivacyTitle" class="font-display text-base font-bold text-[#f3d266]">ความเป็นส่วนตัว (PDPA) และขอบเขตคำทำนาย</h3>
+        <form method="dialog">
+          <button value="close" data-i18n="btnClose" autofocus class="btn-slate chamfer-sm px-3 py-1 text-xs cursor-pointer">ปิด</button>
+        </form>
+      </div>
+      <div class="ios-scroll overflow-y-auto scrollbar-thin space-y-2.5 pr-1 text-xs leading-relaxed">
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="privacySec1Title" class="font-semibold text-[#f7df9d]">1. การเก็บข้อมูลชื่อเล่น วันเกิด และประวัติการสนทนา</div>
+          <p data-i18n="privacySec1Body" class="text-[#e8dcd3]"></p>
+        </div>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="privacySec2Title" class="font-semibold text-[#f7df9d]">2. บริการฟรีเต็มระบบและค่าครูตามศรัทธา</div>
+          <p data-i18n="privacySec2Body" class="text-[#e8dcd3]"></p>
+        </div>
+        <div class="p-3 bg-[#2a1524]/75 border border-[#e8c680]/28 rounded-xl space-y-1">
+          <div data-i18n="privacySec3Title" class="font-semibold text-[#f7df9d]">3. ขอบเขตคำทำนายและการดูแลใจ</div>
+          <p data-i18n="privacySec3Body" class="text-[#e8dcd3]"></p>
+        </div>
       </div>
     </div>
   </dialog>
