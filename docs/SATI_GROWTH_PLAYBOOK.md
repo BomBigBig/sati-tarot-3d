@@ -1,12 +1,12 @@
 # SATI Growth Playbook: คู่มือปั้นยอดผู้ใช้ 0 บาท และแผนเปิดตัว 14 วันแรก
 
-เอกสารปฏิบัติการฉบับนี้ถูกออกแบบมาสำหรับ **SATI — สำรับแห่งสติ** (`https://sati-tarot-3d.onrender.com/`) บนเงื่อนไขจริง: **งบการตลาด 0 บาท (100% Organic)**, ฐานเริ่มต้นจากกลุ่มเพื่อนไม่เกิน 10 คน, และเวลาลงมือทำจริงวันละ 30-45 นาที โดยเชื่อมต่อทุกช่องทางเข้ากับระบบวัดผลหลังบ้านและฟีเจอร์ในตัวแอป ได้แก่:
+เอกสารปฏิบัติการฉบับนี้ถูกออกแบบมาสำหรับ **SATI — สำรับแห่งสติ** (`https://sati-tarot-3d.vercel.app/`) บนเงื่อนไขจริง: **งบการตลาด 0 บาท (100% Organic)**, ฐานเริ่มต้นจากกลุ่มเพื่อนไม่เกิน 10 คน, และเวลาลงมือทำจริงวันละ 30-45 นาที โดยเชื่อมต่อทุกช่องทางเข้ากับระบบวัดผลหลังบ้านและฟีเจอร์ในตัวแอป ได้แก่:
 
 1. **Zero-Form 1-Tap Try**: ปุ่ม "ลองหยิบไพ่ 1 ใบฟรีทันที" บนหน้าแรก ลดแรงเสียดทานก่อนชวนผูกดวงทักษาไทยฟรี
 2. **9:16 Story & Standard Share Cards + QR Code**: การ์ดสรุปคำทำนายพร้อม QR Code สแกนเข้าเล่นต่อได้ทันที และระบบแนะนำเพื่อน `?ref=share&card=<uid>`
 3. **Daily Reading Streak Badge**: แถบสะสมสถิติการเปิดไพ่รายวัน ช่วยดึงคนกลับมาเล่นซ้ำ
 4. **Privacy-First Funnel Telemetry**: จุดตรวจตัวเลขจริงแบบไม่เก็บข้อมูลส่วนบุคคลที่ `GET /api/sati/metrics`
-5. **SEO & Cold-Start Mitigation**: `robots.txt`, `sitemap.xml`, JSON-LD และ `.github/workflows/keep-warm.yml`
+5. **SEO & Serverless Performance**: `robots.txt`, `sitemap.xml`, JSON-LD และ `vercel.json` (Vercel Edge CDN + `api/index.js`)
 
 > หลักคิดสำคัญ: ห้ามใช้คำโฆษณาเกินจริงหรือคำสัญญาปาฏิหาริย์ที่พิสูจน์ไม่ได้ จุดแข็งของ SATI คือความซื่อสัตย์แบบตรงไปตรงมา โต๊ะไพ่ 3 มิติ 78 ใบที่หยิบเองได้จริง และคำทำนายแบบ Answer-First ที่ผสานทักษาไทยแท้กับ Golden Dawn
 
@@ -15,36 +15,36 @@
 ## 1. การวินิจฉัยคอขวดด้วยตัวเลขจริง (`GET /api/sati/metrics` Diagnostic Matrix)
 
 ทุกการลงคลิปหรือโพสต์ต้องวัดผลด้วยตัวเลขจริง ไม่เดาเอาเอง สามารถเปิดดูข้อมูลสดได้ทันทีทางเบราว์เซอร์หรือ Terminal ที่:
-`https://sati-tarot-3d.onrender.com/api/sati/metrics`
+`https://sati-tarot-3d.vercel.app/api/sati/metrics`
 
 ### 1.1 ตารางวิเคราะห์คอขวดรายขั้น (Funnel Diagnostic Matrix)
 
 | ตัวชี้วัด / สูตรคำนวณจาก JSON | เกณฑ์มาตรฐานสุขภาพดี (Benchmark) | ความหมายเมื่อต่ำกว่าเกณฑ์ (Root Cause Diagnosis) | แนวทางแก้แบบตรงจุด (Concrete Fix) |
 | :--- | :--- | :--- | :--- |
 | `page_view` (ยอดเปิดหน้าเว็บต่อวัน/สัปดาห์) | ช่วง 14 วันแรก: อย่างน้อย 30-80 ครั้ง/วัน (หรือ > 5% ของยอดวิวคลิปรวม) | **ปัญหาอยู่ที่การโปรโมท (Top-of-Funnel)** คลิปไม่หยุดนิ้ว หรือ CTA หน้าโปรไฟล์ไม่ชัด คนดูคลิปจบแต่ไม่กดลิงก์ | เปลี่ยนประโยค 3 วินาทีแรกให้เจาะจงคำถามที่ค้างคาใจ ใส่ CTA ชัดว่า "กดลิงก์หน้าโปรไฟล์แล้วเลือกหยิบไพ่ 1 ใบฟรี" และเช็กว่าลิงก์ใน Bio กดง่ายไม่ต้องพิมพ์เอง |
-| `(instant_try_start + start_click) / page_view` | **>= 45% - 60%** | **ปัญหาอยู่ที่หน้าแรก / ความเร็วโหลด / WebGL** คนเข้าเว็บแล้วรอโหลดนาน หรือยังไม่เข้าใจทันทีว่ากดตรงไหน | ตรวจระบบ Keep-Warm ไม่ให้ Render หลับ (Section 4), เปิดดูผ่านมือถือจริงว่าบนจอเล็กปุ่ม "ลองหยิบไพ่ 1 ใบฟรีทันที" เห็นชัดโดยไม่ต้องเลื่อนหา และตรวจว่า `instant_try_start` สัดส่วนสูงกว่า `start_click` หรือไม่ |
+| `(instant_try_start + start_click) / page_view` | **>= 45% - 60%** | **ปัญหาอยู่ที่หน้าแรก / ความเร็วโหลด / WebGL** คนเข้าเว็บแล้วรอโหลดนาน หรือยังไม่เข้าใจทันทีว่ากดตรงไหน | ตรวจสุขภาพระบบที่ `/api/sati/health` และ Vercel Analytics/Logs (Section 4), เปิดดูผ่านมือถือจริงว่าบนจอเล็กปุ่ม "ลองหยิบไพ่ 1 ใบฟรีทันที" เห็นชัดโดยไม่ต้องเลื่อนหา และตรวจว่า `instant_try_start` สัดส่วนสูงกว่า `start_click` หรือไม่ |
 | `instant_try_done / instant_try_start` | **>= 70%** | **ปัญหาอยู่ที่ขั้นตอนหยิบไพ่ 3 มิติบนมือถือ** ผู้ใช้ใหม่ไม่รู้ว่าต้องแตะพัดไพ่บนโต๊ะ หรือแตะไพ่ไม่ติดในมุมมองเริ่มต้น | สื่อสารในคลิป/โพสต์ให้เห็นภาพจังหวะ "แตะเลือกไพ่จากพัดไพ่บนโต๊ะ 3D" ตั้งแต่แรก เพื่อให้ผู้ใช้คาดหวังถูกก่อนเข้าเว็บ |
 | `ledger_submit / start_click` | **>= 65% - 75%** | **ปัญหาอยู่ที่ความกังวลเรื่องข้อมูลวันเกิดหรือความยาวฟอร์ม** คนกดเริ่มดูดวงจริงแต่ลังเลตอนกรอกวันเกิด/คำถาม | ย้ำในโพสต์และหน้าโปรไฟล์ว่าใช้ชื่อเล่นได้ ไม่ต้องลงทะเบียนอีเมล/รหัสผ่าน และข้อมูลวันเกิดใช้คำนวณทักษาไทยบนโต๊ะเท่านั้น |
 | `cards_drawn / (instant_try_start + ledger_submit)` | **>= 75%** | **ปัญหาอยู่ที่ความลื่นไหลของการเลือกไพ่** ผู้ใช้เริ่มเซสชันแล้วแต่หลุดกลางทางก่อนหยิบครบ | เช็ก In-App Browser (เช่น เปิดผ่านแอป Facebook/LINE ซึ่งมักหน่วงกับ WebGL) ให้เตือนคนดูในคอมเมนต์ว่า "แนะนำกดจุดสามจุดแล้วเปิดใน Chrome/Safari จะลื่นสุด" |
-| `reading_done / (instant_try_start + start_click)` | **>= 60%** | **ปัญหาอยู่ที่ความเร็วคำทำนาย / Server Timeout** ผู้ใช้หยิบไพ่ครบแล้วแต่รอนานจนปิดหน้าเว็บก่อนคำทำนายจบ | ตรวจ `/api/sati/health` และ Render Logs เพื่อดูว่า AI Stream ช้าหรือ Rate Limit หรือไม่ รวมถึงเช็ก Keep-Warm เพื่อกัน Cold Start กลางเซสชัน |
+| `reading_done / (instant_try_start + start_click)` | **>= 60%** | **ปัญหาอยู่ที่ความเร็วคำทำนาย / Server Timeout** ผู้ใช้หยิบไพ่ครบแล้วแต่รอนานจนปิดหน้าเว็บก่อนคำทำนายจบ | ตรวจ `/api/sati/health` และ Vercel Runtime Logs เพื่อดูว่า AI Stream ช้า, ติด Rate Limit หรือชน `maxDuration` ใน `vercel.json` หรือไม่ |
 | `(share_download + copy_invite) / reading_done` | **>= 12% - 20%** | **ปัญหาอยู่ที่จุดแชร์หรือแรงจูงใจในคำทำนาย** อ่านจบแล้วจบเลย ไม่รู้สึกอยากเก็บหรือส่งต่อให้เพื่อน | กระตุ้นตอนท้ายคลิป/โพสต์ว่า "ได้ไพ่ใบไหน ลองกดบันทึกรูปการ์ด 9:16 เก็บไว้เทียบหรือส่ง QR ให้เพื่อนลองหยิบดู" และเน้นประโยคแรกของสติที่ตรงประเด็นจนคนอยากแคป |
 | `topUtmSources` และ `topRefs` (รวม `?ref=share&card=<uid>`) | มีแหล่งที่มาหลักชัดเจนอย่างน้อย 2 ช่องทาง และ `ref=share` โตขึ้นทุกสัปดาห์ | **ปัญหาอยู่ที่การติดแท็กหรือวงจร Viral Loop ยังไม่ทำงาน** ลิงก์ที่แจกไม่ติด UTM หรือการ์ดแชร์ยังไม่ถูกนำไปโพสต์ต่อ | บังคับใช้ UTM มาตรฐานทุกครั้งที่วางลิงก์ (ตาราง 1.2) ห้ามวางลิงก์เปล่ายกเว้นกรณีเพื่อนแชร์กันเองผ่านระบบ `?ref=share&card=<uid>` |
 
 ### 1.2 มาตรฐานการติด UTM Link แยกตามช่องทาง (ห้ามใช้ลิงก์เปล่า)
 
-ให้ใช้ URL พื้นฐาน `https://sati-tarot-3d.onrender.com/` ต่อท้ายด้วย UTM ชุดด้านล่างนี้เสมอ เพื่อให้ `topUtmSources` ใน `/api/sati/metrics` แยกได้ชัดว่าช่องทางไหนส่งคนมาเล่นจริง:
+ให้ใช้ URL พื้นฐาน `https://sati-tarot-3d.vercel.app/` ต่อท้ายด้วย UTM ชุดด้านล่างนี้เสมอ เพื่อให้ `topUtmSources` ใน `/api/sati/metrics` แยกได้ชัดว่าช่องทางไหนส่งคนมาเล่นจริง:
 
 | ช่องทาง (Placement) | URL ที่ต้องนำไปวางใช้งานจริง |
 | :--- | :--- |
-| TikTok Profile Bio | `https://sati-tarot-3d.onrender.com/?utm_source=tiktok&utm_medium=bio` |
-| TikTok Pinned Comment / Link (ถ้าเปิดสิทธิ์ได้) | `https://sati-tarot-3d.onrender.com/?utm_source=tiktok&utm_medium=comment` |
-| Instagram Profile Bio | `https://sati-tarot-3d.onrender.com/?utm_source=instagram&utm_medium=bio` |
-| Instagram Story Link Sticker | `https://sati-tarot-3d.onrender.com/?utm_source=instagram&utm_medium=story` |
-| YouTube Shorts Description / Pinned Comment | `https://sati-tarot-3d.onrender.com/?utm_source=youtube&utm_medium=shorts` |
-| Threads Post / First Reply | `https://sati-tarot-3d.onrender.com/?utm_source=threads&utm_medium=post` |
-| X (Twitter) Bio / Thread Reply | `https://sati-tarot-3d.onrender.com/?utm_source=x&utm_medium=thread` |
-| Facebook Group Comment / Reply | `https://sati-tarot-3d.onrender.com/?utm_source=fb_group&utm_medium=comment` |
-| Pantip Reply / Reference | `https://sati-tarot-3d.onrender.com/?utm_source=pantip&utm_medium=reply` |
+| TikTok Profile Bio | `https://sati-tarot-3d.vercel.app/?utm_source=tiktok&utm_medium=bio` |
+| TikTok Pinned Comment / Link (ถ้าเปิดสิทธิ์ได้) | `https://sati-tarot-3d.vercel.app/?utm_source=tiktok&utm_medium=comment` |
+| Instagram Profile Bio | `https://sati-tarot-3d.vercel.app/?utm_source=instagram&utm_medium=bio` |
+| Instagram Story Link Sticker | `https://sati-tarot-3d.vercel.app/?utm_source=instagram&utm_medium=story` |
+| YouTube Shorts Description / Pinned Comment | `https://sati-tarot-3d.vercel.app/?utm_source=youtube&utm_medium=shorts` |
+| Threads Post / First Reply | `https://sati-tarot-3d.vercel.app/?utm_source=threads&utm_medium=post` |
+| X (Twitter) Bio / Thread Reply | `https://sati-tarot-3d.vercel.app/?utm_source=x&utm_medium=thread` |
+| Facebook Group Comment / Reply | `https://sati-tarot-3d.vercel.app/?utm_source=fb_group&utm_medium=comment` |
+| Pantip Reply / Reference | `https://sati-tarot-3d.vercel.app/?utm_source=pantip&utm_medium=reply` |
 
 > หมายเหตุเรื่อง In-App Browser: SATI มีแถบแจ้งเตือนผู้ใช้ที่เปิดผ่านแอป Facebook หรือ LINE ให้กดคัดลอกลิงก์ไปเปิดใน Chrome/Safari อยู่แล้ว ดังนั้นในโพสต์คอมมูนิตี้ให้เขียนกำกับสั้นๆ เสมอว่า "ถ้าเปิดจาก Facebook/LINE แนะนำเปิดใน Safari หรือ Chrome เพื่อความลื่นของโต๊ะ 3 มิติ"
 
@@ -221,7 +221,7 @@
 > **ข้อความโพสต์หลัก**:
 > "คืนนี้ว่าง 30 นาที อยากลองฝึกอ่านไพ่ 3 มิติคู่กับทักษาไทยแบบตรงไปตรงมา ใครมีคำถามค้างคาใจเรื่องงาน ความรัก หรือการตัดสินใจ พิมพ์ 1) วันเกิด (เช่น พุธกลางคืน / เสาร์) 2) คำถามสั้นๆ 1 ข้อไว้ใต้โพสต์นี้ เดี๋ยวเปิดโต๊ะหยิบไพ่ให้ดู 15 คนแรกแบบไม่อ้อมค้อมครับ"
 > **ข้อความตอบกลับหลังทำให้แต่ละคน (และคอมเมนต์ปิดท้าย)**:
-> แนบรูปแคปหน้าไพ่ + การ์ดสรุป พร้อมระบุ: "อันนี้เปิดจากโต๊ะไพ่ 3 มิติที่ทำไว้เล่นฟรีครับ ถ้าอยากลองหยิบไพ่เองจาก 78 ใบหรือถามต่อ กดลองได้ที่นี่เลย (แนะนำเปิดใน Safari/Chrome): `https://sati-tarot-3d.onrender.com/?utm_source=threads&utm_medium=post`"
+> แนบรูปแคปหน้าไพ่ + การ์ดสรุป พร้อมระบุ: "อันนี้เปิดจากโต๊ะไพ่ 3 มิติที่ทำไว้เล่นฟรีครับ ถ้าอยากลองหยิบไพ่เองจาก 78 ใบหรือถามต่อ กดลองได้ที่นี่เลย (แนะนำเปิดใน Safari/Chrome): `https://sati-tarot-3d.vercel.app/?utm_source=threads&utm_medium=post`"
 
 #### รูปแบบที่ 2: X (Twitter) — เธรดให้ความรู้เรื่องทักษา + ไพ่กลับหัว (Educational Thread)
 > **ทวีตที่ 1 (ไม่มีลิงก์)**:
@@ -229,26 +229,26 @@
 > **ทวีตที่ 2-3 (ไม่มีลิงก์)**:
 > อธิบายสั้นๆ: ทักษาไทยบอก "จังหวะและเรือนชะตา" (เช่น ศรี-มนตรี-กาลกิณี ตามช่วงอายุ) ส่วนไพ่ 78 ใบแบบมีไพ่กลับหัวบอก "สภาวะและแรงต้านปัจจุบัน" พอเอามาซ้อนกันจะเห็นทั้งเหตุและเวลา แนบภาพหน้าโต๊ะ 3D หรือการ์ดสรุปที่มี QR
 > **ทวีตที่ 4 (ใส่ UTM Link)**:
-> "ใครอยากลองผูกวันเกิดเข้ากับโต๊ะไพ่ 3 มิติแล้วหยิบไพ่ 1 ใบดูฟรีด้วยตัวเองแบบไม่ต้องล็อกอิน ลองเล่นได้ที่ `https://sati-tarot-3d.onrender.com/?utm_source=x&utm_medium=thread` (เปิดใน Chrome/Safari จะลื่นสุดครับ)"
+> "ใครอยากลองผูกวันเกิดเข้ากับโต๊ะไพ่ 3 มิติแล้วหยิบไพ่ 1 ใบดูฟรีด้วยตัวเองแบบไม่ต้องล็อกอิน ลองเล่นได้ที่ `https://sati-tarot-3d.vercel.app/?utm_source=x&utm_medium=thread` (เปิดใน Chrome/Safari จะลื่นสุดครับ)"
 
 #### รูปแบบที่ 3: Facebook Group — แชร์กรณีศึกษาจริง + รูปการ์ดแชร์ที่มี QR (ห้ามวางลิงก์ในโพสต์)
 > **แนบรูป**: การ์ดแชร์ของ SATI (Standard หรือ 9:16) ที่มีคำทำนายจริง + QR Code มุมล่าง
 > **ข้อความโพสต์หลัก**:
 > "แชร์มุมมองการอ่านไพ่คู่กับทักษาไทยครับ ปกติเวลาเจอไพ่ความรักกลับหัว หลายคนมักตีความว่าจบอย่างเดียว แต่พอเช็กเทียบกับปีจรทางทักษาแล้ว บางเคสไม่ได้แปลว่าเลิก แต่แปลว่ากำลังติดปัญหาเรื่องการสื่อสารและจังหวะเวลาที่ยังไม่พร้อม เลยต้องพูดความจริงกันตรงๆ เพื่อให้ตั้งสติได้มากกว่าปลอบใจ ส่วนตัวชอบวิธีสรุปคำตอบขึ้นมาก่อน 1 บรรทัดแล้วค่อยไล่เหตุผลจากหน้าไพ่ สมาชิกในกลุ่มเวลาอ่านไพ่กลับหัวชอบตีความแบบไหนกันบ้างครับ แชร์แลกเปลี่ยนกันได้"
-> **วิธีส่งลิงก์**: วางเฉพาะเมื่อมีคนคอมเมนต์ถามว่า "ใช้เว็บอะไรเปิดไพ่ครับ" โดยตอบกลับใต้คอมเมนต์นั้นด้วย `https://sati-tarot-3d.onrender.com/?utm_source=fb_group&utm_medium=comment` (พร้อมบอกว่าแนะนำเปิดใน Chrome/Safari)
+> **วิธีส่งลิงก์**: วางเฉพาะเมื่อมีคนคอมเมนต์ถามว่า "ใช้เว็บอะไรเปิดไพ่ครับ" โดยตอบกลับใต้คอมเมนต์นั้นด้วย `https://sati-tarot-3d.vercel.app/?utm_source=fb_group&utm_medium=comment` (พร้อมบอกว่าแนะนำเปิดใน Chrome/Safari)
 
 #### รูปแบบที่ 4: Facebook Group — โพสต์โต้ตอบ "เลือกไพ่ฟรี 10-15 คน" (ปั้นคอมเมนต์ก่อนส่งลิงก์)
 > **แนบรูป**: ภาพโต๊ะไพ่ 3 มิติตอนกางพัดไพ่ 78 ใบ
 > **ข้อความโพสต์หลัก**:
 > "ขออนุญาตแอดมินครับ ช่วงค่ำนี้มีเวลาเปิดไพ่ 3 มิติเช็กสติฟรีให้เพื่อนๆ ในกลุ่ม 10 ท่านครับ (ไม่มีค่าใช้จ่าย ไม่ทักแชทขายของ) กติกา: คอมเมนต์ 'วันเกิด + คำถามสั้นๆ 1 เรื่อง' เดี๋ยวผมสุ่มเปิดให้หน้าโพสต์พร้อมแคปภาพไพ่และคำอ่านส่งให้ใต้คอมเมนต์ครับ"
-> **วิธีตอบกลับ**: เปิดใน SATI จริงให้แต่ละคน แคปรูปการ์ดแชร์ตอบกลับใต้เมนต์เขา (ในรูปมี QR Code อยู่แล้ว) หากใครขอเว็บไปลองหยิบเอง ค่อยตอบลิงก์ `https://sati-tarot-3d.onrender.com/?utm_source=fb_group&utm_medium=comment`
+> **วิธีตอบกลับ**: เปิดใน SATI จริงให้แต่ละคน แคปรูปการ์ดแชร์ตอบกลับใต้เมนต์เขา (ในรูปมี QR Code อยู่แล้ว) หากใครขอเว็บไปลองหยิบเอง ค่อยตอบลิงก์ `https://sati-tarot-3d.vercel.app/?utm_source=fb_group&utm_medium=comment`
 
 #### รูปแบบที่ 5: Pantip (ห้องพรหมชาติ) — ตอบกระทู้เชิงความรู้และเครื่องมือฝึกอ่านไพ่
 > **หลักการใช้**: ไปตอบในกระทู้ที่ถามเกี่ยวกับวิธีดูดวงวันเกิด, พุธกลางคืน, หรือวิธีฝึกอ่านไพ่ทาโรต์ 78 ใบ (ไม่ตั้งกระทู้ขายของลอยๆ)
 > **ข้อความตอบกลับ**:
 > "จากหลักโหราศาสตร์ไทยและทาโรต์ Rider-Waite 78 ใบ ขอเสริมเป็นแนวทางนะครับ เวลาดูเรื่องจังหวะชีวิต การดูหน้าไพ่อย่างเดียวอาจเห็นแค่สภาวะจิตใจหรือสถานการณ์ระยะสั้น แต่ถ้าเทียบกับทักษาไทยตามวันเกิดจริง (ซึ่งแยกพุธกลางวันและพุธกลางคืนออกจากกัน) จะช่วยเห็นภาพรวมเรื่องเรือนกาลกิณีหรือดาวเสวยอายุในแต่ละปีได้ชัดขึ้น แนะนำเวลาฝึกเปิดไพ่ให้ตั้งคำถามให้เจาะจง 1 เรื่องต่อ 1 รอบ และลองอ่านไพ่กลับหัวควบคู่ไปด้วยจะได้ไม่เผลอตีความเข้าข้างตัวเองครับ
 >
-> ปล. หากอยากลองหยิบไพ่จากสำรับครบ 78 ใบแบบ 3 มิติพร้อมผูกทักษาเบื้องต้นฟรีไว้ฝึกเทียบความหมาย ลองใช้งานเว็บนี้ดูได้ครับ (ไม่ต้องสมัครสมาชิก): `https://sati-tarot-3d.onrender.com/?utm_source=pantip&utm_medium=reply`"
+> ปล. หากอยากลองหยิบไพ่จากสำรับครบ 78 ใบแบบ 3 มิติพร้อมผูกทักษาเบื้องต้นฟรีไว้ฝึกเทียบความหมาย ลองใช้งานเว็บนี้ดูได้ครับ (ไม่ต้องสมัครสมาชิก): `https://sati-tarot-3d.vercel.app/?utm_source=pantip&utm_medium=reply`"
 
 #### รูปแบบที่ 6: ส่งต่อให้เพื่อนทาง LINE / IG Story (ใช้ Referral Banner ในตัวแอป)
 > **วิธีทำ**: หลังจากตัวเราหรือเพื่อนเล่นจบแล้ว ให้กดปุ่ม **บันทึกรูป / แชร์** แล้วเลือกคัดลอกลิงก์แนะนำเพื่อน (`?ref=share&card=<uid>`) หรือโพสต์ภาพการ์ด 9:16 ลง IG Story
@@ -257,36 +257,16 @@
 
 ---
 
-## 4. คู่มือตั้งค่าระบบฟรี 0 บาทไม่ให้เว็บหลับและติด Google เร็วขึ้น (Zero-Cost Ops Checklist)
+## 4. คู่มือตั้งค่าระบบฟรี 0 บาทบน Vercel และติด Google เร็วขึ้น (Zero-Cost Ops Checklist)
 
-Render แผนฟรี (Free Web Service) จะเข้าสู่โหมดหลับ (Sleep) หากไม่มีคนเข้าใช้งานประมาณ 15 นาที ทำให้ผู้ใช้คนแรกอาจต้องรอเปิดเซิร์ฟเวอร์ใหม่ 15-40 วินาที และกระทบ Conversion บนหน้าแรกอย่างหนัก จึงต้องตั้งค่า 2 ชั้นต่อไปนี้แบบฟรี 100%:
+โปรเจกต์รันบน Vercel (Frontend + โมเดล `.glb` เสิร์ฟผ่าน Edge CDN ทันที ส่วน `/api/sati/*` วิ่งผ่าน Serverless Function ใน `api/index.js` และ `vercel.json`) จึงไม่มีอาการเซิร์ฟเวอร์หลับยาว 15-40 วินาทีเหมือนแผนฟรีแบบเก่า แต่ยังควรตรวจเช็กความพร้อมและติด Google Search Console ตามขั้นตอนนี้:
 
-### 4.1 ป้องกันเว็บหลับ 24 ชั่วโมง (Keep-Warm 2 ชั้น — 0 บาท)
+### 4.1 ตรวจความพร้อมหลัง Deploy บน Vercel (`vercel.json` + `/api/sati/health`)
 
-#### ขั้นตอนที่ 1: ตรวจสอบ `.github/workflows/keep-warm.yml` บน GitHub
-1. เปิด Repository ของโปรเจกต์บน GitHub แล้วไปที่แท็บ **Actions**
-2. มองหา Workflow ชื่อ **Keep Warm** (ไฟล์ `.github/workflows/keep-warm.yml`)
-3. หากขึ้นแจ้งเตือนว่า Scheduled workflows ถูกปิดอยู่ ให้กดปุ่ม **Enable workflow**
-4. ทดสอบรันด้วยตัวเอง 1 ครั้งโดยกด **Run workflow** -> เลือก branch หลัก (`main`) -> กด **Run workflow** แล้วรอจนขึ้นสถานะสีเขียว (Success)
-5. คลิกเข้าไปดู Log ของ Step ที่ยิงเช็ก `https://sati-tarot-3d.onrender.com/api/sati/health` ต้องได้ **HTTP 200**
-6. *ข้อควรระวัง*: GitHub Actions cron บางช่วงอาจดีเลย์ 5-15 นาที และจะหยุดรันอัตโนมัติถ้า Repo ไม่มีการ Commit เกิน 60 วัน ดังนั้น **ต้องตั้งค่าสำรองในขั้นตอนที่ 2 ด้วยเสมอ**
-
-#### ขั้นตอนที่ 2: ตั้งค่า Backup Ping ทุก 10 นาที (ฟรี 0 บาท)
-เลือกใช้ **UptimeRobot** หรือ **cron-job.org** (แนะนำ 1 ตัวก็เพียงพอ) เพื่อยิง `GET` ทุก 10 นาที ป้องกันช่องว่างจาก GitHub Actions:
-- **วิธีตั้งค่าด้วย UptimeRobot (ฟรี 50 Monitors)**:
-  1. สมัครบัญชีฟรีที่ `https://uptimerobot.com`
-  2. กด **+ Add New Monitor**
-  3. Monitor Type: เลือก **HTTP(s)**
-  4. Friendly Name: `SATI Render Keep-Warm`
-  5. URL (or IP): `https://sati-tarot-3d.onrender.com/api/sati/health`
-  6. Monitoring Interval: เลือก **Every 5 minutes** หรือ **10 minutes** (ต้องน้อยกว่า 15 นาที)
-  7. กด **Create Monitor** และตรวจว่าสถานะเปลี่ยนเป็น **Up** (HTTP 200)
-- **วิธีตั้งค่าสำรองด้วย cron-job.org (กรณีชอบตั้งค่าแบบ Cron)**:
-  1. สมัครฟรีที่ `https://cron-job.org` -> กด **CREATE CRONJOB**
-  2. Title: `SATI Health Ping`
-  3. URL: `https://sati-tarot-3d.onrender.com/api/sati/health`
-  4. Execution schedule: เลือก **Every 10 minutes**
-  5. Request method: `GET` -> กด **CREATE** แล้วเช็ก Execution History ว่าได้ `200 OK`
+1. เปิด `https://sati-tarot-3d.vercel.app/api/sati/health` ยืนยันว่าได้ **HTTP 200** และ `"apiConfigured": true`
+2. ตรวจสอบไฟล์ `vercel.json` ว่าตั้งค่า `maxDuration: 60` สำหรับ `api/index.js` และ `Cache-Control` สำหรับ `/assets`, `/models`, `/images` ครบถ้วน
+3. หากต้องการแจ้งเตือนเมื่อเว็บล่ม (ฟรี 0 บาท) สามารถตั้ง Uptime Monitor บน **UptimeRobot** (`https://uptimerobot.com`) หรือ **cron-job.org** ยิง `GET https://sati-tarot-3d.vercel.app/api/sati/health` ทุก 10-15 นาทีได้ (เพื่อตรวจสถานะอย่างเดียว ไม่จำเป็นต้องปลุกเซิร์ฟเวอร์)
+4. ตรวจดู Error ย้อนหลังได้ที่ Vercel Dashboard -> แท็บ **Logs** (กรองระดับ Error หรือ 5xx)
 
 ---
 
@@ -294,19 +274,19 @@ Render แผนฟรี (Free Web Service) จะเข้าสู่โห�
 
 #### ขั้นตอนที่ 1: เช็กไฟล์ SEO พื้นฐานหลัง Deploy
 เปิดเบราว์เซอร์ตรวจ URL ทั้ง 2 จุดนี้ว่าเปิดได้จริงและไม่ขึ้นหน้า Error 404:
-- `https://sati-tarot-3d.onrender.com/robots.txt`
-- `https://sati-tarot-3d.onrender.com/sitemap.xml`
+- `https://sati-tarot-3d.vercel.app/robots.txt`
+- `https://sati-tarot-3d.vercel.app/sitemap.xml`
 
 #### ขั้นตอนที่ 2: ยืนยันความเป็นเจ้าของและส่ง Sitemap ใน Google Search Console
 1. เข้า `https://search.google.com/search-console` ด้วยบัญชี Google ของคุณ
-2. กด **Add property** -> เลือกฝั่งขวา **URL prefix** -> วาง `https://sati-tarot-3d.onrender.com/` -> กด **Continue**
+2. กด **Add property** -> เลือกฝั่งขวา **URL prefix** -> วาง `https://sati-tarot-3d.vercel.app/` -> กด **Continue**
 3. เลือกวิธี Verify:
-   - แนะนำวิธี **HTML tag**: คัดลอก `<meta name="google-site-verification" content="..." />` ไปใส่ใน `<head>` ของ `index.html` แล้ว Commit/Deploy ขึ้น Render จากนั้นกลับมากดปุ่ม **Verify**
+   - แนะนำวิธี **HTML tag**: คัดลอก `<meta name="google-site-verification" content="..." />` ไปใส่ใน `<head>` ของ `index.html` แล้ว Commit/Push ขึ้น GitHub เพื่อให้ Vercel Auto-Deploy จากนั้นกลับมากดปุ่ม **Verify**
 4. เมื่อ Verify ผ่านแล้ว ไปที่เมนูด้านซ้าย **Sitemaps**:
    - ช่อง Add a new sitemap พิมพ์ `sitemap.xml` แล้วกด **Submit**
    - ตรวจคอลัมน์ Status ให้ขึ้น **Success**
 5. ไปที่ช่องค้นหาด้านบนสุด (**Inspect any URL in ...**):
-   - วาง `https://sati-tarot-3d.onrender.com/` กด Enter
+   - วาง `https://sati-tarot-3d.vercel.app/` กด Enter
    - กดปุ่ม **Request Indexing** เพื่อให้ Google Bot เข้ามาจัดทำดัชนีหน้าแรกทันที (ไม่ต้องรอหลายสัปดาห์)
 6. ตรวจสอบ JSON-LD Structured Data เพิ่มเติมได้ที่ `https://search.google.com/test/rich-results` โดยวาง URL เว็บหลักแล้วกด Test URL เพื่อยืนยันว่าไม่มี Syntax Error
 
@@ -316,13 +296,13 @@ Render แผนฟรี (Free Web Service) จะเข้าสู่โห�
 
 | วัน | งานหลักประจำวัน (30-45 นาที) | เป้าหมายที่วัดได้ (Done Criteria) |
 | :--- | :--- | :--- |
-| **Day 1** | **ตั้งค่าระบบพื้นฐาน 0 บาทให้พร้อมรบ**: เช็ก `.github/workflows/keep-warm.yml` -> ตั้ง Backup Ping 10 นาทีบน UptimeRobot/cron-job.org -> Verify Google Search Console + Submit `sitemap.xml` + Request Indexing -> สร้างและเซฟ UTM Links ทั้งหมดไว้ใน Note มือถือ -> เปิดเช็ก `/api/sati/metrics` เก็บค่า Day 0 | เว็บตอบ HTTP 200 ตลอด, Search Console ส่ง Sitemap ผ่าน, มี UTM Link ครบทุก Bio/ช่องทาง |
+| **Day 1** | **ตั้งค่าระบบพื้นฐาน 0 บาทให้พร้อมรบ**: ตรวจ `vercel.json` + `/api/sati/health` (`apiConfigured: true`) -> (ทางเลือก) ตั้ง Uptime Monitor บน UptimeRobot -> Verify Google Search Console + Submit `sitemap.xml` + Request Indexing -> สร้างและเซฟ UTM Links ทั้งหมดไว้ใน Note มือถือ -> เปิดเช็ก `/api/sati/metrics` เก็บค่า Day 0 | เว็บตอบ HTTP 200 ตลอด, Search Console ส่ง Sitemap ผ่าน, มี UTM Link ครบทุก Bio/ช่องทาง |
 | **Day 2** | **ตั้งค่าโปรไฟล์ทุกช่องทาง + ถ่ายคลิปชุดแรก**: ใส่ UTM Link ใน Bio ของ TikTok, IG, YouTube, X/Threads -> อัดหน้าจอมือถือ 2 คลิป (สคริปต์ที่ 4: ไพ่ 1 ใบเตือนสติ และ สคริปต์ที่ 9: โชว์โต๊ะ 3D 78 ใบ) -> โพสต์คลิปที่ 1 ลง TikTok/Reels/Shorts | ลงคลิปที่ 1 ครบ 3 แพลตฟอร์มแนวตั้ง, ลิงก์ Bio มี UTM พร้อมกด |
 | **Day 3** | **เปิดตัวใน Threads & X + คลิปที่ 2**: ลงคลิปสคริปต์ที่ 9 -> โพสต์ Threads เทมเพลตที่ 1 (เปิดโต๊ะตอบไพ่ 15 คนแรก) + ตอบคนที่เข้ามาขอไพ่จริงด้วยรูปการ์ดจาก SATI | ลงคลิปที่ 2 ครบ 3 แพลตฟอร์ม, ตอบเคสจริงอย่างน้อย 5-15 คนใน Threads |
 | **Day 4** | **ปักธง Facebook Group + คลิปความรัก**: ลงคลิปสคริปต์ที่ 2 (คนคุยคิดยังไงกันแน่) -> โพสต์เทมเพลตที่ 3 (กรณีศึกษาไพ่กลับหัว + การ์ด QR) ในกลุ่มสายมูที่อนุญาต 1-2 กลุ่ม (ไม่วางลิงก์ในโพสต์หลัก) | ลงคลิปที่ 3, โพสต์กลุ่ม Facebook ผ่านอนุมัติไม่โดนลบ |
 | **Day 5** | **เจาะจุดขายทักษาไทย + คลิปวันพุธกลางคืน**: อัดและลงคลิปสคริปต์ที่ 5 (เกิดวันพุธกลางวัน vs กลางคืน) -> โพสต์ X เธรดความรู้เทมเพลตที่ 2 พร้อมปัก UTM Link ในทวีตสุดท้าย | ลงคลิปที่ 4, เผยแพร่เธรด X 1 ชุด (4 ทวีต) |
 | **Day 6** | **Pantip + คลิปการงาน/การเงิน**: อัดและลงคลิปสคริปต์ที่ 3 (งานนี้ไปต่อหรือพอแค่นี้) -> ตอบกระทู้ห้องพรหมชาติใน Pantip 2-3 กระทู้ด้วยเทมเพลตที่ 5 อย่างให้ความรู้จริง | ลงคลิปที่ 5, ตอบกระทู้ Pantip คุณภาพสูง 2-3 คำตอบ |
-| **Day 7** | **Day 7 Review Ritual (วันทบทวนตัวเลขรอบสัปดาห์ที่ 1)**: เปิด `https://sati-tarot-3d.onrender.com/api/sati/metrics` จดค่าทุกตัวลงตารางเทียบกับ Section 1 -> ดู `topUtmSources` ว่าช่องทางไหนส่งคนมาเยอะสุด และจุดไหนหลุดเยอะสุด -> ปรับ Hook ของคลิปสัปดาห์ที่ 2 และไล่ตอบคอมเมนต์ค้าง | ได้บันทึกตัวเลข Week 1 ครบทุก Metric, รู้ชัด 1 คอขวดใหญ่สุดที่ต้องแก้ใน Week 2 |
+| **Day 7** | **Day 7 Review Ritual (วันทบทวนตัวเลขรอบสัปดาห์ที่ 1)**: เปิด `https://sati-tarot-3d.vercel.app/api/sati/metrics` จดค่าทุกตัวลงตารางเทียบกับ Section 1 -> ดู `topUtmSources` ว่าช่องทางไหนส่งคนมาเยอะสุด และจุดไหนหลุดเยอะสุด -> ปรับ Hook ของคลิปสัปดาห์ที่ 2 และไล่ตอบคอมเมนต์ค้าง | ได้บันทึกตัวเลข Week 1 ครบทุก Metric, รู้ชัด 1 คอขวดใหญ่สุดที่ต้องแก้ใน Week 2 |
 | **Day 8** | **ลงคลิปที่ 6 (การเงิน) + ส่งต่อกลุ่มเพื่อน**: ลงคลิปสคริปต์ที่ 6 -> ลองเล่นฟีเจอร์ Streak + แชร์การ์ดของตัวเองส่งให้เพื่อนสนิท 5-10 คนด้วยเทมเพลตที่ 6 (`?ref=share&card=<uid>`) | ลงคลิปที่ 6, ทดสอบวงจรเพื่อนแชร์ต่อและเช็กการนับ `ref=share` |
 | **Day 9** | **ลงคลิปที่ 7 (คนเก่า) + เปิดโต๊ะ Facebook Group**: ลงคลิปสคริปต์ที่ 7 -> โพสต์ Facebook Group เทมเพลตที่ 4 (เปิดโต๊ะฟรี 10 ท่าน) ตอบกลับด้วยภาพไพ่และคำอ่านจริงจาก SATI | ลงคลิปที่ 7, ปิดจ๊อบตอบคอมเมนต์กลุ่มครบตามจำนวนที่ประกาศ |
 | **Day 10** | **ลงคลิปที่ 8 (เตือน 7 วันข้างหน้า) + รีโพสต์ประเด็นฮิต**: ลงคลิปสคริปต์ที่ 8 -> นำคำถามที่คนถามบ่อยจาก Day 3 และ Day 9 มาเขียนสรุปเป็นโพสต์ความรู้บน Threads/X | ลงคลิปที่ 8, มีโพสต์สาระต่อยอดจากคำถามจริงของผู้ใช้ |

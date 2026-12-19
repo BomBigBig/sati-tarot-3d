@@ -507,41 +507,45 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     }
   });
 
-  it('SC-13-02: Track 1 SEO files (robots.txt, sitemap.xml) & Render keep-warm GitHub Action workflow match production specs', async () => {
+  it('SC-13-02: Track 1 SEO files (robots.txt, sitemap.xml) & Vercel production config match production specs', async () => {
     const robotsPath = path.join(PROJECT_ROOT, 'public', 'robots.txt');
     const sitemapPath = path.join(PROJECT_ROOT, 'public', 'sitemap.xml');
+    const vercelJsonPath = path.join(PROJECT_ROOT, 'vercel.json');
+    const apiEntryPath = path.join(PROJECT_ROOT, 'api', 'index.js');
+    const renderYamlPath = path.join(PROJECT_ROOT, 'render.yaml');
     const keepWarmPath = path.join(PROJECT_ROOT, '.github', 'workflows', 'keep-warm.yml');
 
     assert.equal(fs.existsSync(robotsPath), true, 'public/robots.txt must exist');
     assert.equal(fs.existsSync(sitemapPath), true, 'public/sitemap.xml must exist');
-    assert.equal(fs.existsSync(keepWarmPath), true, '.github/workflows/keep-warm.yml must exist');
+    assert.equal(fs.existsSync(vercelJsonPath), true, 'vercel.json must exist');
+    assert.equal(fs.existsSync(apiEntryPath), true, 'api/index.js must exist');
+    assert.equal(fs.existsSync(renderYamlPath), false, 'render.yaml must be removed after migrating to Vercel');
+    assert.equal(fs.existsSync(keepWarmPath), false, '.github/workflows/keep-warm.yml must be removed after migrating to Vercel');
 
     const robots = fs.readFileSync(robotsPath, 'utf8');
     assert.ok(robots.includes('User-agent: *'));
     assert.ok(robots.includes('Allow: /'));
     assert.ok(robots.includes('Disallow: /api/'));
-    assert.ok(robots.includes('Sitemap: https://sati-tarot-3d.onrender.com/sitemap.xml'));
+    assert.ok(robots.includes('Sitemap: https://sati-tarot-3d.vercel.app/sitemap.xml'));
 
     const sitemap = fs.readFileSync(sitemapPath, 'utf8');
     assert.ok(sitemap.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemap.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
-    assert.ok(sitemap.includes('<loc>https://sati-tarot-3d.onrender.com/</loc>'));
+    assert.ok(sitemap.includes('<loc>https://sati-tarot-3d.vercel.app/</loc>'));
     assert.ok(sitemap.includes('<changefreq>daily</changefreq>'));
     assert.ok(sitemap.includes('<priority>1.0</priority>'));
     assert.ok(sitemap.trim().endsWith('</urlset>'));
 
-    const keepWarm = fs.readFileSync(keepWarmPath, 'utf8');
-    assert.ok(keepWarm.includes("cron: '*/15 1-19 * * *'"));
-    assert.ok(keepWarm.includes('workflow_dispatch:'));
-    assert.ok(keepWarm.includes('runs-on: ubuntu-latest'));
-    assert.ok(keepWarm.includes('curl -fsS --max-time 45 https://sati-tarot-3d.onrender.com/api/sati/health'));
+    const vercelConfig = JSON.parse(fs.readFileSync(vercelJsonPath, 'utf8'));
+    assert.equal(vercelConfig.functions?.['api/index.js']?.maxDuration, 60);
+    assert.ok(Array.isArray(vercelConfig.rewrites) && vercelConfig.rewrites.some((r) => r.source === '/api/(.*)' && r.destination === '/api/index'));
 
     // If dist/ is built, confirm Express serves /robots.txt and /sitemap.xml directly (not SPA HTML)
     if (fs.existsSync(path.join(PROJECT_ROOT, 'dist', 'robots.txt'))) {
       await withIsolatedGrowthServer({}, async ({ port }) => {
         const rRes = await rawHttpRequest(port, '/robots.txt');
         assert.equal(rRes.status, 200);
-        assert.ok(rRes.text.includes('Sitemap: https://sati-tarot-3d.onrender.com/sitemap.xml'));
+        assert.ok(rRes.text.includes('Sitemap: https://sati-tarot-3d.vercel.app/sitemap.xml'));
 
         const sRes = await rawHttpRequest(port, '/sitemap.xml');
         assert.equal(sRes.status, 200);
@@ -551,27 +555,27 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
   });
 
   it('SC-13-03: Track 2 pure-JS QR matrix generator passes full ISO/IEC 18004 round-trip decode (V1-V6) & renders scannable QR badges on standard and 1080x1920 story9x16 share cards', async () => {
-    assert.equal(CANONICAL_SATI_ORIGIN, 'https://sati-tarot-3d.onrender.com');
+    assert.equal(CANONICAL_SATI_ORIGIN, 'https://sati-tarot-3d.vercel.app');
     assert.equal(
       buildInviteShareUrl({ cardUid: 'M_19', ref: 'share' }),
-      'https://sati-tarot-3d.onrender.com/?ref=share&card=M_19'
+      'https://sati-tarot-3d.vercel.app/?ref=share&card=M_19'
     );
     assert.equal(
       buildInviteShareUrl({ cardUid: 'M_0', ref: 'story', utmSource: 'ig' }),
-      'https://sati-tarot-3d.onrender.com/?ref=story&card=M_0&utm_source=ig'
+      'https://sati-tarot-3d.vercel.app/?ref=story&card=M_0&utm_source=ig'
     );
     assert.equal(
       buildInviteShareUrl({ ref: '', cardUid: '', utmSource: '' }),
-      'https://sati-tarot-3d.onrender.com/'
+      'https://sati-tarot-3d.vercel.app/'
     );
 
     const versionSamples = [
       { expectedVersion: 1, text: 'https://sati.th/' },
       { expectedVersion: 2, text: 'https://sati.th/?ref=share&c=1' },
-      { expectedVersion: 3, text: 'https://sati-tarot-3d.onrender.com/?ref=share' },
-      { expectedVersion: 4, text: 'https://sati-tarot-3d.onrender.com/?ref=share&card=M_19' },
-      { expectedVersion: 5, text: 'https://sati-tarot-3d.onrender.com/?ref=story&card=Swords_Queen&utm_source=tiktok_bio_01' },
-      { expectedVersion: 6, text: 'https://sati-tarot-3d.onrender.com/?ref=invite&card=Pentacles_Ten&utm_source=facebook_group_post_thai_tarot_community' }
+      { expectedVersion: 3, text: 'https://sati-tarot-3d.vercel.app/?ref=share' },
+      { expectedVersion: 4, text: 'https://sati-tarot-3d.vercel.app/?ref=share&card=Wands_Ace' },
+      { expectedVersion: 5, text: 'https://sati-tarot-3d.vercel.app/?ref=story&card=Swords_Queen&utm_source=tiktok_bio_01' },
+      { expectedVersion: 6, text: 'https://sati-tarot-3d.vercel.app/?ref=invite&card=Pentacles_Ten&utm_source=facebook_group_post_thai_tarot_community' }
     ];
 
     for (const sample of versionSamples) {
@@ -584,7 +588,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     }
 
     // Over-length UTF-8 Thai text (>134 bytes) must clamp cleanly on UTF-8 codepoint boundary and still decode validly
-    const longThai = 'https://sati-tarot-3d.onrender.com/?q=' + 'สติสำรับไพ่ทาโรต์สามมิติทักษาไทย'.repeat(4);
+    const longThai = 'https://sati-tarot-3d.vercel.app/?q=' + 'สติสำรับไพ่ทาโรต์สามมิติทักษาไทย'.repeat(4);
     assert.ok(Buffer.byteLength(longThai, 'utf8') > 134);
     const clampedQr = generateQrMatrix(longThai);
     assert.equal(clampedQr.version, 6);
@@ -726,7 +730,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     const mainJs = fs.readFileSync(path.join(PROJECT_ROOT, 'src', 'main.js'), 'utf8');
 
     // 1. Canonical URL + valid Schema.org JSON-LD (@graph: WebApplication + FAQPage)
-    assert.ok(html.includes('<link rel="canonical" href="https://sati-tarot-3d.onrender.com/" />'));
+    assert.ok(html.includes('<link rel="canonical" href="https://sati-tarot-3d.vercel.app/" />'));
     const ldMatch = html.match(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/i);
     assert.ok(ldMatch, 'index.html must contain <script type="application/ld+json">');
     const ldJson = JSON.parse(ldMatch[1]);
@@ -846,7 +850,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       'สคริปต์ที่ 10',
       'รูปแบบที่ 1',
       'รูปแบบที่ 6',
-      'keep-warm.yml',
+      'vercel.json',
       'sitemap.xml',
       'Search Console',
       'Day 1',
@@ -860,7 +864,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       'backend/geminiProxyServer.js',
       'public/robots.txt',
       'public/sitemap.xml',
-      '.github/workflows/keep-warm.yml',
+      'vercel.json',
       'src/data/tarot78.js',
       'src/data/lowPolyCardArt.js',
       'src/engine/qrMatrix.js',
@@ -1219,7 +1223,7 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
         assert.equal(EMOJI_RE.test(val), false, `Emoji detected in ${lang}.${key}`);
         assert.equal(/\bAI\b/i.test(val), false, `"AI" token detected in ${lang}.${key}`);
       }
-      const sampleUrl = 'https://sati-tarot-3d.onrender.com/?ref=fb_share&card=M_10&utm_source=facebook';
+      const sampleUrl = 'https://sati-tarot-3d.vercel.app/?ref=fb_share&card=M_10&utm_source=facebook';
       const captionWithCard = translations.t(lang, 'shareSocialCaptionFmt', 'Wheel of Fortune', sampleUrl);
       const captionFallback = translations.t(lang, 'shareSocialCaptionFmt', '', sampleUrl);
       assert.ok(captionWithCard.includes('Wheel of Fortune') && captionWithCard.includes(sampleUrl));

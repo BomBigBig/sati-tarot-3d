@@ -6,7 +6,7 @@ import { createCardFrontTexture, hydrateDeckCards } from '../data/tarot78.js';
 import { normalizeLang, getLocalizedCardShortName, formatCardOrientationBadge } from '../data/tarot78I18n.js';
 import { generateQrMatrix } from './qrMatrix.js';
 
-export const CANONICAL_SATI_ORIGIN = 'https://sati-tarot-3d.onrender.com';
+export const CANONICAL_SATI_ORIGIN = 'https://sati-tarot-3d.vercel.app';
 const MAX_COMPACT_SHARE_URL_BYTES = 96;
 
 export function buildInviteShareUrl({
@@ -325,15 +325,15 @@ function drawShareTarotCardSlot(ctx, {
 
 const STORY_FOOTER_COPY = {
   th: {
-    cta: 'ลองเปิดไพ่ของคุณฟรีที่ sati-tarot-3d.onrender.com',
+    cta: 'ลองเปิดไพ่ของคุณฟรีที่ sati-tarot-3d.vercel.app',
     subBadge: 'ไพ่ทาโรต์ 3 มิติ · ทักษาไทย · หมอดูสติ'
   },
   en: {
-    cta: 'Draw your own 3D tarot reading free at sati-tarot-3d.onrender.com',
+    cta: 'Draw your own 3D tarot reading free at sati-tarot-3d.vercel.app',
     subBadge: '3D Tarot · Thai Thaksa · Master Sati'
   },
   zh: {
-    cta: '免费体验思谛 3D 塔罗占卜 · sati-tarot-3d.onrender.com',
+    cta: '免费体验思谛 3D 塔罗占卜 · sati-tarot-3d.vercel.app',
     subBadge: '3D 立体塔罗 · 泰式命理 · 思谛'
   }
 };

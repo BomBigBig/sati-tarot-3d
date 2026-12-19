@@ -465,7 +465,7 @@ export const UI_TEXT = {
     sharePlatformHintDesktop: 'บนคอม: บันทึกรูป .png เพื่อลง IG / TikTok หรือแชร์ลิงก์ไป Facebook ได้ทันที',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `วันนี้หยิบได้ไพ่ "${cardTitle}" จากสำรับ SATI` : 'คำทำนายไพ่ทาโรต์ 3 มิติจากสำรับ SATI';
-      return `${cardLine} — ลองตั้งจิตเปิดไพ่ของคุณฟรีได้ที่ ${url || 'https://sati-tarot-3d.onrender.com/'}`;
+      return `${cardLine} — ลองตั้งจิตเปิดไพ่ของคุณฟรีได้ที่ ${url || 'https://sati-tarot-3d.vercel.app/'}`;
     },
     toastFacebookShareOpened: 'เปิดหน้าแชร์ Facebook และคัดลอกแคปชันไว้ให้แล้ว'
   },
@@ -930,7 +930,7 @@ export const UI_TEXT = {
     sharePlatformHintDesktop: 'Desktop: save PNG to post on IG / TikTok, or share your link to Facebook',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `Today's SATI pull: "${cardTitle}"` : 'My 3D Tarot reading from SATI';
-      return `${cardLine} — draw your own free card at ${url || 'https://sati-tarot-3d.onrender.com/'}`;
+      return `${cardLine} — draw your own free card at ${url || 'https://sati-tarot-3d.vercel.app/'}`;
     },
     toastFacebookShareOpened: 'Opened Facebook share dialog and copied caption to clipboard'
   },
@@ -1395,7 +1395,7 @@ export const UI_TEXT = {
     sharePlatformHintDesktop: '电脑端可保存 PNG 上传至 IG / TikTok，或直接分享链接到 Facebook',
     shareSocialCaptionFmt: (cardTitle, url) => {
       const cardLine = cardTitle ? `今日在 SATI 抽到了「${cardTitle}」` : '来自 SATI 3D 塔罗牌的今日指引';
-      return `${cardLine} — 免费抽取你的专属指引牌：${url || 'https://sati-tarot-3d.onrender.com/'}`;
+      return `${cardLine} — 免费抽取你的专属指引牌：${url || 'https://sati-tarot-3d.vercel.app/'}`;
     },
     toastFacebookShareOpened: '已打开 Facebook 分享窗口并复制配文'
   }

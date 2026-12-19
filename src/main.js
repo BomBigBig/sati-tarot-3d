@@ -241,7 +241,7 @@ function buildLocalInviteUrl(cardUid = '', ref = 'share', utmSource = '') {
   const cleanRef = sanitizeAttrTag(ref) || 'share';
   const cleanCard = sanitizeAttrTag(cardUid);
   const cleanUtm = sanitizeAttrTag(utmSource);
-  return `https://sati-tarot-3d.onrender.com/?ref=${encodeURIComponent(cleanRef)}${cleanCard ? `&card=${encodeURIComponent(cleanCard)}` : ''}${cleanUtm ? `&utm_source=${encodeURIComponent(cleanUtm)}` : ''}`;
+  return `https://sati-tarot-3d.vercel.app/?ref=${encodeURIComponent(cleanRef)}${cleanCard ? `&card=${encodeURIComponent(cleanCard)}` : ''}${cleanUtm ? `&utm_source=${encodeURIComponent(cleanUtm)}` : ''}`;
 }
 
 function resolveTopCardUidForShare(ctx = lastShareContext) {
