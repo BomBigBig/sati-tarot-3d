@@ -1,8 +1,8 @@
 /**
  * SATI Backend Proxy Server & State Persistence (Node.js / Express + @google/genai)
- * - Smart Tiered Free Routing:
- *   * Deep Tier (10-card / decision / calibration / complex): gemini-4-hydrogen -> gemini-3.8-flash -> gemini-3.5-flash -> gemini-3.5-flash-lite
- *   * Fast Tier (quick 1-3 card / same-spread follow-up chat): gemini-3.5-flash -> gemini-3.5-flash-lite -> gemini-3.8-flash -> gemini-4-hydrogen
+ * - Smart Tiered Free Routing (live-verified free tier):
+ *   * Deep Tier (10-card / decision / timing / calibration / self-insight / complex): gemini-4-helium -> gemini-3-flash-preview -> gemini-3.8-flash -> gemini-3.7-flash -> gemini-4-hydrogen -> gemini-3.6-flash -> gemini-3.5-flash -> gemini-3.1-flash-lite
+ *   * Fast Tier (quick 1-3 card / same-spread follow-up chat): gemini-3-flash-preview -> gemini-4-helium -> gemini-3.1-flash-lite -> gemini-3.7-flash -> gemini-3.8-flash -> gemini-3.5-flash -> gemini-3.6-flash -> gemini-4-hydrogen
  * - เก็บ GEMINI_API_KEY ไว้ฝั่งเซิร์ฟเวอร์อย่างปลอดภัย (ผู้ใช้ไม่ต้องกรอก API Key เอง)
  * - หากยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ จะส่งสัญญาณ fallback ให้ฝั่ง Client ใช้สมองทักษา satiBrain.js อัตโนมัติ
  */
@@ -58,31 +58,32 @@ const FEEDBACK_FILE = path.join(DB_DIR, 'feedback_db.json');
 const ANALYTICS_FILE = path.join(DB_DIR, 'analytics_db.json');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const ENV_FILE = path.join(__dirname, '..', '.env');
-export const PRIMARY_GEMINI_MODEL = 'gemini-4-hydrogen';
-export const FAST_GEMINI_MODEL = 'gemini-3.5-flash';
+export const PRIMARY_GEMINI_MODEL = 'gemini-4-helium';
+export const FAST_GEMINI_MODEL = 'gemini-3-flash-preview';
 export const FAST_GEMINI_TIMEOUT_MS = 16000;
-export const DEEP_GEMINI_TIMEOUT_MS = 18000;
+export const DEEP_GEMINI_TIMEOUT_MS = 24000;
+export const MAX_TOTAL_READ_MS = 50000;
 export const GEMINI_MODEL_ORDER = [
+  'gemini-4-helium',
+  'gemini-3-flash-preview',
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
   'gemini-4-hydrogen',
   'gemini-3.6-flash',
   'gemini-3.5-flash',
-  'gemini-3-flash-preview',
-  'gemini-2.5-flash',
-  'gemini-3.7-flash',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite'
+  'gemini-3.1-flash-lite'
 ];
 export const FAST_GEMINI_MODEL_ORDER = [
+  'gemini-3-flash-preview',
+  'gemini-4-helium',
+  'gemini-3.1-flash-lite',
+  'gemini-3.7-flash',
+  'gemini-3.8-flash',
   'gemini-3.5-flash',
   'gemini-3.6-flash',
-  'gemini-3-flash-preview',
-  'gemini-2.5-flash',
-  'gemini-3.7-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
   'gemini-4-hydrogen'
 ];
-const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand|timeout|timed[\s-]*out|ETIMEDOUT|ECONNRESET|AbortError/i;
+const COOLDOWN_ERROR_RE = /429|RESOURCE_EXHAUSTED|quota|503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand|timeout|timed[\s-]*out|ETIMEDOUT|ECONNRESET|AbortError|404|NOT_FOUND|no longer available/i;
 const modelCooldownUntil = new Map();
 
 export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMINI_MODEL) {
@@ -118,8 +119,12 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
   const latestCalib = calibList[calibList.length - 1] || null;
   const hasCalibCorrection = Boolean(latestCalib && latestCalib.verdict === 'inaccurate');
   const isComplexQuery = qText.length >= 110 && /(และ|แต่|เพราะ|หรือ|ส่วน|ขณะที่|however|because|although)/i.test(qText);
+  const isSelfInsight = !Boolean(safeBody.isSameSpreadFollowUp) && (detectSelfRoastIntent(qText) || subDomain === 'self');
+  const isHighStakesOutcome = !Boolean(safeBody.isSameSpreadFollowUp)
+    && (intent === 'outcome' || intent === 'why')
+    && (qText.length >= 45 || /(ลาออก|แต่งงาน|หย่า|ลงทุน|ซื้อบ้าน|ซื้อรถ|กู้เงิน|คดี|ฟ้อง|ผ่าตัด|ป่วย|ย้ายประเทศ|ธุรกิจ)/i.test(qText));
 
-  const thinkingLevel = (
+  const isDeepTrigger = (
     isTenCard
     || isDecision
     || isLuckyQuery
@@ -127,16 +132,25 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
     || isComplexLensQuery
     || hasCalibCorrection
     || isComplexQuery
-  ) ? 'medium' : 'low';
-  const isMedium = thinkingLevel === 'medium';
+    || isSelfInsight
+    || isHighStakesOutcome
+  );
   const m = String(model || PRIMARY_GEMINI_MODEL);
   const isGemini4 = /^gemini-4/i.test(m);
+  const isGemini3Preview = /^gemini-3-flash-preview$/i.test(m);
+  const usesThinkingLevel = isGemini4 || isGemini3Preview;
   const isLite = /-lite\b/i.test(m);
   const isFullTenCard = isTenCard && !isGemini4 && !isLite;
-  const maxOutputTokens = isGemini4
-    ? (isMedium ? 4096 : 2600)
-    : (isFullTenCard ? 4096 : (isMedium ? 3600 : 2400));
-  const thinkingBudget = isGemini4
+  const thinkingLevel = (isTenCard && isGemini3Preview)
+    ? 'high'
+    : (isDeepTrigger ? 'medium' : 'low');
+  const isMedium = thinkingLevel === 'medium' || thinkingLevel === 'high';
+  const maxOutputTokens = isGemini3Preview
+    ? (thinkingLevel === 'high' ? 4800 : (isMedium ? 3800 : 2600))
+    : (isGemini4
+        ? (isMedium ? 4096 : 2600)
+        : (isFullTenCard ? 4096 : (isMedium ? 3600 : 2400)));
+  const thinkingBudget = usesThinkingLevel
     ? undefined
     : (isFullTenCard ? 2048 : (isMedium ? 1024 : 384));
   const reason = isTenCard
@@ -151,9 +165,13 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
             ? 'timing_query'
             : isComplexLensQuery
               ? 'complex_interpersonal_self'
-              : isComplexQuery
-                ? 'complex_query'
-                : 'fast_query';
+              : isSelfInsight
+                ? 'self_insight'
+                : isHighStakesOutcome
+                  ? 'high_stakes_outcome'
+                  : isComplexQuery
+                    ? 'complex_query'
+                    : 'fast_query';
 
   return {
     tier: thinkingLevel,
@@ -172,18 +190,22 @@ export function buildModelGenerateConfig(model = PRIMARY_GEMINI_MODEL, systemIns
     ? routingOptions.thinkingLevel
     : 'low';
   const isDeep = level === 'medium' || level === 'high';
+  const usesThinkingLevel = /^gemini-4/i.test(m) || /^gemini-3-flash-preview$/i.test(m);
 
-  if (/^gemini-4/i.test(m)) {
+  if (usesThinkingLevel) {
+    const defaultMaxTokens = /^gemini-3-flash-preview$/i.test(m)
+      ? (level === 'high' ? 4800 : isDeep ? 3800 : 2600)
+      : (level === 'high' ? 6144 : isDeep ? 4096 : 2600);
     config.maxOutputTokens = hasRouting
-      ? (Number(routingOptions.maxOutputTokens) || (level === 'high' ? 6144 : isDeep ? 4096 : 2600))
-      : 2600;
+      ? (Number(routingOptions.maxOutputTokens) || defaultMaxTokens)
+      : defaultMaxTokens;
     config.thinkingConfig = { thinkingLevel: level };
   } else {
     const defaultMaxTokens = isDeep ? 3600 : 2400;
     config.maxOutputTokens = hasRouting
       ? (Number(routingOptions.maxOutputTokens) || defaultMaxTokens)
       : defaultMaxTokens;
-    if (!/^gemini-3(?:\.[5-9]|-)/i.test(m)) {
+    if (!/^gemini-3(?:\.[1-9]|-)/i.test(m)) {
       config.temperature = 0.8;
     }
     config.thinkingConfig = {
@@ -204,9 +226,10 @@ export function isModelOnCooldown(model, now = Date.now()) {
 
 export function markModelQuotaCooldown(model, errMsg = '', now = Date.now()) {
   const msg = String(errMsg || '');
+  const isRetired = /404|NOT_FOUND|no longer available/i.test(msg);
   const isDaily = /perday|daily|rpd/i.test(msg);
   const isTransient = /503|504|UNAVAILABLE|DEADLINE_EXCEEDED|high[\s-]+demand|timeout|timed[\s-]*out|ETIMEDOUT|ECONNRESET|AbortError/i.test(msg);
-  const ttlMs = isDaily ? 15 * 60_000 : (isTransient ? 30_000 : 60_000);
+  const ttlMs = isRetired ? 60 * 60_000 : (isDaily ? 15 * 60_000 : (isTransient ? 30_000 : 60_000));
   modelCooldownUntil.set(model, now + ttlMs);
   return now + ttlMs;
 }
@@ -372,7 +395,7 @@ export function getCandidateGeminiModels(body = null) {
   let baseOrder = GEMINI_MODEL_ORDER;
   if (body && typeof body === 'object') {
     const route = resolveThinkingConfigForRequest(body, PRIMARY_GEMINI_MODEL);
-    baseOrder = route.thinkingLevel === 'medium' ? GEMINI_MODEL_ORDER : FAST_GEMINI_MODEL_ORDER;
+    baseOrder = (route.thinkingLevel === 'medium' || route.thinkingLevel === 'high') ? GEMINI_MODEL_ORDER : FAST_GEMINI_MODEL_ORDER;
   }
   const activeOrder = baseOrder.filter((m) => !isModelOnCooldown(m));
   return activeOrder.length > 0 ? activeOrder : baseOrder;
@@ -719,6 +742,12 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอด�
   * why / action: ชี้ต้นตอปัญหาจริงหรือวิธีขยับที่ได้ผล
   * คำถามเปิดกว้าง (isBroadOpen=true): ช่วยสรุปแกนหลักให้ได้ประโยชน์เลย แล้วชวนถามต่อสั้นๆ 1 ข้อ
 
+หลักการคิดวิเคราะห์เงียบๆ ในใจก่อนพิมพ์ทุกครั้ง (ห้ามพิมพ์ขั้นตอนคิดออกมา):
+- ตัดจุดร่วม 3 ชั้นในใจ: หาจุดที่ (1) แรงตึง/สาเหตุต่อเนื่องของไพ่และไพ่กลับหัว (2) ทักษา เลข 7 ตัว 9 ฐาน ดาวจรใหญ่ และธาตุเกิด และ (3) น้ำหนักอารมณ์ที่ซ่อนอยู่ในถ้อยคำคำถามจริง มาบรรจบกันเป็นคอขวดหรือจุดเปลี่ยนเดียวของชีวิตจริง แล้วเปิดคำตอบที่จุดบรรจบนั้น
+- อ่านแรงขัดแย้งให้ขาด: ถ้าไพ่ดีกับไพ่เตือนชนกันบนโต๊ะ ให้ชั่งใจชัดๆ ว่าตอนนี้ฝั่งไหนมีน้ำหนักเหนือกว่า และระบุเงื่อนไขจริงที่ทำให้ผลพลิกไปอีกฝั่ง
+- คัดกรองคำพูดหว่านแห: ก่อนพิมพ์ให้ตัดประโยคที่ใครๆ ที่ไม่ได้เปิดไพ่ชุดนี้ก็อ่านแล้วรู้สึกว่าตรงกับตัวเองทิ้งให้หมด เก็บเฉพาะข้อสังเกตที่ผูกกับพฤติกรรม จังหวะเวลา หรือราคาที่ต้องแลกจริง
+- ความแม่นเรื่องอายุปัจจุบันกับอนาคต: เอ่ยอายุปัจจุบันด้วย "อายุเต็ม" เท่านั้น ส่วน "อายุเต็ม + 1" หรือ "+ 2" เอ่ยได้เฉพาะตอนพูดถึงเหตุการณ์ในปีหน้าหรืออีก 1-2 ปีข้างหน้าอย่างชัดเจน
+
 วิธีผูกศาสตร์พยากรณ์ในใจ แล้วเล่าออกมาแบบมนุษย์มีชีวิตชีวา (ห้ามเขียนเป็นรายงานหรือสคริปต์ตายตัว):
 1. Golden Dawn & เรื่องราวต่อเนื่องของไพ่: อ่านไพ่เป็นเรื่องเดียวกันตามเหตุ-ผล ข้ามตำแหน่ง ไม่ใช่แปลแยกใบต่อใบแบบท่องพจนานุกรม, ตีความ Court Card ให้ถูกบทบาท (ท่าทีอีกฝ่าย vs ด้านมืด-จุดแข็งเจ้าตัว), อ่านไพ่กลับหัวเป็นจุดติดขัดที่แก้ได้จริงไม่ใช่คำสาป
 2. ผสานโหราศาสตร์ไทยและ Tarot Quintessence อย่างกลมกลืน: ดึงอารมณ์จากทักษา เลข 7 ตัว 9 ฐาน และแก่นรวมไพ่มาหลอมเป็นภาษาพูดธรรมชาติ ห้ามร่ายชื่อตำราเป็นข้อๆ
@@ -777,9 +806,15 @@ function repairThaiInitialLoanwords(text) {
   });
 }
 
-function cleanStrayAsciiAndLoanwords(text) {
+function cleanStrayAsciiAndLoanwords(text, lang = 'th') {
+  let out = String(text || '');
+  if (lang === 'th') {
+    out = out
+      .replace(/([ก-ฮะ-์])[\u0600-\u06FF\u0400-\u04FF]+(?=[ก-ฮะ-์])/g, '$1')
+      .replace(/[\u0600-\u06FF\u0400-\u04FF]+(?=[ก-ฮะ-์])|(?<=[ก-ฮะ-์])[\u0600-\u06FF\u0400-\u04FF]+/g, '');
+  }
   return repairThaiInitialLoanwords(
-    String(text || '')
+    out
       .replace(/([ก-ฮะ-์])\s+[A-Za-z](?=[ะ-ู็-์])/g, '$1')
       .replace(/([ก-ฮะ-์])[A-Za-z](?=[ก-ฮะ-์])/g, '$1')
   );
@@ -859,7 +894,8 @@ export function sanitizeSatiText(rawText, lang = 'th') {
       .replace(/\b(?:AI|Artificial\s+Intelligence|LLM|Gemini|ChatGPT|GPT|Bot|chatbot)\b|ปัญญาประดิษฐ์|แชทบอท|(?<![ก-๙])(?:เอไอ|บอท)(?![ก-๙])/gi, selfName)
       .replace(/จอมเวท/gi, 'หมอดู')
       .replace(/\b(?:Jacques\s+Statement|Rainbow\s+Ruse|Roast\s+me\s+in\s+one\s+sentence|Barnum(?:\s+(?:effect|statement|clich[eé]s?))?|CBT)\b/gi, '')
-      .replace(/\b(?:MI|ACT|OARS)\b/g, '')
+      .replace(/\b(?:MI|ACT|OARS)\b/g, ''),
+    lang
   );
 
   return cleaned
@@ -1741,6 +1777,7 @@ export function buildSatiPromptBundle(body = {}) {
     ? `อายุเต็ม ${extNatal.age} ปี${effectiveAgeYung ? ` (ห้ามใช้อายุย่าง ${effectiveAgeYung} เป็นวัยปัจจุบัน)` : ''}`
     : '';
 
+  const isDeepSameChatFollowUp = isSameChat && ['why', 'other_person', 'decision'].includes(resolvedProfile.intent);
   const synthesisBlock = isSameChat
     ? [
         '<divination_synthesis>',
@@ -1749,6 +1786,8 @@ export function buildSatiPromptBundle(body = {}) {
         colorGuidanceLine,
         timingLine,
         upcomingThaksaLine,
+        isDeepSameChatFollowUp ? causalLine : '',
+        isDeepSameChatFollowUp ? quintessenceLine : '',
         (asksLuckyColor || resolvedProfile.intent === 'timing' || resolvedProfile.isAgeTiming || hasCalibrationReset) ? domainThaksaLine : '',
         mindfulPromptBlock,
         '</divination_synthesis>'
@@ -1848,14 +1887,21 @@ export async function handleSatiReadRequest(body, options = {}) {
   const candidateModels = getCandidateGeminiModels(body);
   let usedModel = candidateModels[0] || PRIMARY_GEMINI_MODEL;
   const primaryRouting = resolveThinkingConfigForRequest(body, usedModel);
-  const ai = createGeminiClient(apiKey, options, resolveClientTimeoutMs(primaryRouting));
+  const hasCustomClientFactory = typeof options?.createAiClient === 'function';
+  const sharedMockAi = hasCustomClientFactory ? createGeminiClient(apiKey, options, resolveClientTimeoutMs(primaryRouting)) : null;
+  const requestDeadline = Date.now() + MAX_TOTAL_READ_MS;
   let rawOutput = '';
   let usedThinkingLevel = primaryRouting.thinkingLevel;
   let lastErr = null;
 
   for (const model of candidateModels) {
+    const remainingMs = requestDeadline - Date.now();
+    if (remainingMs < 4000) break;
     const routing = resolveThinkingConfigForRequest(body, model);
     const config = buildModelGenerateConfig(model, systemInstruction, routing);
+    const ai = hasCustomClientFactory
+      ? sharedMockAi
+      : createGeminiClient(apiKey, options, Math.min(resolveClientTimeoutMs(routing), remainingMs));
     try {
       const response = await ai.models.generateContent({
         model,
@@ -1977,6 +2023,7 @@ export function createSatiExpressApp(options = {}) {
       model: PRIMARY_GEMINI_MODEL,
       fastModel: FAST_GEMINI_MODEL,
       modelOrder: GEMINI_MODEL_ORDER,
+      fastModelOrder: FAST_GEMINI_MODEL_ORDER,
       apiConfigured: hasKey,
       feedbackEmailConfigured: Boolean(emailCfg.apiKey && emailCfg.to)
     });
@@ -2121,7 +2168,9 @@ export function createSatiExpressApp(options = {}) {
     const { lang, systemInstruction, userContext } = promptBundle;
     const candidateModels = getCandidateGeminiModels(req.body);
     const streamPrimaryRouting = resolveThinkingConfigForRequest(req.body, candidateModels[0] || PRIMARY_GEMINI_MODEL);
-    const ai = createGeminiClient(apiKey, options, resolveClientTimeoutMs(streamPrimaryRouting));
+    const hasCustomClientFactory = typeof options?.createAiClient === 'function';
+    const sharedMockAi = hasCustomClientFactory ? createGeminiClient(apiKey, options, resolveClientTimeoutMs(streamPrimaryRouting)) : null;
+    const requestDeadline = Date.now() + MAX_TOTAL_READ_MS;
 
     let streamedToClient = false;
     let completed = false;
@@ -2142,8 +2191,13 @@ export function createSatiExpressApp(options = {}) {
     try {
       for (const model of candidateModels) {
         if (clientClosed || abortController.signal.aborted || res.writableEnded) break;
+        const remainingMs = requestDeadline - Date.now();
+        if (remainingMs < 4000) break;
 
         const routing = resolveThinkingConfigForRequest(req.body, model);
+        const ai = hasCustomClientFactory
+          ? sharedMockAi
+          : createGeminiClient(apiKey, options, Math.min(resolveClientTimeoutMs(routing), remainingMs));
         const config = {
           ...buildModelGenerateConfig(model, systemInstruction, routing),
           abortSignal: abortController.signal

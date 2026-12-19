@@ -62,13 +62,17 @@ import {
   FAST_GEMINI_MODEL_ORDER,
   FAST_GEMINI_TIMEOUT_MS,
   GEMINI_MODEL_ORDER,
+  MAX_TOTAL_READ_MS,
   SATI_SYSTEM_PROMPT,
   buildSatiPromptBundle,
   createSatiExpressApp,
   flushSafeStreamBuffer,
   hashSyncToken,
+  isModelOnCooldown,
+  markModelQuotaCooldown,
   resetEventRateLimitForTest,
   resetFeedbackRateLimitForTest,
+  resetModelCooldownForTest,
   resetStateRateLimitForTest,
   resolveClientTimeoutMs,
   resolveThinkingConfigForRequest,
@@ -755,38 +759,65 @@ test('SC-16-08: Distinct domain Thaksa timing, จะได้...หรือ co
   assert.equal(EMOJI_RE.test(SATI_SYSTEM_PROMPT), false, 'SATI_SYSTEM_PROMPT must remain emoji-free');
 });
 
-test('SC-16-09: Free-tier 8-model fallback order, 2048 thinkingBudget on full-Flash 10-card spreads, and 16s/28s tiered client timeout', () => {
-  assert.equal(GEMINI_MODEL_ORDER.length, 8);
-  assert.equal(FAST_GEMINI_MODEL_ORDER.length, 8);
-  assert.equal(GEMINI_MODEL_ORDER[0], 'gemini-4-hydrogen');
-  assert.equal(GEMINI_MODEL_ORDER[GEMINI_MODEL_ORDER.length - 1], 'gemini-3.5-flash-lite');
-  for (const fullModel of ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash']) {
-    assert.ok(
-      GEMINI_MODEL_ORDER.indexOf(fullModel) < GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash-lite'),
-      `${fullModel} must precede flash-lite in GEMINI_MODEL_ORDER`
-    );
+test('SC-16-09: Live-verified free-tier 8-model routing, thinkingLevel/Budget allocation, 16s/24s/50s deadlines, 404 cooldown & non-Thai glitch sanitization', () => {
+  resetModelCooldownForTest();
+  try {
+    assert.equal(GEMINI_MODEL_ORDER.length, 8);
+    assert.equal(FAST_GEMINI_MODEL_ORDER.length, 8);
+    assert.equal(GEMINI_MODEL_ORDER[0], 'gemini-4-helium');
+    assert.equal(FAST_GEMINI_MODEL_ORDER[0], 'gemini-3-flash-preview');
+    assert.equal(GEMINI_MODEL_ORDER[GEMINI_MODEL_ORDER.length - 1], 'gemini-3.1-flash-lite');
+    assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
+    assert.equal(FAST_GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
+    for (const fullModel of ['gemini-4-helium', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']) {
+      assert.ok(
+        GEMINI_MODEL_ORDER.indexOf(fullModel) < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite'),
+        `${fullModel} must precede flash-lite in GEMINI_MODEL_ORDER`
+      );
+    }
+
+    const cards10 = makeSpread10Cards();
+    const g3Prev10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-3-flash-preview');
+    assert.equal(g3Prev10.thinkingLevel, 'high');
+    assert.equal(g3Prev10.thinkingBudget, undefined);
+    assert.equal(g3Prev10.maxOutputTokens, 4800);
+
+    const h4Helium10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-4-helium');
+    assert.equal(h4Helium10.thinkingLevel, 'medium');
+    assert.equal(h4Helium10.thinkingBudget, undefined);
+    assert.equal(h4Helium10.maxOutputTokens, 4096);
+
+    for (const fullModel of ['gemini-3.7-flash', 'gemini-3.6-flash']) {
+      const r10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, fullModel);
+      assert.equal(r10.thinkingLevel, 'medium');
+      assert.equal(r10.thinkingBudget, 2048, `${fullModel} 10-card spread should use 2048 thinkingBudget`);
+      assert.equal(r10.maxOutputTokens, 4096);
+    }
+
+    const lite10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-3.1-flash-lite');
+    assert.equal(lite10.thinkingBudget, 1024, 'flash-lite 10-card spread keeps 1024 budget');
+
+    const selfRoastRoute = resolveThinkingConfigForRequest({ cards: cards10.slice(0, 3), question: 'นิสัยผมเป็นยังไง' }, 'gemini-4-helium');
+    assert.equal(selfRoastRoute.thinkingLevel, 'medium', 'Short self-insight query should route to Deep Tier medium');
+    assert.equal(selfRoastRoute.reason, 'self_insight');
+
+    assert.equal(FAST_GEMINI_TIMEOUT_MS, 16000);
+    assert.equal(DEEP_GEMINI_TIMEOUT_MS, 24000);
+    assert.equal(MAX_TOTAL_READ_MS, 50000);
+    assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'low' }), 16000);
+    assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'medium' }), 24000);
+    assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'high' }), 24000);
+
+    assert.equal(sanitizeSatiText('ตื่นเج้าบอม', 'th'), 'ตื่นเ้าบอม', 'Stray Arabic glyph inside Thai word must be stripped');
+    assert.equal(/[\u0600-\u06FF\u0400-\u04FF]/.test(sanitizeSatiText('ตื่นเج้าบอม', 'th')), false);
+
+    const t0 = 1_700_000_000_000;
+    markModelQuotaCooldown('gemini-2.5-flash', '404 no longer available', t0);
+    assert.equal(isModelOnCooldown('gemini-2.5-flash', t0 + 50 * 60_000), true);
+    assert.equal(isModelOnCooldown('gemini-2.5-flash', t0 + 61 * 60_000), false);
+  } finally {
+    resetModelCooldownForTest();
   }
-
-  const cards10 = makeSpread10Cards();
-  for (const fullModel of ['gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview']) {
-    const r10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, fullModel);
-    assert.equal(r10.thinkingLevel, 'medium');
-    assert.equal(r10.thinkingBudget, 2048, `${fullModel} 10-card spread should use 2048 thinkingBudget`);
-    assert.equal(r10.maxOutputTokens, 4096);
-  }
-
-  const lite10 = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-3.5-flash-lite');
-  assert.equal(lite10.thinkingBudget, 1024, 'flash-lite 10-card spread keeps 1024 budget');
-
-  const h4Natal = resolveThinkingConfigForRequest({ isNatal10: true, cards: cards10, question: 'เปิดพื้นดวง 10 ใบ' }, 'gemini-4-hydrogen');
-  assert.equal(h4Natal.thinkingLevel, 'medium');
-  assert.equal(h4Natal.thinkingBudget, undefined);
-
-  assert.equal(FAST_GEMINI_TIMEOUT_MS, 16000);
-  assert.equal(DEEP_GEMINI_TIMEOUT_MS, 18000);
-  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'low' }), 16000);
-  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'medium' }), 18000);
-  assert.equal(resolveClientTimeoutMs({ thinkingLevel: 'high' }), 18000);
 });
 
 test('SC-16-10: Phase-1 Soft Launch — validation telemetry, state syncToken privacy guard, PDPA modal, voluntary support flow, and strict zero-emoji/zero-AI audit', async () => {

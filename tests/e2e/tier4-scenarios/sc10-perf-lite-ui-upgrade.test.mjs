@@ -60,33 +60,33 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
     globalThis.localStorage?.clear();
   });
 
-  it('SC-10-01: Backend free-tier model order, health response, 16s timeout, and 503/DEADLINE_EXCEEDED cascade behave accurately', async () => {
-    assert.equal(geminiProxy.PRIMARY_GEMINI_MODEL, 'gemini-4-hydrogen');
-    assert.equal(geminiProxy.FAST_GEMINI_MODEL, 'gemini-3.5-flash');
+  it('SC-10-01: Backend free-tier model order, health response, 16s/24s timeout, and 503/DEADLINE_EXCEEDED cascade behave accurately', async () => {
+    assert.equal(geminiProxy.PRIMARY_GEMINI_MODEL, 'gemini-4-helium');
+    assert.equal(geminiProxy.FAST_GEMINI_MODEL, 'gemini-3-flash-preview');
     assert.deepEqual(geminiProxy.GEMINI_MODEL_ORDER, [
+      'gemini-4-helium',
+      'gemini-3-flash-preview',
+      'gemini-3.8-flash',
+      'gemini-3.7-flash',
       'gemini-4-hydrogen',
       'gemini-3.6-flash',
       'gemini-3.5-flash',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash',
-      'gemini-3.7-flash',
-      'gemini-3.8-flash',
-      'gemini-3.5-flash-lite'
+      'gemini-3.1-flash-lite'
     ]);
     assert.deepEqual(geminiProxy.FAST_GEMINI_MODEL_ORDER, [
+      'gemini-3-flash-preview',
+      'gemini-4-helium',
+      'gemini-3.1-flash-lite',
+      'gemini-3.7-flash',
+      'gemini-3.8-flash',
       'gemini-3.5-flash',
       'gemini-3.6-flash',
-      'gemini-3-flash-preview',
-      'gemini-2.5-flash',
-      'gemini-3.7-flash',
-      'gemini-3.5-flash-lite',
-      'gemini-3.8-flash',
       'gemini-4-hydrogen'
     ]);
     assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-3.7-flash'), true);
     assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-3.6-flash'), true);
     assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-3-flash-preview'), true);
-    assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), true);
+    assert.equal(geminiProxy.GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
 
     assert.deepEqual(
       geminiProxy.getCandidateGeminiModels({ isNatal10: false, cards: [deck[0], deck[1], deck[2]], question: 'ถามต่อสั้นๆ', isSameSpreadFollowUp: true }),
@@ -103,7 +103,7 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
     assert.ok(geminiProxy.SATI_SYSTEM_PROMPT.includes('Direct 3-Card Spread'));
 
     const backendSrc = fs.readFileSync(path.join(PROJECT_ROOT, 'backend', 'geminiProxyServer.js'), 'utf8');
-    assert.ok(backendSrc.includes('FAST_GEMINI_TIMEOUT_MS = 16000') && backendSrc.includes('DEEP_GEMINI_TIMEOUT_MS = 18000'), 'Expected 16000ms fast / 18000ms deep tiered timeouts in createGeminiClient');
+    assert.ok(backendSrc.includes('FAST_GEMINI_TIMEOUT_MS = 16000') && backendSrc.includes('DEEP_GEMINI_TIMEOUT_MS = 24000'), 'Expected 16000ms fast / 24000ms deep tiered timeouts in createGeminiClient');
 
     const prevKey = process.env.GEMINI_API_KEY;
     process.env.GEMINI_API_KEY = 'test-key-sc10';
@@ -115,10 +115,10 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
           models: {
             async generateContent({ model }) {
               triedModels.push(model);
-              if (model === 'gemini-4-hydrogen') {
+              if (model === 'gemini-4-helium') {
                 throw new Error('503 UNAVAILABLE high demand');
               }
-              if (model === 'gemini-3.6-flash') {
+              if (model === 'gemini-3-flash-preview') {
                 throw new Error('DEADLINE_EXCEEDED upstream timeout');
               }
               return { text: 'คำทำนายจากโมเดลสำรองผ่านเรียบร้อย' };
@@ -128,8 +128,8 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
       }, async (baseUrl) => {
         const health = await fetch(`${baseUrl}/api/sati/health`).then((r) => r.json());
         assert.equal(health.ok, true);
-        assert.equal(health.model, 'gemini-4-hydrogen');
-        assert.equal(health.fastModel, 'gemini-3.5-flash');
+        assert.equal(health.model, 'gemini-4-helium');
+        assert.equal(health.fastModel, 'gemini-3-flash-preview');
 
         const res = await fetch(`${baseUrl}/api/sati/read`, {
           method: 'POST',
@@ -143,11 +143,11 @@ describe('Tier 4 - Scenario 10: Perf-Lite AI Routing, 3D Optimization & UI Upgra
         }).then((r) => r.json());
 
         assert.equal(res.fallback, false);
-        assert.equal(res.model, 'gemini-3.5-flash');
-        assert.deepEqual(triedModels, ['gemini-4-hydrogen', 'gemini-3.6-flash', 'gemini-3.5-flash']);
-        assert.equal(geminiProxy.isModelOnCooldown('gemini-4-hydrogen'), true);
-        assert.equal(geminiProxy.isModelOnCooldown('gemini-3.6-flash'), true);
-        assert.equal(geminiProxy.isModelOnCooldown('gemini-3.5-flash'), false);
+        assert.equal(res.model, 'gemini-3.8-flash');
+        assert.deepEqual(triedModels, ['gemini-4-helium', 'gemini-3-flash-preview', 'gemini-3.8-flash']);
+        assert.equal(geminiProxy.isModelOnCooldown('gemini-4-helium'), true);
+        assert.equal(geminiProxy.isModelOnCooldown('gemini-3-flash-preview'), true);
+        assert.equal(geminiProxy.isModelOnCooldown('gemini-3.8-flash'), false);
       });
     } finally {
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;

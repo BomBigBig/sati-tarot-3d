@@ -710,7 +710,7 @@ describe('Tier 4 - Scenario 14: Master Sati Counseling Psychology, Thai 7-Number
       createAiClient: () => ({
         models: {
           async generateContentStream({ model }) {
-            assert.equal(model, 'gemini-3.5-flash');
+            assert.equal(model, 'gemini-4-helium');
             async function* partialFail() {
               yield { text: 'เปิดประโยคแรกค้างไว้... ' };
               throw new Error('503 UNAVAILABLE upstream dropped mid-stream');
@@ -718,7 +718,7 @@ describe('Tier 4 - Scenario 14: Master Sati Counseling Psychology, Thai 7-Number
             return partialFail();
           },
           async generateContent({ model }) {
-            assert.equal(model, 'gemini-3.5-flash-lite');
+            assert.equal(model, 'gemini-3-flash-preview');
             return { text: recoveredFull };
           }
         }

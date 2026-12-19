@@ -110,7 +110,7 @@ describe('Tier 4 - Scenario 07: SSE Streaming, Reversed Cards, Spread Patterns &
         const body = await res.text();
         const frames = parseSseFrames(body);
         assert.equal(frames[0].event, 'meta');
-        assert.equal(frames[0].data.model, 'gemini-3.5-flash');
+        assert.equal(frames[0].data.model, 'gemini-3-flash-preview');
         const chunks = frames.filter((f) => f.event === 'chunk');
         assert.ok(chunks.length >= 2, 'Expected multiple chunk events');
         const done = frames.find((f) => f.event === 'done');
@@ -128,7 +128,7 @@ describe('Tier 4 - Scenario 07: SSE Streaming, Reversed Cards, Spread Patterns &
         assert.equal(jsonRes.status, 200);
         const jsonData = await jsonRes.json();
         assert.equal(jsonData.fallback, false);
-        assert.equal(jsonData.model, 'gemini-3.5-flash');
+        assert.equal(jsonData.model, 'gemini-3-flash-preview');
         assert.ok(jsonData.reply.length > 0);
       });
 
@@ -139,7 +139,7 @@ describe('Tier 4 - Scenario 07: SSE Streaming, Reversed Cards, Spread Patterns &
           models: {
             async generateContentStream({ model }) {
               calledModels.push(model);
-              if (model === 'gemini-3.5-flash') {
+              if (model === 'gemini-3-flash-preview') {
                 throw new Error('429 RESOURCE_EXHAUSTED quota exceeded');
               }
               async function* gen() {
@@ -156,11 +156,11 @@ describe('Tier 4 - Scenario 07: SSE Streaming, Reversed Cards, Spread Patterns &
           body: JSON.stringify({ question: 'การเงิน', lang: 'th', cards: [deck[1]] })
         });
         const frames = parseSseFrames(await res.text());
-        assert.equal(calledModels[0], 'gemini-3.5-flash');
-        assert.equal(calledModels[1], 'gemini-3.6-flash');
-        assert.equal(isModelOnCooldown('gemini-3.5-flash'), true);
+        assert.equal(calledModels[0], 'gemini-3-flash-preview');
+        assert.equal(calledModels[1], 'gemini-4-helium');
+        assert.equal(isModelOnCooldown('gemini-3-flash-preview'), true);
         const done = frames.find((f) => f.event === 'done');
-        assert.equal(done?.data?.model, 'gemini-3.6-flash');
+        assert.equal(done?.data?.model, 'gemini-4-helium');
       });
 
       resetModelCooldownForTest();

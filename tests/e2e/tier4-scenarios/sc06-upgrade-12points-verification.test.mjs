@@ -383,44 +383,49 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
     }
   });
 
-  it('SC-06-08: Gemini 3.5 Flash-Lite primary config, thinkingBudget, temperature omission & 30s/60s/15m cooldown logic behave accurately', () => {
+  it('SC-06-08: Live-verified free-tier Gemini 4 Helium / 3 Flash Preview config, thinkingLevel/Budget, temperature omission & 30s/60s/15m/60m cooldown logic behave accurately', () => {
     resetModelCooldownForTest();
     try {
-      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-4-hydrogen');
-      assert.equal(FAST_GEMINI_MODEL, 'gemini-3.5-flash');
+      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-4-helium');
+      assert.equal(FAST_GEMINI_MODEL, 'gemini-3-flash-preview');
       assert.deepEqual(GEMINI_MODEL_ORDER, [
+        'gemini-4-helium',
+        'gemini-3-flash-preview',
+        'gemini-3.8-flash',
+        'gemini-3.7-flash',
         'gemini-4-hydrogen',
         'gemini-3.6-flash',
         'gemini-3.5-flash',
-        'gemini-3-flash-preview',
-        'gemini-2.5-flash',
-        'gemini-3.7-flash',
-        'gemini-3.8-flash',
-        'gemini-3.5-flash-lite'
+        'gemini-3.1-flash-lite'
       ]);
       assert.deepEqual(FAST_GEMINI_MODEL_ORDER, [
+        'gemini-3-flash-preview',
+        'gemini-4-helium',
+        'gemini-3.1-flash-lite',
+        'gemini-3.7-flash',
+        'gemini-3.8-flash',
         'gemini-3.5-flash',
         'gemini-3.6-flash',
-        'gemini-3-flash-preview',
-        'gemini-2.5-flash',
-        'gemini-3.7-flash',
-        'gemini-3.5-flash-lite',
-        'gemini-3.8-flash',
         'gemini-4-hydrogen'
       ]);
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3.7-flash'), true);
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3.6-flash'), true);
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3-flash-preview'), true);
-      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), true);
+      assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false, 'Retired gemini-2.5-flash must be excluded');
       assert.ok(
-        GEMINI_MODEL_ORDER.indexOf('gemini-2.5-flash') < GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash-lite'),
+        GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash') < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite'),
         'Full Flash models must precede flash-lite'
       );
 
-      const h4 = buildModelGenerateConfig('gemini-4-hydrogen');
+      const h4 = buildModelGenerateConfig('gemini-4-helium');
       assert.equal(h4.maxOutputTokens, 2600);
       assert.deepEqual(h4.thinkingConfig, { thinkingLevel: 'low' });
       assert.equal(h4.temperature, undefined, 'Gemini 4 must omit deprecated temperature');
+
+      const g3Prev = buildModelGenerateConfig('gemini-3-flash-preview');
+      assert.equal(g3Prev.maxOutputTokens, 2600);
+      assert.deepEqual(g3Prev.thinkingConfig, { thinkingLevel: 'low' });
+      assert.equal(g3Prev.temperature, undefined, 'Gemini 3 Flash Preview must omit deprecated temperature');
 
       const g36 = buildModelGenerateConfig('gemini-3.6-flash');
       assert.deepEqual(g36.thinkingConfig, { thinkingBudget: 384 });
@@ -434,34 +439,38 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
       assert.deepEqual(g25.thinkingConfig, { thinkingBudget: 384 });
       assert.equal(g25.temperature, 0.8, 'Legacy models preserve temperature 0.8');
 
-      const gLiteDefault = buildModelGenerateConfig('gemini-3.5-flash-lite');
-      assert.deepEqual(gLiteDefault.thinkingConfig, { thinkingBudget: 384 }, 'gemini-3.5-flash-lite enables thinkingBudget 384 by default');
+      const gLiteDefault = buildModelGenerateConfig('gemini-3.1-flash-lite');
+      assert.deepEqual(gLiteDefault.thinkingConfig, { thinkingBudget: 384 }, 'gemini-3.1-flash-lite enables thinkingBudget 384 by default');
       assert.equal(gLiteDefault.maxOutputTokens, 2400);
-      assert.equal(gLiteDefault.temperature, undefined, 'gemini-3.5-flash-lite must omit deprecated temperature');
+      assert.equal(gLiteDefault.temperature, undefined, 'gemini-3.1-flash-lite must omit deprecated temperature');
 
-      const gLiteMed = buildModelGenerateConfig('gemini-3.5-flash-lite', undefined, { thinkingLevel: 'medium' });
-      assert.deepEqual(gLiteMed.thinkingConfig, { thinkingBudget: 1024 }, 'gemini-3.5-flash-lite medium tier enables thinkingBudget 1024');
+      const gLiteMed = buildModelGenerateConfig('gemini-3.1-flash-lite', undefined, { thinkingLevel: 'medium' });
+      assert.deepEqual(gLiteMed.thinkingConfig, { thinkingBudget: 1024 }, 'gemini-3.1-flash-lite medium tier enables thinkingBudget 1024');
       assert.equal(gLiteMed.maxOutputTokens, 3600);
-      assert.equal(gLiteMed.temperature, undefined, 'gemini-3.5-flash-lite medium tier must omit deprecated temperature');
+      assert.equal(gLiteMed.temperature, undefined, 'gemini-3.1-flash-lite medium tier must omit deprecated temperature');
 
       const t0 = 1_700_000_000_000;
-      assert.equal(isModelOnCooldown('gemini-3.5-flash-lite', t0), false);
-      markModelQuotaCooldown('gemini-3.5-flash-lite', '503 UNAVAILABLE high demand', t0);
-      assert.equal(isModelOnCooldown('gemini-3.5-flash-lite', t0 + 25_000), true);
-      assert.equal(isModelOnCooldown('gemini-3.5-flash-lite', t0 + 31_000), false, '503 transient outage gives 30s cooldown');
+      assert.equal(isModelOnCooldown('gemini-3.1-flash-lite', t0), false);
+      markModelQuotaCooldown('gemini-3.1-flash-lite', '503 UNAVAILABLE high demand', t0);
+      assert.equal(isModelOnCooldown('gemini-3.1-flash-lite', t0 + 25_000), true);
+      assert.equal(isModelOnCooldown('gemini-3.1-flash-lite', t0 + 31_000), false, '503 transient outage gives 30s cooldown');
 
       markModelQuotaCooldown('gemini-3.8-flash', '504 DEADLINE_EXCEEDED upstream timeout', t0);
       assert.equal(isModelOnCooldown('gemini-3.8-flash', t0 + 25_000), true);
       assert.equal(isModelOnCooldown('gemini-3.8-flash', t0 + 31_000), false, '504 / DEADLINE_EXCEEDED gives 30s cooldown');
 
-      assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0), false);
-      markModelQuotaCooldown('gemini-4-hydrogen', '429 RESOURCE_EXHAUSTED PerMinute', t0);
-      assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0 + 10_000), true);
-      assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0 + 61_000), false);
+      assert.equal(isModelOnCooldown('gemini-4-helium', t0), false);
+      markModelQuotaCooldown('gemini-4-helium', '429 RESOURCE_EXHAUSTED PerMinute', t0);
+      assert.equal(isModelOnCooldown('gemini-4-helium', t0 + 10_000), true);
+      assert.equal(isModelOnCooldown('gemini-4-helium', t0 + 61_000), false);
 
-      markModelQuotaCooldown('gemini-4-hydrogen', '429 RESOURCE_EXHAUSTED PerDay limit', t0);
-      assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0 + 10 * 60_000), true);
-      assert.equal(isModelOnCooldown('gemini-4-hydrogen', t0 + 16 * 60_000), false);
+      markModelQuotaCooldown('gemini-4-helium', '429 RESOURCE_EXHAUSTED PerDay limit', t0);
+      assert.equal(isModelOnCooldown('gemini-4-helium', t0 + 10 * 60_000), true);
+      assert.equal(isModelOnCooldown('gemini-4-helium', t0 + 16 * 60_000), false);
+
+      markModelQuotaCooldown('gemini-2.5-flash', '404 NOT_FOUND no longer available', t0);
+      assert.equal(isModelOnCooldown('gemini-2.5-flash', t0 + 50 * 60_000), true, '404 retired model stays cooled for 60m');
+      assert.equal(isModelOnCooldown('gemini-2.5-flash', t0 + 61 * 60_000), false);
     } finally {
       resetModelCooldownForTest();
     }
