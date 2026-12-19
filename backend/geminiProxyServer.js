@@ -7,6 +7,7 @@
  * - หากยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ จะส่งสัญญาณ fallback ให้ฝั่ง Client ใช้สมองทักษา satiBrain.js อัตโนมัติ
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,7 +49,10 @@ import {
 } from '../src/engine/satiPsychology.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_DIR = path.join(__dirname, 'data');
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+const DB_DIR = IS_VERCEL
+  ? path.join(os.tmpdir(), 'sati-data')
+  : path.join(__dirname, 'data');
 const DB_FILE = path.join(DB_DIR, 'users_db.json');
 const FEEDBACK_FILE = path.join(DB_DIR, 'feedback_db.json');
 const ANALYTICS_FILE = path.join(DB_DIR, 'analytics_db.json');
@@ -320,7 +324,11 @@ export function resetEventRateLimitForTest() {
   eventLimiter.reset();
 }
 
-fs.mkdirSync(DB_DIR, { recursive: true });
+try {
+  fs.mkdirSync(DB_DIR, { recursive: true });
+} catch {
+  // read-only filesystem fallback handled gracefully on writes
+}
 
 function loadProjectEnv() {
   try {
@@ -1900,7 +1908,9 @@ export function createSatiExpressApp(options = {}) {
     usersDbCache = snapshot;
     usersWriteQueue = usersWriteQueue
       .catch(() => {})
-      .then(() => atomicWriteJsonFile(usersDbFile, snapshot));
+      .then(() => atomicWriteJsonFile(usersDbFile, snapshot).catch((err) => {
+        console.warn('[SATI] Non-fatal persistence warning:', err?.message || err);
+      }));
     return usersWriteQueue;
   };
 
@@ -1915,7 +1925,9 @@ export function createSatiExpressApp(options = {}) {
     feedbackDbCache = snapshot;
     feedbackWriteQueue = feedbackWriteQueue
       .catch(() => {})
-      .then(() => atomicWriteJsonFile(feedbackDbFile, snapshot));
+      .then(() => atomicWriteJsonFile(feedbackDbFile, snapshot).catch((err) => {
+        console.warn('[SATI] Non-fatal persistence warning:', err?.message || err);
+      }));
     return feedbackWriteQueue;
   };
 
@@ -1930,7 +1942,9 @@ export function createSatiExpressApp(options = {}) {
     analyticsDbCache = snapshot;
     analyticsWriteQueue = analyticsWriteQueue
       .catch(() => {})
-      .then(() => atomicWriteJsonFile(analyticsDbFile, snapshot));
+      .then(() => atomicWriteJsonFile(analyticsDbFile, snapshot).catch((err) => {
+        console.warn('[SATI] Non-fatal persistence warning:', err?.message || err);
+      }));
     return analyticsWriteQueue;
   };
 
@@ -2358,7 +2372,8 @@ export function createSatiExpressApp(options = {}) {
     return res.json(buildAnalyticsMetricsSummary(getAnalyticsDb(), getFeedbackDb()));
   });
 
-  if (fs.existsSync(DIST_DIR)) {
+  const shouldServeStatic = options.serveStatic !== undefined ? Boolean(options.serveStatic) : !IS_VERCEL;
+  if (shouldServeStatic && fs.existsSync(DIST_DIR)) {
     const indexHtmlPath = path.join(DIST_DIR, 'index.html');
     app.use(express.static(DIST_DIR, {
       setHeaders: (res, filePath) => {

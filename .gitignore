@@ -6,4 +6,6 @@ backend/data/*.json
 *.exe
 .env
 .env.*
+*.blend
+.vercel/
 
