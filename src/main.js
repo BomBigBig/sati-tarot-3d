@@ -3236,7 +3236,6 @@ async function runHydrateSignedInAccountRecord(acctKey) {
 }
 
 let authGateMode = 'login';
-let authGateGooglePanelOpen = false;
 
 function setAuthGateMode(mode = 'login') {
   authGateMode = mode === 'register' ? 'register' : 'login';
@@ -3245,10 +3244,6 @@ function setAuthGateMode(mode = 'login') {
   document.getElementById('auth-gate-register-view')?.classList.toggle('hidden', !isReg);
   document.getElementById('auth-switch-to-register-wrap')?.classList.toggle('hidden', isReg);
   document.getElementById('auth-switch-to-login-wrap')?.classList.toggle('hidden', !isReg);
-  const divider = document.getElementById('auth-gate-divider-label');
-  if (divider) {
-    divider.textContent = t(state.lang, isReg ? 'authOrRegisterWith' : 'authOrLoginWith');
-  }
   document.getElementById('auth-forgot-note')?.classList.add('hidden');
   document.getElementById('auth-login-error')?.classList.add('hidden');
   document.getElementById('auth-register-error')?.classList.add('hidden');
@@ -3262,17 +3257,7 @@ function showAuthGateInlineError(elId, msg) {
 }
 
 function syncAuthGateControls() {
-  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
-  const canPreview = Boolean((!gEnabled && state.authConfig?.previewAllowed) || (!gEnabled && state.previewAuthMode));
-  const showNotCfg = Boolean(state.authConfig && !gEnabled && !canPreview && authGateGooglePanelOpen);
-  document.getElementById('auth-gate-google-btn-wrap')?.classList.toggle('hidden', !gEnabled);
-  document.getElementById('btn-auth-gate-google-sync')?.classList.toggle('hidden', gEnabled);
-  document.getElementById('auth-gate-preview-form')?.classList.toggle('hidden', !canPreview || !authGateGooglePanelOpen);
-  document.getElementById('auth-gate-not-configured')?.classList.toggle('hidden', !showNotCfg);
-  const dividerEl = document.getElementById('auth-gate-divider-label');
-  if (dividerEl) {
-    dividerEl.textContent = t(state.lang, authGateMode === 'register' ? 'authOrRegisterWith' : 'authOrLoginWith');
-  }
+  // Email + password membership only (Google OAuth UI intentionally disabled during beta)
 }
 
 function enforceAuthGate() {
@@ -3293,16 +3278,13 @@ function enforceAuthGate() {
       ritualVeil?.showAmbient?.('login');
       startPortalDustLoop();
     }
-    if (authGateOpen) {
-      loadGoogleIdentityButtonIfReady();
-    } else {
+    if (!authGateOpen) {
       gateEl?.classList.add('hidden');
     }
     return false;
   }
 
   if (authGateOpen) closeAuthGate({ viaSuccess: true, keepPending: true });
-  authGateGooglePanelOpen = false;
   gateEl?.classList.add('hidden');
   if (state.screen === 'login' && loginEl?.classList.contains('hidden')) {
     loginEl?.classList.remove('hidden', 'sati-screen-fade-out');
@@ -3336,7 +3318,6 @@ function openAuthGate(onSuccess = null, { mode = 'login' } = {}) {
   pendingAuthAction = typeof onSuccess === 'function' ? onSuccess : null;
   closeMobileDrawer({ fromPopstate: true });
   setAuthGateMode(mode);
-  authGateGooglePanelOpen = false;
   syncAuthGateControls();
   document.getElementById('auth-gate-reading-notice')?.classList.toggle('hidden', !pendingAuthAction);
   const gateEl = document.getElementById('screen-auth-gate');
@@ -3344,7 +3325,6 @@ function openAuthGate(onSuccess = null, { mode = 'login' } = {}) {
   if (gateEl) gateEl.scrollTop = 0;
   const wasOpen = authGateOpen;
   authGateOpen = true;
-  loadGoogleIdentityButtonIfReady();
   if (!wasOpen) {
     // Defer so any dialog closed by the caller finishes its own history cleanup first.
     setTimeout(() => {
@@ -3364,7 +3344,6 @@ function closeAuthGate({ fromPopstate = false, viaSuccess = false, keepPending =
   const wasOpen = authGateOpen;
   authGateOpen = false;
   authGateHistoryPushPending = false;
-  authGateGooglePanelOpen = false;
   document.getElementById('screen-auth-gate')?.classList.add('hidden');
   document.getElementById('auth-gate-reading-notice')?.classList.add('hidden');
   if (!wasOpen || fromPopstate || isHandlingPopstate || typeof window === 'undefined') return;
@@ -3446,97 +3425,16 @@ function syncAuthUI() {
   if (linkedProv && acct?.email) {
     linkedProv.textContent = getAuthProviderLabel(acct.provider, state.lang);
   }
-
-  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
-  const gWrap = document.getElementById('auth-google-btn-wrap');
-  const notCfg = document.getElementById('auth-not-configured-note');
-  const prevForm = document.getElementById('auth-preview-form');
-  gWrap?.classList.toggle('hidden', !gEnabled || Boolean(acct?.email));
-  notCfg?.classList.toggle('hidden', gEnabled || Boolean(acct?.email));
-  const showPrev = Boolean((!gEnabled && state.authConfig?.previewAllowed) || state.previewAuthMode) && !acct?.email;
-  prevForm?.classList.toggle('hidden', !showPrev);
   syncAuthGateControls();
-  if (authGateOpen) {
-    loadGoogleIdentityButtonIfReady();
-  }
-}
-
-let googleGsiLoaded = false;
-let googleGsiLoading = false;
-function loadGoogleIdentityButtonIfReady() {
-  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
-  if (!gEnabled) return;
-  const targets = [
-    document.getElementById('auth-gate-google-btn-wrap'),
-    document.getElementById('auth-google-btn-wrap')
-  ].filter((el) => el && !el.classList.contains('hidden'));
-  if (targets.length === 0) return;
-
-  const renderBtn = () => {
-    if (!window.google?.accounts?.id) return;
-    window.google.accounts.id.initialize({
-      client_id: state.authConfig.googleClientId,
-      callback: async (resp) => {
-        try {
-          const r = await fetch('/api/sati/auth/google', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ credential: resp?.credential || '' })
-          });
-          const data = await r.json().catch(() => null);
-          if (!r.ok) {
-            if (data?.error === 'GMAIL_ONLY_REQUIRED') {
-              showToast(t(state.lang, 'authGateGmailOnlyError'));
-            }
-            return;
-          }
-          if (data?.user?.email) {
-            persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
-            syncAuthUI();
-            showToast(t(state.lang, 'authLinkedToast', data.user.email));
-            completeAuthGateSuccess();
-          }
-        } catch {
-          // ignore network error
-        }
-      }
-    });
-    targets.forEach((wrap) => {
-      wrap.innerHTML = '';
-      const responsiveWidth = Math.min(320, Math.max(240, Math.floor(wrap.clientWidth || 320)));
-      window.google.accounts.id.renderButton(wrap, {
-        theme: 'filled_black',
-        size: 'large',
-        shape: 'rectangular',
-        width: responsiveWidth
-      });
-    });
-  };
-  if (googleGsiLoaded && window.google?.accounts?.id) {
-    renderBtn();
-    return;
-  }
-  if (googleGsiLoading) return;
-  googleGsiLoading = true;
-  const s = document.createElement('script');
-  s.src = 'https://accounts.google.com/gsi/client';
-  s.async = true;
-  s.defer = true;
-  s.onload = () => {
-    googleGsiLoading = false;
-    googleGsiLoaded = true;
-    renderBtn();
-  };
-  s.onerror = () => {
-    googleGsiLoading = false;
-  };
-  document.head.appendChild(s);
 }
 
 function openAuthModal() {
+  if (!isSignedInMember()) {
+    openAuthGate();
+    return;
+  }
   syncAuthUI();
   openModal('modal-auth');
-  loadGoogleIdentityButtonIfReady();
 }
 
 function syncBirthTimePreviewUI() {
@@ -4374,13 +4272,6 @@ window.addEventListener('DOMContentLoaded', () => {
       input.type = input.type === 'password' ? 'text' : 'password';
     });
   });
-  document.getElementById('btn-auth-gate-google-sync')?.addEventListener('click', () => {
-    authGateGooglePanelOpen = !authGateGooglePanelOpen;
-    syncAuthGateControls();
-    if (authGateGooglePanelOpen) {
-      document.getElementById('input-auth-gate-email')?.focus();
-    }
-  });
   document.getElementById('auth-gate-login-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     document.getElementById('auth-login-error')?.classList.add('hidden');
@@ -4489,55 +4380,6 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch {
       showAuthGateInlineError('auth-register-error', t(state.lang, 'authErrInvalidCreds'));
     }
-  });
-  const submitPreviewGmailLogin = async (emailEl, nameEl) => {
-    const emailVal = emailEl?.value.trim() || '';
-    const nameVal = nameEl?.value.trim() || '';
-    if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
-      showToast(t(state.lang, 'authInvalidEmailToast'));
-      return;
-    }
-    if (!GMAIL_RE.test(emailVal)) {
-      showToast(t(state.lang, 'authGateGmailOnlyError'));
-      return;
-    }
-    try {
-      const r = await fetch('/api/sati/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ previewMode: true, email: emailVal, name: nameVal })
-      });
-      const data = await r.json().catch(() => null);
-      if (!r.ok) {
-        if (data?.error === 'GMAIL_ONLY_REQUIRED') showToast(t(state.lang, 'authGateGmailOnlyError'));
-        else showToast(t(state.lang, 'authInvalidEmailToast'));
-        return;
-      }
-      if (data?.user?.email) {
-        persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
-        if (emailEl) emailEl.value = '';
-        if (nameEl) nameEl.value = '';
-        syncAuthUI();
-        showToast(t(state.lang, 'authLinkedToast', data.user.email));
-        completeAuthGateSuccess();
-      }
-    } catch {
-      // ignore network error
-    }
-  };
-  document.getElementById('auth-gate-preview-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    await submitPreviewGmailLogin(
-      document.getElementById('input-auth-gate-email'),
-      document.getElementById('input-auth-gate-name')
-    );
-  });
-  document.getElementById('auth-preview-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    await submitPreviewGmailLogin(
-      document.getElementById('input-auth-preview-email'),
-      document.getElementById('input-auth-preview-name')
-    );
   });
 
   // Pre-Game Sound Mute Toggle (synced with Settings Modal mute button)

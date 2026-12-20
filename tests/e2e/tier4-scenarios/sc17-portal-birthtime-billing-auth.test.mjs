@@ -727,15 +727,21 @@ test('SC-17-08: Mandatory Gmail-only login gate blocks main portal until authent
 
   for (const id of [
     'screen-auth-gate',
-    'auth-gate-google-btn-wrap',
-    'auth-gate-not-configured',
-    'auth-gate-preview-form',
-    'input-auth-gate-email',
-    'btn-auth-gate-submit',
     'btn-auth-gate-privacy'
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing auth gate element #${id} in index.html`);
   }
+  for (const removedId of [
+    'auth-gate-google-slot',
+    'btn-auth-gate-google-sync',
+    'auth-gate-google-btn-wrap',
+    'auth-google-btn-wrap',
+    'auth-preview-form',
+    'auth-gate-preview-form'
+  ]) {
+    assert.equal(html.includes(`id="${removedId}"`), false, `Google UI hook #${removedId} must be removed from index.html`);
+  }
+  assert.equal(mainJs.includes('accounts.google.com/gsi/client'), false, 'Google GSI client script loader must be removed from src/main.js');
 
   const loginTagMatch = html.match(/<section[^>]*id="screen-login"[^>]*>/);
   assert.ok(loginTagMatch && /\bhidden\b/.test(loginTagMatch[0]), '#screen-login must start hidden until Gmail login');
@@ -907,7 +913,6 @@ test('SC-17-09: Dual membership system (register + login with scrypt) & Google a
   for (const id of [
     'auth-gate-login-form',
     'auth-gate-register-form',
-    'btn-auth-gate-google-sync',
     'chk-auth-reg-terms',
     'chk-auth-reg-age',
     'chk-auth-reg-marketing',
@@ -1099,9 +1104,9 @@ test('SC-17-11: Public guest-browsable portal with on-demand sign-in gate before
   assert.equal(enforceFn[0].includes("loginEl?.classList.add('hidden')"), false, 'Guests must not have the public portal hidden on load');
   assert.equal(enforceFn[0].includes("state.screen = 'auth-gate'"), false, 'Gate must be an overlay, not a blocking screen');
 
-  // Login / register / Google success paths resume the pending reading action
+  // Login / register success paths resume the pending reading action
   const successCalls = (mainJs.match(/completeAuthGateSuccess\(\);/g) || []).length;
-  assert.ok(successCalls >= 4, `Expected login, register, Google and preview success to call completeAuthGateSuccess(), found ${successCalls}`);
+  assert.ok(successCalls >= 2, `Expected login and register success to call completeAuthGateSuccess(), found ${successCalls}`);
 
   for (const lang of ['th', 'en', 'zh']) {
     for (const key of ['authGateReadingNotice', 'authGateCloseLabel']) {
