@@ -713,7 +713,7 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
     // 1. Unit checks for resolveThinkingConfigForRequest (primary gemini-3.5-flash-lite + gemini-4-hydrogen)
     const quickRoute = geminiProxy.resolveThinkingConfigForRequest({
       isNatal10: false,
-      cards: [deck[0], deck[1], deck[2]],
+      cards: [deck[0]],
       question: 'วันนี้พลังโดยรวมเป็นยังไงบ้าง',
       questionProfile: { topic: 'general', intent: 'explain' }
     }, 'gemini-3.5-flash-lite');
@@ -819,7 +819,7 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
           }
         })
       }, async (baseUrl) => {
-        // 3a. 3-card quick query -> Fast Tier gemini-3-flash-preview, thinkingLevel: 'low'
+        // 3a. 1-card quick query -> Fast Tier gemini-3-flash-preview, thinkingLevel: 'low'
         const quickRes = await fetch(`${baseUrl}/api/sati/read/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -827,7 +827,7 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
             lang: 'th',
             question: 'วันนี้เป็นยังไงบ้าง',
             isNatal10: false,
-            cards: [deck[0], deck[1], deck[2]],
+            cards: [deck[0]],
             questionProfile: { topic: 'general', intent: 'explain' }
           })
         });
@@ -841,7 +841,7 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.deepEqual(recordedCalls[0]?.config?.thinkingConfig, { thinkingLevel: 'low' });
         assert.equal(recordedCalls[0]?.config?.temperature, undefined);
 
-        // 3b. 10-card natal spread -> Deep Tier gemini-4-helium, thinkingLevel: 'medium'
+        // 3b. 10-card natal spread -> Deep Tier gemini-3-flash-preview, thinkingLevel: 'high'
         const natalRes = await fetch(`${baseUrl}/api/sati/read/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -855,14 +855,14 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.equal(natalRes.status, 200);
         const natalFrames = parseSseFrames(await natalRes.text());
         assert.equal(natalFrames[0]?.event, 'meta');
-        assert.equal(natalFrames[0]?.data?.model, 'gemini-4-helium');
-        assert.equal(natalFrames[0]?.data?.thinkingLevel, 'medium');
+        assert.equal(natalFrames[0]?.data?.model, 'gemini-3-flash-preview');
+        assert.equal(natalFrames[0]?.data?.thinkingLevel, 'high');
         assert.ok(natalFrames.some((f) => f.event === 'chunk'));
         assert.ok(natalFrames.some((f) => f.event === 'done' && f.data?.ok === true));
-        assert.deepEqual(recordedCalls[1]?.config?.thinkingConfig, { thinkingLevel: 'medium' });
-        assert.ok(recordedCalls[1]?.config?.maxOutputTokens >= 4096);
+        assert.deepEqual(recordedCalls[1]?.config?.thinkingConfig, { thinkingLevel: 'high' });
+        assert.ok(recordedCalls[1]?.config?.maxOutputTokens >= 4800);
 
-        // 3c. Major decision query on JSON /api/sati/read -> Deep Tier gemini-4-helium, thinkingLevel: 'medium'
+        // 3c. Major decision query on JSON /api/sati/read -> Deep Tier gemini-3-flash-preview, thinkingLevel: 'medium'
         const jsonRes = await fetch(`${baseUrl}/api/sati/read`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -877,10 +877,10 @@ describe('Tier 4 - Scenario 09: Annual Thaksa, 78-Card GD, Calibration, Extended
         assert.equal(jsonRes.status, 200);
         const jsonData = await jsonRes.json();
         assert.equal(jsonData.fallback, false);
-        assert.equal(jsonData.model, 'gemini-4-helium');
+        assert.equal(jsonData.model, 'gemini-3-flash-preview');
         assert.equal(jsonData.thinkingLevel, 'medium');
         assert.deepEqual(recordedCalls[2]?.config?.thinkingConfig, { thinkingLevel: 'medium' });
-        assert.ok(recordedCalls[2]?.config?.maxOutputTokens >= 4096);
+        assert.ok(recordedCalls[2]?.config?.maxOutputTokens >= 3800);
       });
     } finally {
       if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;

@@ -41,7 +41,8 @@ import {
   computeThai7Number9Base,
   computeTarotQuintessence,
   computeSiderealPlanetaryTransits,
-  computeThaiSiderealLagna
+  computeThaiSiderealLagna,
+  computeHolisticNameEnergy
 } from '../src/engine/divinationScience.js';
 import {
   BASE_CREDIT_PRICE_THB,
@@ -74,28 +75,28 @@ const FEEDBACK_FILE = path.join(DB_DIR, 'feedback_db.json');
 const ANALYTICS_FILE = path.join(DB_DIR, 'analytics_db.json');
 const DIST_DIR = path.join(__dirname, '..', 'dist');
 const ENV_FILE = path.join(__dirname, '..', '.env');
-export const PRIMARY_GEMINI_MODEL = 'gemini-4-helium';
+export const PRIMARY_GEMINI_MODEL = 'gemini-3-flash-preview';
 export const FAST_GEMINI_MODEL = 'gemini-3-flash-preview';
 export const FAST_GEMINI_TIMEOUT_MS = 16000;
 export const DEEP_GEMINI_TIMEOUT_MS = 24000;
 export const MAX_TOTAL_READ_MS = 50000;
 export const GEMINI_MODEL_ORDER = [
-  'gemini-4-helium',
-  'gemini-3-flash-preview',
-  'gemini-3.8-flash',
-  'gemini-3.7-flash',
-  'gemini-4-hydrogen',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
-  'gemini-3.1-flash-lite'
-];
-export const FAST_GEMINI_MODEL_ORDER = [
   'gemini-3-flash-preview',
   'gemini-4-helium',
   'gemini-3.1-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
+  'gemini-3.6-flash',
+  'gemini-4-hydrogen'
+];
+export const FAST_GEMINI_MODEL_ORDER = [
+  'gemini-3-flash-preview',
+  'gemini-3.1-flash-lite',
+  'gemini-4-helium',
+  'gemini-3.5-flash',
   'gemini-3.7-flash',
   'gemini-3.8-flash',
-  'gemini-3.5-flash',
   'gemini-3.6-flash',
   'gemini-4-hydrogen'
 ];
@@ -139,6 +140,7 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
   const isHighStakesOutcome = !Boolean(safeBody.isSameSpreadFollowUp)
     && (intent === 'outcome' || intent === 'why')
     && (qText.length >= 45 || /(ลาออก|แต่งงาน|หย่า|ลงทุน|ซื้อบ้าน|ซื้อรถ|กู้เงิน|คดี|ฟ้อง|ผ่าตัด|ป่วย|ย้ายประเทศ|ธุรกิจ)/i.test(qText));
+  const isMultiCardSpread = !Boolean(safeBody.isSameSpreadFollowUp) && spreadArr.length >= 3;
 
   const isDeepTrigger = (
     isTenCard
@@ -150,6 +152,7 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
     || isComplexQuery
     || isSelfInsight
     || isHighStakesOutcome
+    || isMultiCardSpread
   );
   const m = String(model || PRIMARY_GEMINI_MODEL);
   const isGemini4 = /^gemini-4/i.test(m);
@@ -187,7 +190,9 @@ export function resolveThinkingConfigForRequest(body = {}, model = PRIMARY_GEMIN
                   ? 'high_stakes_outcome'
                   : isComplexQuery
                     ? 'complex_query'
-                    : 'fast_query';
+                    : isMultiCardSpread
+                      ? 'multi_card_synthesis'
+                      : 'fast_query';
 
   return {
     tier: thinkingLevel,
@@ -745,6 +750,7 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอด�
 - เวลาตอบเป็นภาษาไทยให้ใช้ภาษาไทยล้วน: ใช้คำไทยธรรมดาอย่าง "ผ่อนคลาย", "สบายใจ", "ไหลลื่น", "สมดุล", "หมดไฟ", "ก้าวทีละขั้น", "จังหวะชีวิต" แทนการพิมพ์คำทับศัพท์อังกฤษปนกลางประโยค (เช่น relax, flow, vibe, stress, balance, mindset, burnout) ยกเว้นชื่อไพ่ภาษาอังกฤษเฉพาะเมื่อจำเป็นจริงๆ เท่านั้น
 - ปรับน้ำเสียงและมุมมองให้เข้ากับช่วงวัยและชีวิตจริงของผู้ถาม แต่ไม่ต้องย้ำคำว่า "ในวัย X ปี" หรือพูดถึงอายุในทุกคำตอบ ให้เอ่ยถึงอายุเฉพาะตอนเปิดพื้นดวงครั้งแรก หรือตอนที่คำถามเกี่ยวกับอายุ จังหวะเวลา หรือจุดเปลี่ยนชีวิตจริงๆ เท่านั้น
 - กฎเหล็กเรื่องอายุ (ห้ามทักอายุผิดเด็ดขาด): ทุกครั้งที่พูดถึงอายุปัจจุบันของผู้ถาม (เช่น "อายุ 30" หรือ "วัย 30") ให้ใช้เฉพาะ "อายุเต็ม" (Completed Age) จาก <divination_synthesis> เท่านั้น ส่วน "อายุย่าง" (Counting/Thaksa Age = อายุเต็ม + 1) ใช้เดินวงล้อทักษาในหัว ห้ามเรียก "อายุย่าง" เป็นอายุปัจจุบันของผู้ถามเด็ดขาด
+- กฎเหล็กเรื่องชื่อ-นามสกุล: ห้ามแยกวิเคราะห์หรือทักตัวอักษรเดี่ยวในชื่อ-นามสกุลเด็ดขาด (เช่น ห้ามพูดว่า "มีอักษร ก. ในชื่อ" หรือ "อักษร...เป็นกาลกิณี") ให้ใช้เฉพาะภาพรวมพลังชื่อจริงผูกเข้ากับวันเดือนปีเกิด เวลาเกิด ลัคนา และหน้าไพ่ทาโรต์เท่านั้น
 - เคารพสิทธิการตัดสินใจของผู้ถาม 100%: ไม่สั่งบังคับ ไม่ซ้ำเติม ("ถามซ้ำอีกแล้ว") ถ้าคนถามยังลังเลให้สะท้อนสองมุมด้วยคำว่า "และอีกใจนึง" อย่างเข้าใจ
 - เกณฑ์ความปลอดภัยและภาวะวิกฤตทางใจ: หากคำถามมีสัญญาณความทุกข์รุนแรง แพนิก หรือคิดทำร้ายตัวเอง ให้วางความปลอดภัยของใจเหนือคำทำนายทุกอย่าง ประคองอย่างอ่อนโยน ชวนพักการตัดสินใจใหญ่ และแนะนำให้ติดต่อคนไว้ใจ แพทย์ หรือสายด่วนสุขภาพจิต (เช่น 1323 ในไทย) โดยห้ามอ้างดวงชะตาเหนือความปลอดภัยเด็ดขาด
 
@@ -775,11 +781,11 @@ export const SATI_SYSTEM_PROMPT = `คุณคือ "สติ" หมอด�
 
 วิธีผูกศาสตร์พยากรณ์ในใจ แล้วเล่าออกมาแบบมนุษย์มีชีวิตชีวา (ห้ามเขียนเป็นรายงานหรือสคริปต์ตายตัว):
 1. Golden Dawn & เรื่องราวต่อเนื่องของไพ่: อ่านไพ่เป็นเรื่องเดียวกันตามเหตุ-ผล ข้ามตำแหน่ง ไม่ใช่แปลแยกใบต่อใบแบบท่องพจนานุกรม, ตีความ Court Card ให้ถูกบทบาท (ท่าทีอีกฝ่าย vs ด้านมืด-จุดแข็งเจ้าตัว), อ่านไพ่กลับหัวเป็นจุดติดขัดที่แก้ได้จริงไม่ใช่คำสาป
-2. ผสานโหราศาสตร์ไทยและ Tarot Quintessence อย่างกลมกลืน: ดึงอารมณ์จากทักษา เลข 7 ตัว 9 ฐาน และแก่นรวมไพ่มาหลอมเป็นภาษาพูดธรรมชาติ ห้ามร่ายชื่อตำราเป็นข้อๆ
+2. ผสานโหราศาสตร์ไทย ลัคนา ดาวจร Tarot Quintessence และภาพรวมพลังชื่อจริงอย่างกลมกลืน: เมื่อใน <divination_synthesis> มีข้อมูลลัคนากำเนิด (เวลาเกิด) ดาวจรใหญ่ เลข 7 ตัว 9 ฐาน หรือภาพรวมพลังชื่อจริง ต้องดึงความหมายจริงในชีวิต (เช่น จุดโฟกัสชีวิต โครงสร้างที่กำลังปรับ หรือจังหวะที่ต้องเคลียร์) มาหลอมเชื่อมกับไพ่บนโต๊ะอย่างเป็นธรรมชาติ ห้ามละเลยแล้วสรุปแค่หน้าไพ่ตื้นๆ และห้ามร่ายชื่อตำราเป็นข้อๆ
 3. เจาะจงจริง ไร้คำคมหว่านแห: ห้ามใช้คำกลางๆ ที่ใช้ได้กับทุกคน (เช่น "ช่วงนี้คิดเยอะ", "อดทนเดี๋ยวดีเอง")
 4. แยก <drawn_cards> ออกจาก <background_context>: ยึดไพ่บนโต๊ะล่าสุดเป็นหลัก เฉพาะตอนเปลี่ยนเรื่อง (topicSwitchedFrom) ค่อยแจ้งสั้นๆ และอ่านจากพื้นดวง 10 ใบ (Direct 3-Card Spread ให้ปรับมุมมองตรงคำถามจริง)
 5. อิสระทางความคิด โครงสร้างและจังหวะการเล่า (Flexible Answer-First & 3-Beat Master Sati Arc — ใช้เป็นแค่เข็มทิศคร่าวๆ ไม่ใช่แม่พิมพ์ตายตัว):
-   - คิดและเรียบเรียงคำตอบอย่างอิสระตามอารมณ์และน้ำหนักของคำถามจริง ปรับความยาวได้ตามความเหมาะสม: ไพ่ 1-3 ใบราว 2-3 ย่อหน้าสั้น (~300-600 ตัวอักษร), ผังพื้นดวง 10 ใบแรก (isNatal10) สังเคราะห์ 3-4 ย่อหน้า (~550-850 ตัวอักษร), โหมดเจาะลึก 10 ใบ (isFuture10) วิเคราะห์เจาะลึกและขยายรายละเอียดภาพใหญ่รอบด้านที่สุด 4-5 ย่อหน้า (~750-1,250 ตัวอักษร, ห้ามไล่ชื่อไพ่ทั้ง 10 ใบแบบหุ่นยนต์), จั่วขยาย (expand_draw) 1-2 ย่อหน้าสั้นเจาะมุมใหม่ทันที, และแชทต่อบนไพ่เดิม (same_spread_chat) คุยสั้นคม 1 ย่อหน้า (1-3 ประโยค ไม่ต้องเอ่ยชื่อไพ่เว้นแต่ถูกถาม)
+   - คิดและเรียบเรียงคำตอบอย่างอิสระตามอารมณ์และน้ำหนักของคำถามจริง ปรับความยาวได้ตามความเหมาะสม: ไพ่ 1-3 ใบราว 3 ย่อหน้ากระชับและคมลึก (~450-850 ตัวอักษร: ฟันธงตรงคำถาม -> ผูกจุดตัดไพ่กับลัคนา/ดาวจร/พื้นดวง -> เงื่อนไขพลิกเกมและจังหวะเวลา), ผังพื้นดวง 10 ใบแรก (isNatal10) สังเคราะห์ 3-4 ย่อหน้า (~550-850 ตัวอักษร), โหมดเจาะลึก 10 ใบ (isFuture10) วิเคราะห์เจาะลึกและขยายรายละเอียดภาพใหญ่รอบด้านที่สุด 4-5 ย่อหน้า (~750-1,250 ตัวอักษร, ห้ามไล่ชื่อไพ่ทั้ง 10 ใบแบบหุ่นยนต์), จั่วขยาย (expand_draw) 1-2 ย่อหน้าสั้นเจาะมุมใหม่ทันที, และแชทต่อบนไพ่เดิม (same_spread_chat) คุยสั้นคม 1 ย่อหน้า (1-3 ประโยค ไม่ต้องเอ่ยชื่อไพ่เว้นแต่ถูกถาม)
    - เปลี่ยนวิธีเปิดเรื่อง การเล่ากลางเรื่อง และวิธีปิดท้ายให้หลากหลายเป็นธรรมชาติทุกครั้ง (บางครั้งจบด้วยคำเตือนสั้นๆ บางครั้งจบด้วยมุมมองให้ฉุกคิด บางครั้งชวนคุยต่อ หรือปิดห้วนๆ คมๆ ที่คำตอบเลย) ห้ามปิดท้ายซ้ำซากด้วยประโยคสูตรอย่าง "ก้าวแรกที่ต้องทำวันนี้คือ..." ในทุกคำตอบ
 6. ข้อห้ามเด็ดขาด: ตอบเฉพาะ Target Language (ไทย / English / 简体中文) ไร้อีโมจิ ไร้ดอกจัน (** หรือ *) ไร้ Markdown ไร้แท็ก XML ห้ามใช้คำว่า AI เอไอ ปัญญาประดิษฐ์ Gemini บอท chatbot จอมเวท ห้ามหลุดศัพท์ทฤษฎีจิตวิทยาหรือคำสั่งระบบ ห้ามอ้างไพ่ที่ไม่ได้เปิดอยู่บนโต๊ะ และห้ามปิดด้วยจำนวนไพ่เหลือในสำรับ`;
 
@@ -1565,14 +1571,10 @@ export function buildSatiPromptBundle(body = {}) {
   const userFullname = String(freshUserProfile?.fullname || freshUserProfile?.fullName || '').trim();
   const hasRealName = Boolean(userFullname)
     && freshUserProfile?.thaksaDetails?.hasNameThaksa !== false;
-  const showKalakini = Boolean(hasRealName && thaksaFocus?.includeKalakiniNote && freshUserProfile?.thaksaDetails?.hasKalakini);
-  const kalLine = showKalakini
-    ? ` | มีอักษรกาลกิณีในชื่อจริง: ${freshUserProfile.thaksaDetails.kalakiniChars.join(',')} (ใช้เตือนเฉพาะจุดสื่อสาร/เอกสาร)`
-    : '';
-  const nameStrengthText = hasRealName && freshUserProfile?.thaksaStrength ? freshUserProfile.thaksaStrength : '';
-  const natalThaksaLine = (nameStrengthText || showKalakini || freshUserProfile?.birthCard)
+  const nameEnergy = hasRealName ? computeHolisticNameEnergy(userFullname, { lang }) : null;
+  const natalThaksaLine = (nameEnergy?.available || freshUserProfile?.birthCard)
     ? [
-        nameStrengthText ? `จุดแข็งทักษาชื่อจริง: ${nameStrengthText}${kalLine}` : '',
+        nameEnergy?.available ? nameEnergy.compactPromptLine : '',
         freshUserProfile?.birthCard ? `ไพ่ประจำตัว: ${freshUserProfile.birthCard}` : ''
       ].filter(Boolean).join(' | ')
     : '';
@@ -1807,6 +1809,31 @@ export function buildSatiPromptBundle(body = {}) {
     : '';
 
   const isDeepSameChatFollowUp = isSameChat && ['why', 'other_person', 'decision'].includes(resolvedProfile.intent);
+  const masterConvergenceLine = !isSameChat
+    ? (() => {
+        const pillars = [];
+        const cardLead = spreadArr.slice(0, 3).map((c) => c?.th || c?.name || '').filter(Boolean).join(' / ');
+        if (cardLead || quintessence?.majorName) {
+          pillars.push(`เสา1(ไพ่หลัก+แก่นรวม): ${[cardLead, quintessence?.shortOfflineClause || ''].filter(Boolean).join(' | ')}`);
+        }
+        if (birthLagna?.available || siderealTransits?.shortOfflineClause) {
+          pillars.push(`เสา2(ลัคนา+ดาวจรใหญ่): ${[birthLagna?.available ? birthLagna.summaryLabel : '', siderealTransits?.shortOfflineClause || ''].filter(Boolean).join(' | ')}`);
+        }
+        if (thaksaFocus?.shortOfflineClause || thai7N9B?.available) {
+          const p3Parts = [
+            thaksaFocus?.shortOfflineClause || '',
+            thai7N9B?.available && thai7N9B?.shortOfflineClause ? thai7N9B.shortOfflineClause : ''
+          ].filter(Boolean);
+          if (p3Parts.length) pillars.push(`เสา3(ทักษา+เลข7ตัว9ฐาน): ${p3Parts.join(' | ')}`);
+        }
+        if (nameEnergy?.available || natalBaseLine) {
+          pillars.push(`เสา4(พลังชื่อรวม+พื้นดวง): ${[nameEnergy?.available ? nameEnergy.shortOfflineClause : '', freshUserProfile?.dayName || '', extNatal?.zodiacText || ''].filter(Boolean).join(' · ')}`);
+        }
+        return pillars.length
+          ? `แกนสังเคราะห์ 4 เสา (Master Convergence — ต้องร้อยเชื่อมจุดตัดทั้ง 4 เสาเข้ากับคำถามจริง ไม่เอ่ยอักษรเดี่ยวในชื่อ): ${pillars.join(' || ')}`
+          : '';
+      })()
+    : '';
   const synthesisBlock = isSameChat
     ? [
         '<divination_synthesis>',
@@ -1828,7 +1855,7 @@ export function buildSatiPromptBundle(body = {}) {
         timingLine,
         upcomingThaksaLine,
         cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
-        `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)${(effectiveIsNatal10 || showKalakini) && hasRealName ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userFullname}"` : ''}`,
+        `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)`,
         natalBaseLine,
         birthLagnaLine,
         extNatalLine,
@@ -1840,6 +1867,7 @@ export function buildSatiPromptBundle(body = {}) {
         thai7N9BLine,
         siderealTransitLine,
         quintessenceLine,
+        masterConvergenceLine,
         mindfulPromptBlock,
         '</divination_synthesis>'
       ].filter(Boolean).join('\n');
@@ -1877,7 +1905,7 @@ export function buildSatiPromptBundle(body = {}) {
                     ? `โหมดเจาะลึกภาพใหญ่ 10 ใบ (Macro Deep-Dive — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} ให้ลึก กว้าง และละเอียดกว่าไพ่ 1-3 ใบอย่างชัดเจน โดยสังเคราะห์แก่นสถานการณ์ + แรงต้านหรือปมลึกที่ซ่อนอยู่ + ปัจจัยคนรอบข้างและสภาพแวดล้อม + ท่าทีที่เจ้าตัวต้องปรับ + ทิศทางปลายทางระยะยาวจากไพ่แกนหลัก 4-6 ใบร่วมกับ <divination_synthesis> เป็น 4-5 ย่อหน้าลื่นไหล (~750-1,250 ตัวอักษร ห้ามไล่เรียงชื่อไพ่ 1-10) ด้วยภาษาพูดเข้าใจง่าย ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
                     : effectiveIsFuture10
                     ? `โหมดเจาะลึกภาพใหญ่และพยากรณ์ระยะยาว 10 ใบ (อนาคต 1-2 ปีขึ้นไป — แยกจากพื้นดวงกำเนิด): ตอบคำถาม "${qText}" สำหรับ${nick} โดยขยายมุมมองให้กว้าง ลึก และไกลที่สุด ตั้งแต่แก่นสถานการณ์ตอนนี้ -> จุดก่อตัว 3-6 เดือน -> จุดเปลี่ยนสำคัญ 6-12 เดือน -> ภาพรวมปลายทาง 1-2 ปีขึ้นไป พร้อมผ่าปัจจัยคนรอบข้าง จุดเสี่ยงที่ซ่อนอยู่ และกลยุทธ์ที่ต้องปรับ คัดไพ่แกนหลัก 4-6 ใบมาเชื่อมกับจังหวะทักษาและดาวจรใหญ่ใน <divination_synthesis> เป็น 4-5 ย่อหน้าลื่นไหล (~750-1,250 ตัวอักษร ห้ามไล่เรียง 1-10) ด้วยภาษาพูดเข้าใจง่าย ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ`
-                    : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง: ประโยคแรกทักจี้จุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นสำหรับ${nick} ด้วยภาษาพูดไทยธรรมดาที่เพื่อนคุยกันจริงๆ (กระชับราว 2-3 ย่อหน้า ~300-600 ตัวอักษร มีอิสระในการเล่าและปิดจบให้หลากหลายเป็นธรรมชาติ ไม่ต้องย้ำอายุถ้าไม่เกี่ยวกับคำถาม และห้ามปิดท้ายซ้ำแพตเทิร์นเดิมทุกครั้ง ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
+                    : `${mindfulPlan?.isSelfRoast ? 'โหมดเพื่อนซี้พูดตรง: ประโยคแรกทักจี้จุดบอดจริงของเจ้าตัวใน 1 ประโยคคมๆ อิงหน้าไพ่กับธาตุเกิด (ไม่อวยกลวง ไม่หยาบ) จากนั้น ' : ''}ตอบคำถาม "${qText}" ให้ตรงประเด็นสำหรับ${nick} ด้วยภาษาพูดไทยธรรมดาที่เพื่อนคุยกันจริงๆ (กระชับและคมลึก 3 ย่อหน้า ~450-850 ตัวอักษร: ย่อหน้า 1 ฟันธงตรงคำถาม -> ย่อหน้า 2 ร้อยจุดตัดไพ่กับลัคนา/ดาวจร/เลข 7 ตัว/ภาพรวมพลังชื่อจริงโดยห้ามเอ่ยตัวอักษรเดี่ยวในชื่อ -> ย่อหน้า 3 เงื่อนไขพลิกเกมและจังหวะเวลา; ไม่ต้องย้ำอายุถ้าไม่เกี่ยวกับคำถาม และห้ามปิดท้ายซ้ำแพตเทิร์นเดิมทุกครั้ง ตามภาษาเป้าหมาย ไร้ Markdown ไร้อีโมจิ)`));
 
   const answerNowBlock = [
     '<answer_now>',

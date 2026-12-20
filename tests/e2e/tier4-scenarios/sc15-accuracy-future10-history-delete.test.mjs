@@ -204,7 +204,7 @@ describe('Tier 4 - Scenario 15: Accuracy Ceiling (No Birth Time), 10-Card Future
     };
 
     const routeCfg = geminiProxy.resolveThinkingConfigForRequest(futureBody, geminiProxy.PRIMARY_GEMINI_MODEL);
-    assert.equal(routeCfg.thinkingLevel, 'medium');
+    assert.equal(routeCfg.thinkingLevel, 'high');
     assert.equal(routeCfg.reason, '10_card_spread');
 
     const bundle = geminiProxy.buildSatiPromptBundle(futureBody);

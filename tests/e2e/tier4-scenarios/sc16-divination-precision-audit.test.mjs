@@ -572,8 +572,8 @@ test('SC-16-07: Long/unspaced Thai A-vs-B lens, direct API spreadType/top-level 
     cards: cards10,
     question: 'ภาพรวม 1-2 ปีข้างหน้า'
   });
-  assert.equal(natalThink.thinkingLevel, 'medium');
-  assert.equal(futureThink.thinkingLevel, 'medium');
+  assert.equal(natalThink.thinkingLevel, 'high');
+  assert.equal(futureThink.thinkingLevel, 'high');
 
   const natalApiBundle = buildSatiPromptBundle({
     lang: 'th',
@@ -587,7 +587,7 @@ test('SC-16-07: Long/unspaced Thai A-vs-B lens, direct API spreadType/top-level 
   });
   assert.ok(natalApiBundle.userContext.includes('อายุเต็ม 30 ปีบริบูรณ์'), `Expected auto-enriched age 30: ${natalApiBundle.userContext}`);
   assert.ok(natalApiBundle.userContext.includes('ธาตุลม'), `Expected auto-enriched day element in prompt: ${natalApiBundle.userContext}`);
-  assert.ok(natalApiBundle.userContext.includes('ศรี=') || natalApiBundle.userContext.includes('ทักษาชื่อ'), `Expected name Thaksa auto-enrichment: ${natalApiBundle.userContext}`);
+  assert.ok(natalApiBundle.userContext.includes('ภาพรวมพลังชื่อจริง'), `Expected holistic name energy auto-enrichment: ${natalApiBundle.userContext}`);
   assert.ok(natalApiBundle.userContext.includes('วันอังคาร') && natalApiBundle.userContext.includes('สี'), `Expected auto-enriched lucky color guidance: ${natalApiBundle.userContext}`);
   assert.ok(!natalApiBundle.userContext.includes('ยังไม่เปิดผังพื้นดวง 10 ใบ'), 'spreadType natal10 must treat spread as active natal10');
   assert.ok(!natalApiBundle.formattedSpread.includes('[ใบที่ 4]'), `Omitted celticPositions on natal10 must default cleanly: ${natalApiBundle.formattedSpread}`);
@@ -764,12 +764,12 @@ test('SC-16-09: Live-verified free-tier 8-model routing, thinkingLevel/Budget al
   try {
     assert.equal(GEMINI_MODEL_ORDER.length, 8);
     assert.equal(FAST_GEMINI_MODEL_ORDER.length, 8);
-    assert.equal(GEMINI_MODEL_ORDER[0], 'gemini-4-helium');
+    assert.equal(GEMINI_MODEL_ORDER[0], 'gemini-3-flash-preview');
     assert.equal(FAST_GEMINI_MODEL_ORDER[0], 'gemini-3-flash-preview');
-    assert.equal(GEMINI_MODEL_ORDER[GEMINI_MODEL_ORDER.length - 1], 'gemini-3.1-flash-lite');
+    assert.equal(GEMINI_MODEL_ORDER[2], 'gemini-3.1-flash-lite');
     assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
     assert.equal(FAST_GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false);
-    for (const fullModel of ['gemini-4-helium', 'gemini-3-flash-preview', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash']) {
+    for (const fullModel of ['gemini-3-flash-preview', 'gemini-4-helium']) {
       assert.ok(
         GEMINI_MODEL_ORDER.indexOf(fullModel) < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite'),
         `${fullModel} must precede flash-lite in GEMINI_MODEL_ORDER`

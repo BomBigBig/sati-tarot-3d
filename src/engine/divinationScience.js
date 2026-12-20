@@ -3411,3 +3411,135 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
     shortOfflineClause
   };
 }
+
+// =============================================================================
+// Section 9: Holistic Thai Name Energy (Lek-Sat Total & Ayatana 6 — No Letters)
+// =============================================================================
+
+const THAI_LEKSAT_MAP = Object.freeze({
+  'ก': 1, 'ด': 1, 'ถ': 1, 'ท': 1, 'ภ': 1, 'ฤ': 1, 'า': 1, 'ำ': 1, 'ุ': 1, '่': 1,
+  'ข': 2, 'ช': 2, 'บ': 2, 'ป': 2, 'ง': 2, 'เ': 2, 'แ': 2, 'ู': 2, '้': 2,
+  'ฆ': 3, 'ต': 3, 'ฑ': 3, 'ฒ': 3, '๋': 3,
+  'ค': 4, 'ธ': 4, 'ร': 4, 'ญ': 4, 'ษ': 4, 'ะ': 4, 'โ': 4, 'ั': 4, 'ิ': 4,
+  'ฉ': 5, 'ฌ': 5, 'ณ': 5, 'น': 5, 'ม': 5, 'ห': 5, 'ฎ': 5, 'ฮ': 5, 'ฬ': 5, 'ึ': 5,
+  'จ': 6, 'ล': 6, 'ว': 6, 'อ': 6, 'ใ': 6,
+  'ซ': 7, 'ศ': 7, 'ส': 7, 'ี': 7, 'ื': 7, '๊': 7,
+  'ย': 8, 'พ': 8, 'ฟ': 8, 'ผ': 8, 'ฝ': 8, '็': 8,
+  'ฏ': 9, 'ฐ': 9, 'ไ': 9, '์': 9
+});
+
+const PYTHAGOREAN_LATIN_MAP = Object.freeze({
+  a: 1, b: 2, c: 3, d: 4, e: 5, f: 8, g: 3, h: 5, i: 1,
+  j: 1, k: 2, l: 3, m: 4, n: 5, o: 7, p: 8, q: 1, r: 2,
+  s: 3, t: 4, u: 6, v: 6, w: 6, x: 5, y: 1, z: 7
+});
+
+const AYATANA6_PROFILES = Object.freeze({
+  1: {
+    th: { title: 'พลังผู้นำและศักดิ์ศรี', theme: 'กล้าตัดสินใจด้วยตัวเอง เด่นเมื่อคุมทิศทางเอง ต้องระวังแบกความกดดันคนเดียว' },
+    en: { title: 'Leadership & Self-Command', theme: 'Thrives when steering the direction independently; watch carrying pressure alone.' },
+    zh: { title: '主导与担当能量', theme: '适合独立掌舵与决策，需留意独自承担过高压力。' }
+  },
+  2: {
+    th: { title: 'พลังความเข้าใจและเชื่อมโยง', theme: 'อ่านใจคนเก่ง ประสานความร่วมมือได้ดี จุดอ่อนคือเกรงใจหรือลังเลนานเวลาต้องเลือก' },
+    en: { title: 'Empathy & Connection', theme: 'Strong mediator who reads people well; avoid lingering in hesitation to please others.' },
+    zh: { title: '共情与连接能量', theme: '善于察觉人心与协调关系，需避免因顾虑他人而迟疑不决。' }
+  },
+  3: {
+    th: { title: 'พลังนักสู้และแรงขับเคลื่อน', theme: 'ลุยเร็ว คิดไว กล้าชนโจทย์ยาก ต้องคุมจังหวะอารมณ์ไม่ให้เร่งหรือปะทะเกินจำเป็น' },
+    en: { title: 'Drive & Courage', theme: 'Fast-moving problem solver built for action; pace your temper under tight deadlines.' },
+    zh: { title: '行动与突破能量', theme: '反应快、敢于攻坚，需放稳情绪避免急躁硬碰。' }
+  },
+  4: {
+    th: { title: 'พลังสื่อสารและไหวพริบ', theme: 'ปรับตัวเก่ง เจรจาและวิเคราะห์เป็นระบบ จุดที่ต้องระวังคือคิดซ้อนหลายเรื่องจนฟุ้ง' },
+    en: { title: 'Clarity & Adaptability', theme: 'Sharp communicator and versatile thinker; guard against mental over-branching.' },
+    zh: { title: '沟通与机敏能量', theme: '善于表达与灵活应变，需防过度权衡耗散专注力。' }
+  },
+  5: {
+    th: { title: 'พลังปัญญาและหลักการ', theme: 'มองการณ์ไกล วางแผนเป็นขั้นเป็นตอน น่าเชื่อถือ ระวังยึดมาตรฐานสูงจนตึงเกินไป' },
+    en: { title: 'Wisdom & Principle', theme: 'Strategic and trustworthy planner; keep high standards from turning overly rigid.' },
+    zh: { title: '智慧与格局能量', theme: '讲求逻辑与长远规划，值得信赖，但忌标准过严导致紧绷。' }
+  },
+  6: {
+    th: { title: 'พลังเสน่ห์และสมดุลชีวิต', theme: 'ดึงดูดโอกาสและผู้คนด้วยรสนิยมกับความจริงใจ ควรแยกเรื่องใจออกจากตัวเลขให้ชัด' },
+    en: { title: 'Magnetism & Balance', theme: 'Draws goodwill and opportunities through warmth and taste; keep boundaries clear.' },
+    zh: { title: '魅力与平衡能量', theme: '以真诚与审美吸引贵人与机会，宜分清情感与现实边界。' }
+  },
+  7: {
+    th: { title: 'พลังความอึดและโครงสร้าง', theme: 'อดทนสร้างผลระยะยาวได้จริง ไม่ยอมแพ้ง่าย ต้องระวังแบกความเครียดเงียบๆ จนล้า' },
+    en: { title: 'Endurance & Structure', theme: 'Built for lasting results through patience; watch bottling up stress quietly.' },
+    zh: { title: '坚韧与稳固能量', theme: '能踏实熬出长期成果，需留意长期默默扛压导致耗竭。' }
+  },
+  8: {
+    th: { title: 'พลังพลิกแพลงและวิสัยทัศน์กว้าง', theme: 'จับกระแสเก่ง กล้าลองของใหม่และพลิกเกมไว ระวังใจร้อนเปลี่ยนทิศก่อนฐานนิ่ง' },
+    en: { title: 'Resourcefulness & Reach', theme: 'Spotted early trends and pivots sharply; let foundations settle before leaping.' },
+    zh: { title: '应变与开拓能量', theme: '嗅觉敏锐、擅长破局与革新，需等根基站稳再加速转向。' }
+  },
+  9: {
+    th: { title: 'พลังตกผลึกและจังหวะหนุน', theme: 'มีเซนส์และภาพใหญ่ที่ชัดกว่าคนทั่วไป เด่นเมื่อทำเรื่องที่มีคุณค่าระยะยาว' },
+    en: { title: 'Insight & Long Horizon', theme: 'Strong intuition and big-picture compass; shines in meaningful long-term craft.' },
+    zh: { title: '洞察与远见能量', theme: '直觉与大局观突出，适合深耕有长期价值的事业。' }
+  }
+});
+
+/**
+ * Compute holistic full-name energy (Thai Lek-Sat total & Ayatana 6 archetype 1..9)
+ * without citing any individual letters from the name.
+ */
+export function computeHolisticNameEnergy(fullName = '', options = {}) {
+  const target = normalizeLang(options?.lang);
+  const cleaned = String(fullName || '').replace(/\s+/g, '');
+  if (!cleaned) {
+    return { available: false, reason: 'EMPTY_NAME' };
+  }
+
+  let totalValue = 0;
+  let letterCount = 0;
+  for (const ch of cleaned) {
+    if (Object.prototype.hasOwnProperty.call(THAI_LEKSAT_MAP, ch)) {
+      totalValue += THAI_LEKSAT_MAP[ch];
+      letterCount += 1;
+      continue;
+    }
+    const low = ch.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(PYTHAGOREAN_LATIN_MAP, low)) {
+      totalValue += PYTHAGOREAN_LATIN_MAP[low];
+      letterCount += 1;
+    }
+  }
+
+  if (letterCount === 0 || totalValue <= 0) {
+    return { available: false, reason: 'NO_SUPPORTED_CHARS' };
+  }
+
+  const ayatana6 = ((totalValue - 1) % 9) + 1;
+  const profile = AYATANA6_PROFILES[ayatana6]?.[target] || AYATANA6_PROFILES[ayatana6]?.th;
+
+  const compactPromptLine = clipText(
+    target === 'en'
+      ? `Holistic Name Energy (Total ${totalValue}, Ayatana 6 = ${ayatana6} · ${profile.title}): ${profile.theme} (read holistically; never cite individual letters)`
+      : target === 'zh'
+        ? `姓名整体能量（总格 ${totalValue}，六根归数 ${ayatana6} · ${profile.title}）：${profile.theme}（仅作整体结合生辰与牌面解读，严禁拆解单个字母）`
+        : `ภาพรวมพลังชื่อจริง (เลขศาสตร์รวม ${totalValue}, อายตนะ 6 = ${ayatana6} · ${profile.title}): ${profile.theme}`,
+    220
+  );
+
+  const shortOfflineClause = clipText(
+    target === 'en'
+      ? `overall name energy aligns with ${profile.title} (${ayatana6})`
+      : target === 'zh'
+        ? `姓名整体能量趋向${profile.title}（${ayatana6}）`
+        : `ภาพรวมพลังชื่อจริงหนุนด้าน${profile.title} (อายตนะ 6 = ${ayatana6})`,
+    95
+  );
+
+  return {
+    available: true,
+    totalValue,
+    ayatana6,
+    title: profile.title,
+    theme: profile.theme,
+    compactPromptLine,
+    shortOfflineClause
+  };
+}

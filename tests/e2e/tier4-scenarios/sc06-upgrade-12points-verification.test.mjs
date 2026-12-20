@@ -386,25 +386,25 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
   it('SC-06-08: Live-verified free-tier Gemini 4 Helium / 3 Flash Preview config, thinkingLevel/Budget, temperature omission & 30s/60s/15m/60m cooldown logic behave accurately', () => {
     resetModelCooldownForTest();
     try {
-      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-4-helium');
+      assert.equal(PRIMARY_GEMINI_MODEL, 'gemini-3-flash-preview');
       assert.equal(FAST_GEMINI_MODEL, 'gemini-3-flash-preview');
       assert.deepEqual(GEMINI_MODEL_ORDER, [
-        'gemini-4-helium',
-        'gemini-3-flash-preview',
-        'gemini-3.8-flash',
-        'gemini-3.7-flash',
-        'gemini-4-hydrogen',
-        'gemini-3.6-flash',
-        'gemini-3.5-flash',
-        'gemini-3.1-flash-lite'
-      ]);
-      assert.deepEqual(FAST_GEMINI_MODEL_ORDER, [
         'gemini-3-flash-preview',
         'gemini-4-helium',
         'gemini-3.1-flash-lite',
+        'gemini-3.5-flash',
+        'gemini-3.8-flash',
+        'gemini-3.7-flash',
+        'gemini-3.6-flash',
+        'gemini-4-hydrogen'
+      ]);
+      assert.deepEqual(FAST_GEMINI_MODEL_ORDER, [
+        'gemini-3-flash-preview',
+        'gemini-3.1-flash-lite',
+        'gemini-4-helium',
+        'gemini-3.5-flash',
         'gemini-3.7-flash',
         'gemini-3.8-flash',
-        'gemini-3.5-flash',
         'gemini-3.6-flash',
         'gemini-4-hydrogen'
       ]);
@@ -413,8 +413,9 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-3-flash-preview'), true);
       assert.equal(GEMINI_MODEL_ORDER.includes('gemini-2.5-flash'), false, 'Retired gemini-2.5-flash must be excluded');
       assert.ok(
-        GEMINI_MODEL_ORDER.indexOf('gemini-3.5-flash') < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite'),
-        'Full Flash models must precede flash-lite'
+        GEMINI_MODEL_ORDER.indexOf('gemini-3-flash-preview') < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite')
+        && GEMINI_MODEL_ORDER.indexOf('gemini-4-helium') < GEMINI_MODEL_ORDER.indexOf('gemini-3.1-flash-lite'),
+        'Live-healthy flagship models (3-flash-preview & 4-helium) must precede flash-lite'
       );
 
       const h4 = buildModelGenerateConfig('gemini-4-helium');

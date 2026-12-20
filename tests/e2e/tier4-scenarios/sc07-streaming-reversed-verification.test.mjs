@@ -157,10 +157,10 @@ describe('Tier 4 - Scenario 07: SSE Streaming, Reversed Cards, Spread Patterns &
         });
         const frames = parseSseFrames(await res.text());
         assert.equal(calledModels[0], 'gemini-3-flash-preview');
-        assert.equal(calledModels[1], 'gemini-4-helium');
+        assert.equal(calledModels[1], 'gemini-3.1-flash-lite');
         assert.equal(isModelOnCooldown('gemini-3-flash-preview'), true);
         const done = frames.find((f) => f.event === 'done');
-        assert.equal(done?.data?.model, 'gemini-4-helium');
+        assert.equal(done?.data?.model, 'gemini-3.1-flash-lite');
       });
 
       resetModelCooldownForTest();

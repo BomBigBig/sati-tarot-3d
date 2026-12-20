@@ -35,7 +35,8 @@ import {
   computeThai7Number9Base,
   computeTarotQuintessence,
   computeSiderealPlanetaryTransits,
-  computeThaiSiderealLagna
+  computeThaiSiderealLagna,
+  computeHolisticNameEnergy
 } from './divinationScience.js';
 import { buildMindfulCommunicationPlan } from './satiPsychology.js';
 
@@ -333,6 +334,7 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
   user.lifePath = lp;
   user.birthCard = `${birthCard.en} (${birthCard.th})`;
   user.birthCardCore = birthCard.core;
+  user.nameEnergy = hasNameThaksa ? computeHolisticNameEnergy(fullStr, { lang: 'th' }) : { available: false };
   const computedLagna = computeThaiSiderealLagna(user, { lang: 'th' });
   user.birthLagna = computedLagna.available ? computedLagna : null;
   Object.assign(user, computeExtendedNatalContext(user, referenceDate));
@@ -591,9 +593,12 @@ export function buildNatal10Reading(state, rawCards) {
   const cNear = cards[5];
   const cOutcome = cards[9];
 
-  const hasKal = state.user.thaksaDetails?.hasKalakini;
   const dayI18n = THAKSA_DAY_I18N[state.user.dayName]?.[lang];
-  const kalChars = (state.user.thaksaDetails?.kalakiniChars || []).join(',');
+  const birthLagna = state.user?.birthLagna?.available
+    ? state.user.birthLagna
+    : computeThaiSiderealLagna(state.user, { lang });
+  const rawFullName = String(state.user?.fullname || state.user?.fullName || '').trim();
+  const nameEnergy = rawFullName ? computeHolisticNameEnergy(rawFullName, { lang }) : { available: false };
   const outcomeTone = scoreCardPolarity(cOutcome);
   const rawAgeCompleted = state.user?.age ?? state.user?.annualThaksa?.ageCompleted;
   const ageCompleted = Number.isFinite(Number(rawAgeCompleted)) && Number(rawAgeCompleted) >= 0
@@ -611,16 +616,12 @@ export function buildNatal10Reading(state, rawCards) {
     const dayText = dayI18n?.day || state.user.dayName;
     const elemText = dayI18n?.elem || state.user.elemShort || 'Balanced';
     const traitText = dayI18n?.trait || 'thoughtful and action-oriented';
-    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
-    const roleKeys = hasNameThaksa
-      ? Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2)
-      : [];
-    const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.en || k).join(' and ') : '';
-    const strengthClause = topRoles ? `, with real strength in ${topRoles}` : '';
-    const kalShort = hasNameThaksa && hasKal ? ` Also watch your tone when worn out, as ${kalChars} touches a sensitive spot in your name chart.` : '';
+    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(rawFullName);
+    const nameClause = hasNameThaksa && nameEnergy.available ? `, and your ${nameEnergy.shortOfflineClause}` : '';
+    const lagnaClause = birthLagna?.available ? ` (${birthLagna.summaryLabel})` : '';
     const ageClauseEn = ageCompleted !== null ? ` at age ${ageCompleted}` : '';
 
-    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText} birth-day element) with ${resolveLocalizedBirthCard(state.user, 'en')}${ageClauseEn}, you’re naturally ${traitText}${strengthClause}.${kalShort}`;
+    const p1 = `Good to sit with you, ${nick}. Born on ${dayText} (${elemText} birth-day element)${lagnaClause} with ${resolveLocalizedBirthCard(state.user, 'en')}${ageClauseEn}, you’re naturally ${traitText}${nameClause}.`;
 
     const dPres = getLocalizedCardData(cPresent, 'en');
     const dObs = getLocalizedCardData(cObstacle, 'en');
@@ -649,16 +650,12 @@ export function buildNatal10Reading(state, rawCards) {
     const dayText = dayI18n?.day || state.user.dayName;
     const elemText = dayI18n?.elem || state.user.elemShort || '调和';
     const traitText = dayI18n?.trait || '心思清晰、重在实干';
-    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
-    const roleKeys = hasNameThaksa
-      ? Object.keys(state.user.thaksaDetails?.roles || {}).filter((k) => k !== 'กาลกิณี').slice(0, 2)
-      : [];
-    const topRoles = roleKeys.length ? roleKeys.map((k) => THAKSA_ROLE_I18N[k]?.zh || k).join('和') : '';
-    const strengthClause = topRoles ? `，突出优势在${topRoles}` : '';
-    const kalShort = hasNameThaksa && hasKal ? `另外本名里带着 ${kalChars}，累或心烦时记得多留意语气。` : '';
+    const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(rawFullName);
+    const nameClause = hasNameThaksa && nameEnergy.available ? `，同时${nameEnergy.shortOfflineClause}` : '';
+    const lagnaClause = birthLagna?.available ? `（${birthLagna.summaryLabel}）` : '';
     const ageClauseZh = ageCompleted !== null ? `在 ${ageCompleted} 周岁的当下，` : '';
 
-    const p1 = `${nick}你好，${ageClauseZh}把你的${dayText}（泰历生辰${elemText}元素）和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}${strengthClause}。${kalShort}`;
+    const p1 = `${nick}你好，${ageClauseZh}把你的${dayText}（泰历生辰${elemText}元素）${lagnaClause}和本命牌 ${resolveLocalizedBirthCard(state.user, 'zh')} 连起来看，你天生${traitText}${nameClause}。`;
 
     const dPres = getLocalizedCardData(cPresent, 'zh');
     const dObs = getLocalizedCardData(cObstacle, 'zh');
@@ -685,18 +682,15 @@ export function buildNatal10Reading(state, rawCards) {
 
   const dayObj = THAKSA_GROUPS.find((g) => `วัน${g.name}` === state.user.dayName);
   const elemShort = state.user.elemShort || dayObj?.elem || 'พื้นฐาน';
-  const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(state.user.thaksaStrength);
-  const kalShort = hasNameThaksa && hasKal
-    ? ` อีกจุดที่อยากทักเบาๆ คือในชื่อจริงมีอักษร ${kalChars} เวลาเหนื่อยหรือกดดันให้ระวังคำพูดกับอารมณ์ตัวเองหน่อยนะ`
+  const hasNameThaksa = state.user.thaksaDetails?.hasNameThaksa !== false && Boolean(rawFullName);
+  const nameClause = hasNameThaksa && nameEnergy.available
+    ? ` และ${nameEnergy.shortOfflineClause}`
     : '';
-  const topRoles = hasNameThaksa
-    ? (state.user.thaksaStrength || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+และ\s+/g, 'กับ')
-    : '';
-  const strengthClause = topRoles ? ` และมีจุดแข็งจากทักษาชื่อจริงเรื่อง${topRoles}` : '';
+  const lagnaClause = birthLagna?.available ? ` ร่วมกับ${birthLagna.summaryLabel}` : '';
   const shortTrait = dayObj?.trait || 'คิดจริงทำจริง';
   const ageClauseTh = ageCompleted !== null ? `ในวัย ${ageCompleted} ปีบริบูรณ์นี้ ` : '';
 
-  const p1 = `สวัสดี${nick} ${ageClauseTh}พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}ตามวันเกิด) เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait}${strengthClause}${kalShort}`;
+  const p1 = `สวัสดี${nick} ${ageClauseTh}พอผูกพื้นดวง${state.user.dayName} (ธาตุ${elemShort}ตามวันเกิด)${lagnaClause} เข้ากับไพ่ประจำตัว ${state.user.birthCard} แล้ว ภาพของ${nick}ชัดเลยว่าเป็นคน${shortTrait}${nameClause}`;
 
   const thLbl = (c) => getLocalizedCardLabelInline(c, 'th');
   const workVerb = scoreCardPolarity(cGoal) === 'caution' ? 'เตือนตรงๆ ว่า' : 'ชี้ว่า';
@@ -815,6 +809,9 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
     : (normalizeThaiPlanetKey(u?.planet || u?.dayName) || annual?.roles?.find((r) => r.role === 'บริวาร' || r.natalRole === 'บริวาร')?.planet || '');
   const userDayGdElem = ELEM_TH_TO_GD[u?.elemShort || (birthGroupIdx >= 0 ? THAKSA_GROUPS[birthGroupIdx].elem : '')] || '';
   const birthDayName = u?.dayName || (birthGroupIdx >= 0 ? `วัน${THAKSA_GROUPS[birthGroupIdx].name}` : '');
+  const lagna = u?.birthLagna?.available
+    ? u.birthLagna
+    : (u ? computeThaiSiderealLagna(u, { lang: target }) : { available: false });
 
   const zodiacLinks = [];
   const planetLinks = [];
@@ -832,6 +829,51 @@ export function computeAstroCardIntersection(userProfile, cards, lang = 'th', op
     const cZodiac = String(gd.zodiac || '').trim().toLowerCase();
     const cPlanet = String(gd.planet || '').trim().toLowerCase();
     const cElem = String(gd.gdElement || '').trim().toLowerCase();
+
+    if (lagna?.available && cZodiac && lagna.sign?.key && cZodiac === lagna.sign.key) {
+      const lSignLbl = lagna.sign?.[target] || lagna.sign?.th || cZodiac;
+      const label = target === 'en'
+        ? `${cardShort} hits your Birth-Time Lagna (${lSignLbl}) directly`
+        : target === 'zh'
+          ? `${cardShort}直接触动你的出生时辰命宫（${lSignLbl}）`
+          : `${cardShort} ชนลัคนาเวลาเกิด (${lSignLbl}) ของคุณโดยตรง`;
+      const item = {
+        cardUid: c.uid,
+        cardName: c.name,
+        cardTitle,
+        reversed: Boolean(c.reversed),
+        cardZodiac: cZodiac,
+        userZodiac: lagna.sign.key,
+        relation: 'lagna_sign',
+        label
+      };
+      zodiacLinks.push(item);
+      matches.push({ type: 'lagna', cardUid: c.uid, cardName: c.name, reversed: item.reversed, relation: 'lagna_sign', label });
+      prioritized.push({ rank: 1, label });
+    }
+
+    if (lagna?.available && cPlanet && lagna.lordPlanetKey && cPlanet === lagna.lordPlanetKey) {
+      const lordLbl = lagna.lordLabel || lagna.lordMeta?.[target] || lagna.lordPlanetKey;
+      const label = target === 'en'
+        ? `${cardShort} carries ${lordLbl}, your Lagna Lord`
+        : target === 'zh'
+          ? `${cardShort}对应你的命主星${lordLbl}`
+          : `${cardShort} ตรงดาวตนุลัคน์ (${lordLbl}) ตามเวลาเกิดของคุณ`;
+      const item = {
+        cardUid: c.uid,
+        cardName: c.name,
+        cardTitle,
+        reversed: Boolean(c.reversed),
+        cardPlanet: cPlanet,
+        userPlanet: lagna.lordPlanetKey,
+        dayName: birthDayName,
+        relation: 'lagna_lord',
+        label
+      };
+      planetLinks.push(item);
+      matches.push({ type: 'lagna_lord', cardUid: c.uid, cardName: c.name, reversed: item.reversed, relation: 'lagna_lord', label });
+      prioritized.push({ rank: 1, label });
+    }
 
     if (cZodiac && userZodiacIdx >= 0) {
       const cIdx = WESTERN_ZODIAC_LIST.findIndex((z) => z.key === cZodiac);

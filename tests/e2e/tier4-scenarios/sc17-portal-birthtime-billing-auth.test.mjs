@@ -1299,3 +1299,69 @@ test('SC-17-12: One-time client storage epoch reset & Supabase REST persistence 
     resetAuthRateLimitForTest();
   }
 });
+
+test('SC-17-13: Holistic name energy (zero individual letters), Lagna-Tarot resonance, 4-pillar convergence & 3-card deep routing', async () => {
+  const { computeHolisticNameEnergy } = await import('../../../src/engine/divinationScience.js');
+  const { buildNatal10Reading, computeAstroCardIntersection } = await import('../../../src/engine/satiBrain.js');
+  const { resolveThinkingConfigForRequest } = await import('../../../backend/geminiProxyServer.js');
+
+  const ne = computeHolisticNameEnergy('ธนภัทร พิมพ์กร', { lang: 'th' });
+  assert.equal(ne.available, true);
+  assert.ok(ne.totalValue > 0);
+  assert.ok(ne.ayatana6 >= 1 && ne.ayatana6 <= 9);
+  assert.equal(/อักษร\s*ก|มีอักษรกาลกิณี|กาลกิณีในชื่อ/.test(ne.compactPromptLine), false);
+  assert.equal(EMOJI_RE.test(ne.compactPromptLine), false);
+  assert.equal(USER_COPY_BAN_RE.test(ne.compactPromptLine), false);
+
+  const bomProfile = computeNatalProfile({
+    nickname: 'บอม',
+    fullname: 'ธนภัทร พิมพ์กร',
+    day: 25,
+    month: 6,
+    year: 1996,
+    birthTime: '10:00'
+  }, new Date('2026-12-20T05:00:00Z'));
+  assert.equal(bomProfile.nameEnergy?.available, true);
+  assert.equal(bomProfile.birthLagna?.available, true);
+
+  const bundle = buildSatiPromptBundle({
+    lang: 'th',
+    now: '2026-12-20T05:00:00Z',
+    userProfile: bomProfile,
+    question: 'ช่วง 3 เดือนนี้เรื่องงานเป็นยังไงบ้าง',
+    activeSpread: hydrateDeckCards([
+      { name: 'The Chariot' },
+      { name: 'Seven of Pentacles', reversed: true },
+      { name: 'Ace of Wands' }
+    ])
+  });
+  assert.equal(bundle.userContext.includes('มีอักษรกาลกิณีในชื่อจริง:'), false);
+  assert.equal(bundle.userContext.includes('ทักษาอักษรเท่านั้น'), false);
+  assert.equal(bundle.userContext.includes('จุดแข็งทักษาชื่อจริง:'), false);
+  assert.ok(bundle.userContext.includes('ภาพรวมพลังชื่อจริง'), 'Prompt must include holistic name energy');
+  assert.ok(bundle.userContext.includes('ลัคนากำเนิด'), 'Prompt must include birth-time Lagna');
+  assert.ok(bundle.userContext.includes('แกนสังเคราะห์ 4 เสา'), 'Prompt must include 4-pillar master convergence line');
+  assert.ok(bundle.systemInstruction.includes('ห้ามแยกวิเคราะห์หรือทักตัวอักษรเดี่ยวในชื่อ-นามสกุลเด็ดขาด'));
+
+  const natalOffline = buildNatal10Reading({ lang: 'th', user: bomProfile }, makeSpread10Cards());
+  assert.equal(natalOffline.includes('ในชื่อจริงมีอักษร'), false);
+  assert.equal(/อักษร\s*ก/.test(natalOffline), false);
+  assert.ok(natalOffline.includes('ภาพรวมพลังชื่อจริง'));
+  assert.ok(natalOffline.includes('ลัคนา'));
+
+  const lagnaHit = computeAstroCardIntersection(
+    bomProfile,
+    hydrateDeckCards([{ name: 'The Sun' }, { name: 'Strength' }]),
+    'th'
+  );
+  assert.ok(lagnaHit.matches.some((m) => m.relation === 'lagna_lord'), 'The Sun must match Leo Lagna lord (Sun)');
+  assert.ok(lagnaHit.matches.some((m) => m.relation === 'lagna_sign'), 'Strength must match Leo Lagna sign');
+
+  const route3 = resolveThinkingConfigForRequest({
+    lang: 'th',
+    question: 'ช่วงนี้เป็นยังไงบ้าง',
+    activeSpread: [{ name: 'The Chariot' }, { name: 'Seven of Pentacles' }, { name: 'Ace of Wands' }]
+  }, 'gemini-3-flash-preview');
+  assert.equal(route3.thinkingLevel, 'medium');
+  assert.equal(route3.reason, 'multi_card_synthesis');
+});
