@@ -1270,4 +1270,32 @@ test('SC-17-12: One-time client storage epoch reset & Supabase REST persistence 
     await new Promise((r) => srv.close(r));
     resetAuthRateLimitForTest();
   }
+
+  // Verify modern Supabase opaque secret key (sb_secret_...) omits Authorization: Bearer
+  let capturedSbHeaders = null;
+  const sbApp = createSatiExpressApp({
+    serveStatic: false,
+    supabaseUrl: 'https://mock.supabase.co',
+    supabaseServiceRoleKey: 'sb_secret_mock_opaque_key',
+    supabaseFetch: async (_url, init = {}) => {
+      capturedSbHeaders = init.headers || {};
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    },
+    authSecret: 'test-secret-sc17-12-sb'
+  });
+  const sbSrv = await new Promise((resolve) => {
+    const s = sbApp.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const sbRes = await fetch(`http://127.0.0.1:${sbSrv.address().port}/api/sati/state?email=opaque%40example.com`);
+    assert.equal(sbRes.status, 200);
+    assert.equal(capturedSbHeaders?.apikey, 'sb_secret_mock_opaque_key');
+    assert.equal(capturedSbHeaders?.Authorization, undefined);
+  } finally {
+    await new Promise((r) => sbSrv.close(r));
+    resetAuthRateLimitForTest();
+  }
 });

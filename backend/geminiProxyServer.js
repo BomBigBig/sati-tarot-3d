@@ -2126,7 +2126,7 @@ export function resolveSupabaseConfig(options = {}) {
     return { enabled: false, url: '', key: '', fetchImpl: fetch };
   }
   const url = String(options?.supabaseUrl ?? process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
-  const key = String(options?.supabaseServiceRoleKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+  const key = String(options?.supabaseServiceRoleKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_SECRET_KEY ?? '').trim();
   const fetchImpl = typeof options?.supabaseFetch === 'function' ? options.supabaseFetch : fetch;
   return { enabled: Boolean(url && key), url, key, fetchImpl };
 }
@@ -2137,9 +2137,11 @@ async function supabaseRestRequest(cfg, pathAndQuery, { method = 'GET', body = u
   try {
     const headers = {
       apikey: cfg.key,
-      Authorization: `Bearer ${cfg.key}`,
       Accept: 'application/json'
     };
+    if (!String(cfg.key || '').startsWith('sb_')) {
+      headers.Authorization = `Bearer ${cfg.key}`;
+    }
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (prefer) headers.Prefer = prefer;
     const res = await cfg.fetchImpl(`${cfg.url}${pathAndQuery}`, {
