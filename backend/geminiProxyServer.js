@@ -40,8 +40,24 @@ import {
   computeUpcomingThaksaWindows,
   computeThai7Number9Base,
   computeTarotQuintessence,
-  computeSiderealPlanetaryTransits
+  computeSiderealPlanetaryTransits,
+  computeThaiSiderealLagna
 } from '../src/engine/divinationScience.js';
+import {
+  BASE_CREDIT_PRICE_THB,
+  CREDIT_COSTS,
+  CREDIT_PACKS,
+  CREDIT_VOLUME_TIERS,
+  MONTHLY_FREE_RESET_FLOOR,
+  STARTER_FREE_CREDITS,
+  SUBSCRIPTION_PLANS,
+  applyCustomTopUp,
+  applySubscriptionPlan,
+  applyTopUpPack,
+  getDefaultBillingAccount,
+  normalizeBillingAccount,
+  resolveReadingTier
+} from '../src/engine/billingConfig.js';
 import {
   buildMindfulCommunicationPlan,
   detectSelfRoastIntent,
@@ -394,8 +410,15 @@ function createGeminiClient(apiKey, options = {}, timeoutMs = FAST_GEMINI_TIMEOU
 export function getCandidateGeminiModels(body = null) {
   let baseOrder = GEMINI_MODEL_ORDER;
   if (body && typeof body === 'object') {
-    const route = resolveThinkingConfigForRequest(body, PRIMARY_GEMINI_MODEL);
-    baseOrder = (route.thinkingLevel === 'medium' || route.thinkingLevel === 'high') ? GEMINI_MODEL_ORDER : FAST_GEMINI_MODEL_ORDER;
+    const requestedTier = String(body.readingTier || '').trim().toLowerCase();
+    if (requestedTier === 'standard') {
+      baseOrder = FAST_GEMINI_MODEL_ORDER;
+    } else if (requestedTier === 'highest') {
+      baseOrder = GEMINI_MODEL_ORDER;
+    } else {
+      const route = resolveThinkingConfigForRequest(body, PRIMARY_GEMINI_MODEL);
+      baseOrder = (route.thinkingLevel === 'medium' || route.thinkingLevel === 'high') ? GEMINI_MODEL_ORDER : FAST_GEMINI_MODEL_ORDER;
+    }
   }
   const activeOrder = baseOrder.filter((m) => !isModelOnCooldown(m));
   return activeOrder.length > 0 ? activeOrder : baseOrder;
@@ -436,6 +459,7 @@ function stripInternalStateFields(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
   const out = { ...record };
   delete out._syncTokenHash;
+  delete out._auth;
   return out;
 }
 
@@ -443,6 +467,7 @@ export function sanitizeStateRecordForStorage(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return {};
   const clean = { ...record };
   delete clean._syncTokenHash;
+  delete clean._auth;
   if (Array.isArray(clean.sessionArchives) && clean.sessionArchives.length > MAX_STATE_ARCHIVES) {
     clean.sessionArchives = clean.sessionArchives.slice(0, MAX_STATE_ARCHIVES);
   }
@@ -1639,6 +1664,7 @@ export function buildSatiPromptBundle(body = {}) {
     cards: spreadArr
   });
   const siderealTransits = computeSiderealPlanetaryTransits(enrichedUserProfile, refNowDate, { lang });
+  const birthLagna = computeThaiSiderealLagna(enrichedUserProfile, { lang });
   const quintessence = computeTarotQuintessence(spreadArr, {
     lang,
     questionProfile: profileWithRawQ
@@ -1768,6 +1794,9 @@ export function buildSatiPromptBundle(body = {}) {
           : `พื้นดวงเกิดตามวันทักษาไทย: ${natalBaseParts.join(', ')}`)
     : '';
   const thai7N9BLine = thai7N9B?.available && thai7N9B?.compactPromptLine ? thai7N9B.compactPromptLine : '';
+  const birthLagnaLine = !isSameChat && birthLagna?.available && birthLagna?.compactPromptLine
+    ? birthLagna.compactPromptLine
+    : '';
   const siderealTransitLine = !isSameChat && siderealTransits?.available && siderealTransits?.compactPromptLine
     ? siderealTransits.compactPromptLine
     : '';
@@ -1801,6 +1830,7 @@ export function buildSatiPromptBundle(body = {}) {
         cleanSpreadPatterns ? `ภาพรวมโครงสร้างไพ่ทั้งชุด (Spread Patterns): ${cleanSpreadPatterns}` : '',
         `ผู้ถาม: ชื่อเล่น "${nick}" (ให้เรียกด้วยชื่อเล่น "${nick}" เสมอ ใช้เรียกขานคุยแชทเท่านั้น ห้ามนำชื่อเล่นไปคิดอักษรทักษาหรือกาลกิณีเด็ดขาด)${(effectiveIsNatal10 || showKalakini) && hasRealName ? `, ข้อมูลชื่อจริงสำหรับทักษาอักษรเท่านั้น: "${userFullname}"` : ''}`,
         natalBaseLine,
+        birthLagnaLine,
         extNatalLine,
         natalThaksaLine,
         colorGuidanceLine,
@@ -1931,8 +1961,207 @@ export async function handleSatiReadRequest(body, options = {}) {
   return { reply, fallback: false, model: usedModel, thinkingLevel: usedThinkingLevel };
 }
 
+export function isMonetizationEnabled(options = {}) {
+  if (options && typeof options.monetizationEnabled === 'boolean') {
+    return options.monetizationEnabled;
+  }
+  return String(process.env.MONETIZATION_ENABLED || '').trim().toLowerCase() === 'true';
+}
+
+export function isGmailAddress(email) {
+  return /^[^\s@]+@(gmail\.com|googlemail\.com)$/i.test(String(email || '').trim());
+}
+
+export function resolveGoogleAuthConfig(options = {}) {
+  const googleClientId = String(options?.googleClientId ?? process.env.GOOGLE_CLIENT_ID ?? '').trim();
+  const authSecret = String(options?.authSecret ?? process.env.SATI_AUTH_SECRET ?? '').trim()
+    || crypto.createHash('sha256').update(`sati-local-auth:${googleClientId || 'dev'}`).digest('hex');
+  return { googleClientId, authSecret, googleEnabled: Boolean(googleClientId) };
+}
+
+export function createSatiAuthToken(payload, secret) {
+  const safePayload = {
+    email: String(payload?.email || '').trim().toLowerCase(),
+    name: String(payload?.name || '').trim().slice(0, 80),
+    provider: String(payload?.provider || 'google'),
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
+  };
+  const bodyB64 = Buffer.from(JSON.stringify(safePayload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', String(secret || 'sati-dev')).update(bodyB64).digest('base64url');
+  return `${bodyB64}.${sig}`;
+}
+
+export function verifySatiAuthToken(token, secret) {
+  const raw = String(token || '').trim();
+  const parts = raw.split('.');
+  if (parts.length !== 2) return null;
+  const [bodyB64, sigB64] = parts;
+  const expectedSig = crypto.createHmac('sha256', String(secret || 'sati-dev')).update(bodyB64).digest('base64url');
+  try {
+    const a = Buffer.from(sigB64, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (!Number.isFinite(Number(parsed.exp)) || Number(parsed.exp) <= Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function verifyGoogleIdToken(credential, expectedClientId, options = {}) {
+  const token = String(credential || '').trim();
+  if (!token) {
+    return { ok: false, error: 'MISSING_CREDENTIAL' };
+  }
+  if (typeof options?.verifyGoogleToken === 'function') {
+    const custom = await options.verifyGoogleToken(token, expectedClientId);
+    if (!custom || !custom.ok || !custom.email) {
+      return { ok: false, error: custom?.error || 'INVALID_GOOGLE_TOKEN' };
+    }
+    return {
+      ok: true,
+      email: String(custom.email).trim().toLowerCase(),
+      name: String(custom.name || '').trim().slice(0, 80),
+      picture: String(custom.picture || '').trim().slice(0, 300)
+    };
+  }
+  if (!expectedClientId) {
+    return { ok: false, error: 'GOOGLE_AUTH_NOT_CONFIGURED' };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`, {
+      signal: ctrl.signal
+    });
+    if (!res.ok) return { ok: false, error: 'INVALID_GOOGLE_TOKEN' };
+    const info = await res.json();
+    const audOk = String(info?.aud || '').trim() === expectedClientId;
+    const iss = String(info?.iss || '').trim();
+    const issOk = iss === 'https://accounts.google.com' || iss === 'accounts.google.com';
+    const verifiedOk = info?.email_verified === true || String(info?.email_verified || '').toLowerCase() === 'true';
+    const expSec = Number(info?.exp || 0);
+    const expOk = Number.isFinite(expSec) && expSec > Math.floor(Date.now() / 1000);
+    const email = String(info?.email || '').trim().toLowerCase();
+    if (!audOk || !issOk || !verifiedOk || !expOk || !email || !email.includes('@')) {
+      return { ok: false, error: 'INVALID_GOOGLE_CLAIMS' };
+    }
+    return {
+      ok: true,
+      email,
+      name: String(info?.name || email.split('@')[0] || '').trim().slice(0, 80),
+      picture: String(info?.picture || '').trim().slice(0, 300)
+    };
+  } catch {
+    return { ok: false, error: 'GOOGLE_VERIFY_FAILED' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const AUTH_RATE_WINDOW_MS = 5 * 60_000;
+const AUTH_RATE_MAX_REQUESTS = 15;
+const authRateMap = new Map();
+
+export function checkAuthRateLimit(ip, now = Date.now()) {
+  const key = String(ip || 'unknown');
+  const prev = authRateMap.get(key) || [];
+  const fresh = prev.filter((t) => now - t < AUTH_RATE_WINDOW_MS);
+  if (fresh.length >= AUTH_RATE_MAX_REQUESTS) {
+    authRateMap.set(key, fresh);
+    return { allowed: false, remaining: 0 };
+  }
+  fresh.push(now);
+  authRateMap.set(key, fresh);
+  return { allowed: true, remaining: AUTH_RATE_MAX_REQUESTS - fresh.length };
+}
+
+export function resetAuthRateLimitForTest() {
+  authRateMap.clear();
+}
+
+export function hashPasswordScrypt(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password ?? ''), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPasswordScrypt(password, storedHash) {
+  const raw = String(storedHash || '');
+  const parts = raw.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, hashHex] = parts;
+  if (!salt || !hashHex) return false;
+  try {
+    const expected = Buffer.from(hashHex, 'hex');
+    const derived = crypto.scryptSync(String(password ?? ''), salt, expected.length);
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function resolveBearerAuthorization(req, targetEmail, authSecret) {
+  const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
+  if (!authHeader.startsWith('Bearer ')) return 'none';
+  const token = authHeader.slice(7).trim();
+  if (!token) return 'none';
+  const claims = verifySatiAuthToken(token, authSecret);
+  if (!claims || !claims.email) return 'none';
+  return String(claims.email).trim().toLowerCase() === String(targetEmail || '').trim().toLowerCase()
+    ? 'match'
+    : 'mismatch';
+}
+
+export function isAuthorizedByBearerToken(req, targetEmail, authSecret) {
+  return resolveBearerAuthorization(req, targetEmail, authSecret) === 'match';
+}
+
+export function resolveSupabaseConfig(options = {}) {
+  if (options && options.usersDbFile && !options.supabaseUrl) {
+    return { enabled: false, url: '', key: '', fetchImpl: fetch };
+  }
+  const url = String(options?.supabaseUrl ?? process.env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+  const key = String(options?.supabaseServiceRoleKey ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+  const fetchImpl = typeof options?.supabaseFetch === 'function' ? options.supabaseFetch : fetch;
+  return { enabled: Boolean(url && key), url, key, fetchImpl };
+}
+
+async function supabaseRestRequest(cfg, pathAndQuery, { method = 'GET', body = undefined, prefer = '' } = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const headers = {
+      apikey: cfg.key,
+      Authorization: `Bearer ${cfg.key}`,
+      Accept: 'application/json'
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (prefer) headers.Prefer = prefer;
+    const res = await cfg.fetchImpl(`${cfg.url}${pathAndQuery}`, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: ctrl.signal
+    });
+    if (!res.ok) {
+      throw new Error(`SUPABASE_HTTP_${res.status}`);
+    }
+    if (res.status === 204) return null;
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createSatiExpressApp(options = {}) {
   const app = express();
+  const supabaseCfg = resolveSupabaseConfig(options);
   const usersDbFile = options.usersDbFile || DB_FILE;
   const feedbackDbFile = options.feedbackDbFile || FEEDBACK_FILE;
   const analyticsDbFile = options.analyticsDbFile || ANALYTICS_FILE;
@@ -1994,6 +2223,143 @@ export function createSatiExpressApp(options = {}) {
     return analyticsWriteQueue;
   };
 
+  const getAccountEntry = async (email) => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) return null;
+    if (!supabaseCfg.enabled) {
+      return getUsersDb()[cleanEmail] || null;
+    }
+    const rows = await supabaseRestRequest(
+      supabaseCfg,
+      `/rest/v1/sati_accounts?email=eq.${encodeURIComponent(cleanEmail)}&select=payload&limit=1`
+    );
+    return Array.isArray(rows) && rows[0]?.payload && typeof rows[0].payload === 'object'
+      ? rows[0].payload
+      : null;
+  };
+
+  const saveAccountEntry = async (email, entry) => {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !entry || typeof entry !== 'object') return;
+    if (!supabaseCfg.enabled) {
+      const db = pruneUsersDbMap({
+        ...getUsersDb(),
+        [cleanEmail]: entry
+      });
+      await persistUsersDb(db);
+      return;
+    }
+    await supabaseRestRequest(
+      supabaseCfg,
+      '/rest/v1/sati_accounts?on_conflict=email',
+      {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates,return=minimal',
+        body: {
+          email: cleanEmail,
+          payload: entry,
+          updated_at: entry.updatedAt || new Date().toISOString()
+        }
+      }
+    );
+  };
+
+  const getFeedbackEntries = async () => {
+    if (!supabaseCfg.enabled) return getFeedbackDb();
+    try {
+      const rows = await supabaseRestRequest(
+        supabaseCfg,
+        '/rest/v1/sati_feedback?select=id,nickname,rating,tags,comment,lang,created_at&order=created_at.desc&limit=200'
+      );
+      if (!Array.isArray(rows)) return [];
+      return rows.map((row) => ({
+        id: row.id,
+        nickname: row.nickname,
+        rating: row.rating,
+        tags: Array.isArray(row.tags) ? row.tags : [],
+        comment: row.comment || '',
+        lang: row.lang || 'th',
+        createdAt: row.created_at || ''
+      }));
+    } catch (err) {
+      console.warn('[SATI] Supabase feedback read fallback:', err?.message || err);
+      return getFeedbackDb();
+    }
+  };
+
+  const appendFeedbackEntry = async (entry) => {
+    if (!supabaseCfg.enabled) {
+      const nextList = [entry, ...getFeedbackDb()].slice(0, MAX_FEEDBACK_ENTRIES);
+      await persistFeedbackDb(nextList);
+      return nextList.length;
+    }
+    try {
+      await supabaseRestRequest(
+        supabaseCfg,
+        '/rest/v1/sati_feedback',
+        {
+          method: 'POST',
+          prefer: 'return=minimal',
+          body: {
+            id: entry.id,
+            nickname: entry.nickname,
+            rating: entry.rating,
+            tags: entry.tags,
+            comment: entry.comment,
+            lang: entry.lang,
+            created_at: entry.createdAt
+          }
+        }
+      );
+      const list = await getFeedbackEntries();
+      return list.length;
+    } catch (err) {
+      console.warn('[SATI] Supabase feedback write fallback:', err?.message || err);
+      const nextList = [entry, ...getFeedbackDb()].slice(0, MAX_FEEDBACK_ENTRIES);
+      await persistFeedbackDb(nextList);
+      return nextList.length;
+    }
+  };
+
+  const getAnalyticsRecord = async () => {
+    if (!supabaseCfg.enabled) return getAnalyticsDb();
+    try {
+      const rows = await supabaseRestRequest(
+        supabaseCfg,
+        '/rest/v1/sati_analytics?bucket=eq.global&select=payload&limit=1'
+      );
+      return normalizeAnalyticsDb(Array.isArray(rows) ? rows[0]?.payload : null);
+    } catch (err) {
+      console.warn('[SATI] Supabase analytics read fallback:', err?.message || err);
+      return getAnalyticsDb();
+    }
+  };
+
+  const saveAnalyticsRecord = async (nextDb) => {
+    if (!supabaseCfg.enabled) {
+      await persistAnalyticsDb(nextDb);
+      return;
+    }
+    try {
+      await supabaseRestRequest(
+        supabaseCfg,
+        '/rest/v1/sati_analytics?on_conflict=bucket',
+        {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates,return=minimal',
+          body: {
+            bucket: 'global',
+            payload: nextDb,
+            updated_at: nextDb.updatedAt || new Date().toISOString()
+          }
+        }
+      );
+    } catch (err) {
+      console.warn('[SATI] Supabase analytics write fallback:', err?.message || err);
+      await persistAnalyticsDb(nextDb);
+    }
+  };
+
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -2017,6 +2383,7 @@ export function createSatiExpressApp(options = {}) {
   app.get('/api/sati/health', (_req, res) => {
     const hasKey = Boolean(getGeminiApiKey());
     const emailCfg = resolveFeedbackEmailConfig();
+    const authCfg = resolveGoogleAuthConfig(options);
     res.json({
       ok: true,
       engine: 'SATI-3D-Engine',
@@ -2025,11 +2392,282 @@ export function createSatiExpressApp(options = {}) {
       modelOrder: GEMINI_MODEL_ORDER,
       fastModelOrder: FAST_GEMINI_MODEL_ORDER,
       apiConfigured: hasKey,
-      feedbackEmailConfigured: Boolean(emailCfg.apiKey && emailCfg.to)
+      feedbackEmailConfigured: Boolean(emailCfg.apiKey && emailCfg.to),
+      monetizationEnabled: isMonetizationEnabled(options),
+      googleAuthConfigured: authCfg.googleEnabled,
+      persistentDbConfigured: supabaseCfg.enabled,
+      authSecretConfigured: Boolean(String(options?.authSecret ?? process.env.SATI_AUTH_SECRET ?? '').trim())
     });
   });
 
-  app.get('/api/sati/state', (req, res) => {
+  app.get('/api/sati/billing/config', (_req, res) => {
+    const previewAllowed = typeof options.allowBillingPreview === 'boolean'
+      ? options.allowBillingPreview
+      : !IS_VERCEL;
+    res.json({
+      ok: true,
+      enabled: isMonetizationEnabled(options),
+      previewAllowed,
+      baseCreditPriceTHB: BASE_CREDIT_PRICE_THB,
+      monthlyFreeResetFloor: MONTHLY_FREE_RESET_FLOOR,
+      starterFreeCredits: STARTER_FREE_CREDITS,
+      volumeTiers: CREDIT_VOLUME_TIERS,
+      creditCosts: CREDIT_COSTS,
+      creditPacks: CREDIT_PACKS,
+      subscriptionPlans: SUBSCRIPTION_PLANS
+    });
+  });
+
+  app.post('/api/sati/billing/preview-action', async (req, res) => {
+    const previewAllowed = typeof options.allowBillingPreview === 'boolean'
+      ? options.allowBillingPreview
+      : !IS_VERCEL;
+    if (!previewAllowed) {
+      return res.status(403).json({ error: 'PREVIEW_DISABLED' });
+    }
+    const { email, action, packId, planId, credits } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    if (!cleanEmail) {
+      return res.status(400).json({ error: 'MISSING_EMAIL' });
+    }
+    let existing = null;
+    try {
+      existing = await getAccountEntry(cleanEmail);
+    } catch (err) {
+      console.warn('[SATI] Account lookup failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const bearerState = resolveBearerAuthorization(req, cleanEmail, resolveGoogleAuthConfig(options).authSecret);
+    if (bearerState === 'mismatch') {
+      return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+    }
+    const reqHash = hashSyncToken(req.headers?.['x-sati-sync-token']);
+    if (bearerState !== 'match' && existing && existing._syncTokenHash && !syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
+      return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+    }
+    const currentBilling = normalizeBillingAccount(existing?.billing);
+    let nextBilling;
+    try {
+      if (action === 'topup_custom') {
+        nextBilling = applyCustomTopUp(currentBilling, Number(credits));
+      } else if (action === 'topup') {
+        nextBilling = applyTopUpPack(currentBilling, String(packId || '').trim());
+      } else if (action === 'subscribe') {
+        nextBilling = applySubscriptionPlan(currentBilling, String(planId || '').trim());
+      } else if (action === 'reset') {
+        nextBilling = getDefaultBillingAccount();
+      } else {
+        return res.status(400).json({ error: 'INVALID_ACTION' });
+      }
+    } catch (err) {
+      return res.status(400).json({ error: err?.message || 'INVALID_BILLING_ITEM' });
+    }
+
+    const nextTokenHash = existing?._syncTokenHash || reqHash || '';
+    const savedEntry = {
+      ...(existing || {}),
+      billing: nextBilling,
+      ...(nextTokenHash ? { _syncTokenHash: nextTokenHash } : {}),
+      updatedAt: new Date().toISOString()
+    };
+    try {
+      await saveAccountEntry(cleanEmail, savedEntry);
+    } catch (err) {
+      console.warn('[SATI] Account save failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    return res.json({ ok: true, billing: nextBilling });
+  });
+
+  app.get('/api/sati/auth/config', (_req, res) => {
+    const authCfg = resolveGoogleAuthConfig(options);
+    const previewAllowed = typeof options.allowAuthPreview === 'boolean'
+      ? options.allowAuthPreview
+      : !IS_VERCEL;
+    res.json({
+      ok: true,
+      authRequired: true,
+      googleEnabled: authCfg.googleEnabled,
+      googleClientId: authCfg.googleClientId,
+      previewAllowed
+    });
+  });
+
+  app.post('/api/sati/auth/register', async (req, res) => {
+    const rl = checkAuthRateLimit(resolveClientIp(req));
+    if (!rl.allowed) {
+      return res.status(429).json({ error: 'RATE_LIMITED', rateLimited: true });
+    }
+    const authCfg = resolveGoogleAuthConfig(options);
+    const {
+      email,
+      password,
+      confirmPassword,
+      referralCode,
+      termsAccepted,
+      ageConfirmed,
+      marketingConsent
+    } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ error: 'INVALID_EMAIL' });
+    }
+    const pw = String(password ?? '');
+    if (pw.length < 8 || pw.length > 128) {
+      return res.status(400).json({ error: 'WEAK_PASSWORD' });
+    }
+    if (confirmPassword !== pw) {
+      return res.status(400).json({ error: 'PASSWORD_MISMATCH' });
+    }
+    if (termsAccepted !== true || ageConfirmed !== true) {
+      return res.status(400).json({ error: 'CONSENT_REQUIRED' });
+    }
+    const cleanRef = String(referralCode || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    let existing = null;
+    try {
+      existing = await getAccountEntry(cleanEmail);
+    } catch (err) {
+      console.warn('[SATI] Register lookup failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    if (existing?._auth?.passwordHash) {
+      return res.status(409).json({ error: 'EMAIL_ALREADY_EXISTS' });
+    }
+    const nowIso = new Date().toISOString();
+    const displayName = existing?.user?.nickname || existing?.user?.fullname || cleanEmail.split('@')[0];
+    const nextAuth = {
+      ...(existing?._auth || {}),
+      provider: 'password',
+      passwordHash: hashPasswordScrypt(pw),
+      referralCode: cleanRef,
+      marketingConsent: Boolean(marketingConsent),
+      ageConfirmed: true,
+      termsAcceptedAt: nowIso,
+      createdAt: existing?._auth?.createdAt || nowIso
+    };
+    const nextEntry = {
+      ...(existing || {}),
+      _auth: nextAuth,
+      updatedAt: nowIso
+    };
+    try {
+      await saveAccountEntry(cleanEmail, nextEntry);
+    } catch (err) {
+      console.warn('[SATI] Register save failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const user = { email: cleanEmail, name: displayName, picture: '', provider: 'password', referralCode: cleanRef };
+    const authToken = createSatiAuthToken(user, authCfg.authSecret);
+    return res.json({ ok: true, user, authToken });
+  });
+
+  app.post('/api/sati/auth/login', async (req, res) => {
+    const rl = checkAuthRateLimit(resolveClientIp(req));
+    if (!rl.allowed) {
+      return res.status(429).json({ error: 'RATE_LIMITED', rateLimited: true });
+    }
+    const authCfg = resolveGoogleAuthConfig(options);
+    const { email, password } = req.body || {};
+    const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+    const pw = String(password ?? '');
+    if (!cleanEmail || !pw) {
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    }
+    let existing = null;
+    try {
+      existing = await getAccountEntry(cleanEmail);
+    } catch (err) {
+      console.warn('[SATI] Login lookup failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const storedHash = existing?._auth?.passwordHash || '';
+    if (!storedHash || !verifyPasswordScrypt(pw, storedHash)) {
+      return res.status(401).json({ error: 'INVALID_CREDENTIALS' });
+    }
+    const displayName = existing?.user?.nickname || existing?.user?.fullname || cleanEmail.split('@')[0];
+    const user = { email: cleanEmail, name: displayName, picture: '', provider: 'password' };
+    const authToken = createSatiAuthToken(user, authCfg.authSecret);
+    return res.json({ ok: true, user, authToken });
+  });
+
+  app.post('/api/sati/auth/google', async (req, res) => {
+    const authCfg = resolveGoogleAuthConfig(options);
+    const { credential, previewMode, email, name } = req.body || {};
+    if (previewMode === true) {
+      const previewAllowed = typeof options.allowAuthPreview === 'boolean'
+        ? options.allowAuthPreview
+        : !IS_VERCEL;
+      if (!previewAllowed) {
+        return res.status(403).json({ error: 'PREVIEW_DISABLED' });
+      }
+      const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 120);
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ error: 'INVALID_EMAIL' });
+      }
+      if (!isGmailAddress(cleanEmail)) {
+        return res.status(400).json({ error: 'GMAIL_ONLY_REQUIRED' });
+      }
+      const cleanName = String(name || cleanEmail.split('@')[0] || '').trim().slice(0, 80);
+      const user = { email: cleanEmail, name: cleanName, picture: '', provider: 'google_preview' };
+      const nowIso = new Date().toISOString();
+      try {
+        const existing = await getAccountEntry(cleanEmail);
+        await saveAccountEntry(cleanEmail, {
+          ...(existing || {}),
+          _auth: {
+            ...(existing?._auth || {}),
+            googleLinked: true,
+            googleLinkedAt: existing?._auth?.googleLinkedAt || nowIso,
+            provider: existing?._auth?.passwordHash ? existing._auth.provider : 'google_preview'
+          },
+          updatedAt: nowIso
+        });
+      } catch (err) {
+        console.warn('[SATI] Google preview save failed:', err?.message || err);
+        return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+      }
+      const authToken = createSatiAuthToken(user, authCfg.authSecret);
+      return res.json({ ok: true, user, authToken });
+    }
+
+    if (!authCfg.googleEnabled) {
+      return res.status(503).json({ error: 'GOOGLE_AUTH_NOT_CONFIGURED' });
+    }
+    const verified = await verifyGoogleIdToken(credential, authCfg.googleClientId, options);
+    if (!verified.ok) {
+      return res.status(401).json({ error: verified.error || 'INVALID_GOOGLE_TOKEN' });
+    }
+    if (!isGmailAddress(verified.email)) {
+      return res.status(400).json({ error: 'GMAIL_ONLY_REQUIRED' });
+    }
+    const user = {
+      email: verified.email,
+      name: verified.name || verified.email.split('@')[0],
+      picture: verified.picture || '',
+      provider: 'google'
+    };
+    const nowIso = new Date().toISOString();
+    try {
+      const existing = await getAccountEntry(verified.email);
+      await saveAccountEntry(verified.email, {
+        ...(existing || {}),
+        _auth: {
+          ...(existing?._auth || {}),
+          googleLinked: true,
+          googleLinkedAt: existing?._auth?.googleLinkedAt || nowIso,
+          provider: existing?._auth?.passwordHash ? existing._auth.provider : 'google'
+        },
+        updatedAt: nowIso
+      });
+    } catch (err) {
+      console.warn('[SATI] Google auth save failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const authToken = createSatiAuthToken(user, authCfg.authSecret);
+    return res.json({ ok: true, user, authToken });
+  });
+
+  app.get('/api/sati/state', async (req, res) => {
     const clientIp = resolveClientIp(req);
     const rl = checkStateRateLimit(clientIp);
     if (!rl.allowed) {
@@ -2040,15 +2678,26 @@ export function createSatiExpressApp(options = {}) {
     }
     const email = String(req.query.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: 'Missing email parameter' });
-    const db = getUsersDb();
-    const existing = db[email] || null;
-    if (existing && existing._syncTokenHash) {
+    let existing = null;
+    try {
+      existing = await getAccountEntry(email);
+    } catch (err) {
+      console.warn('[SATI] State lookup failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const bearerState = resolveBearerAuthorization(req, email, resolveGoogleAuthConfig(options).authSecret);
+    if (bearerState === 'mismatch') {
+      return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+    }
+    if (bearerState !== 'match' && existing && existing._syncTokenHash) {
       const reqHash = hashSyncToken(req.headers?.['x-sati-sync-token']);
       if (!syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
         return res.status(403).json({ error: 'STATE_FORBIDDEN' });
       }
     }
-    return res.json({ record: existing ? stripInternalStateFields(existing) : null });
+    const stripped = existing ? stripInternalStateFields(existing) : null;
+    const hasData = Boolean(stripped && Object.keys(stripped).some((k) => k !== 'updatedAt'));
+    return res.json({ record: hasData ? stripped : null, ephemeralStorage: IS_VERCEL && !supabaseCfg.enabled });
   });
 
   app.post('/api/sati/state', async (req, res) => {
@@ -2069,23 +2718,34 @@ export function createSatiExpressApp(options = {}) {
     if (Buffer.byteLength(JSON.stringify(cleanRecord), 'utf8') > MAX_STATE_RECORD_BYTES) {
       return res.status(413).json({ error: 'STATE_TOO_LARGE' });
     }
-    const currentDb = getUsersDb();
-    const existing = currentDb[cleanEmail] || null;
+    let existing = null;
+    try {
+      existing = await getAccountEntry(cleanEmail);
+    } catch (err) {
+      console.warn('[SATI] State save lookup failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
+    const bearerState = resolveBearerAuthorization(req, cleanEmail, resolveGoogleAuthConfig(options).authSecret);
+    if (bearerState === 'mismatch') {
+      return res.status(403).json({ error: 'STATE_FORBIDDEN' });
+    }
     const reqHash = hashSyncToken(req.headers?.['x-sati-sync-token']);
-    if (existing && existing._syncTokenHash && !syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
+    if (bearerState !== 'match' && existing && existing._syncTokenHash && !syncTokenHashesMatch(existing._syncTokenHash, reqHash)) {
       return res.status(403).json({ error: 'STATE_FORBIDDEN' });
     }
     const nextTokenHash = existing?._syncTokenHash || reqHash || '';
     const savedEntry = {
       ...cleanRecord,
+      ...(existing?._auth ? { _auth: existing._auth } : {}),
       ...(nextTokenHash ? { _syncTokenHash: nextTokenHash } : {}),
       updatedAt: new Date().toISOString()
     };
-    const db = pruneUsersDbMap({
-      ...currentDb,
-      [cleanEmail]: savedEntry
-    });
-    await persistUsersDb(db);
+    try {
+      await saveAccountEntry(cleanEmail, savedEntry);
+    } catch (err) {
+      console.warn('[SATI] State save failed:', err?.message || err);
+      return res.status(503).json({ error: 'STORAGE_UNAVAILABLE' });
+    }
     return res.json({ ok: true });
   });
 
@@ -2100,7 +2760,20 @@ export function createSatiExpressApp(options = {}) {
       });
     }
     try {
-      const result = await handleSatiReadRequest(req.body, options);
+      let readBody = req.body;
+      if (isMonetizationEnabled(options) && readBody && typeof readBody === 'object') {
+        const cleanEmail = String(readBody.userProfile?.email || '').trim().toLowerCase();
+        let dbRec = null;
+        if (cleanEmail) {
+          try {
+            dbRec = await getAccountEntry(cleanEmail);
+          } catch (err) {
+            console.warn('[SATI] Read tier lookup failed:', err?.message || err);
+          }
+        }
+        readBody = { ...readBody, readingTier: resolveReadingTier(dbRec?.billing, { enabled: true }) };
+      }
+      const result = await handleSatiReadRequest(readBody, options);
       return res.json(result);
     } catch (err) {
       return res.json({
@@ -2131,8 +2804,21 @@ export function createSatiExpressApp(options = {}) {
     }
 
     let promptBundle;
+    let streamBody = req.body;
+    if (isMonetizationEnabled(options) && streamBody && typeof streamBody === 'object') {
+      const cleanEmail = String(streamBody.userProfile?.email || '').trim().toLowerCase();
+      let dbRec = null;
+      if (cleanEmail) {
+        try {
+          dbRec = await getAccountEntry(cleanEmail);
+        } catch (err) {
+          console.warn('[SATI] Stream tier lookup failed:', err?.message || err);
+        }
+      }
+      streamBody = { ...streamBody, readingTier: resolveReadingTier(dbRec?.billing, { enabled: true }) };
+    }
     try {
-      promptBundle = buildSatiPromptBundle(req.body);
+      promptBundle = buildSatiPromptBundle(streamBody);
     } catch (err) {
       return res.json({
         fallback: true,
@@ -2166,8 +2852,8 @@ export function createSatiExpressApp(options = {}) {
     req.on('close', handleReqClose);
 
     const { lang, systemInstruction, userContext } = promptBundle;
-    const candidateModels = getCandidateGeminiModels(req.body);
-    const streamPrimaryRouting = resolveThinkingConfigForRequest(req.body, candidateModels[0] || PRIMARY_GEMINI_MODEL);
+    const candidateModels = getCandidateGeminiModels(streamBody);
+    const streamPrimaryRouting = resolveThinkingConfigForRequest(streamBody, candidateModels[0] || PRIMARY_GEMINI_MODEL);
     const hasCustomClientFactory = typeof options?.createAiClient === 'function';
     const sharedMockAi = hasCustomClientFactory ? createGeminiClient(apiKey, options, resolveClientTimeoutMs(streamPrimaryRouting)) : null;
     const requestDeadline = Date.now() + MAX_TOTAL_READ_MS;
@@ -2318,8 +3004,8 @@ export function createSatiExpressApp(options = {}) {
     }
   });
 
-  app.get('/api/sati/feedback', (req, res) => {
-    const items = getFeedbackDb();
+  app.get('/api/sati/feedback', async (req, res) => {
+    const items = await getFeedbackEntries();
     const count = items.length;
     const avgRating = count > 0
       ? Number((items.reduce((sum, item) => sum + (Number(item.rating) || 5), 0) / count).toFixed(1))
@@ -2358,13 +3044,12 @@ export function createSatiExpressApp(options = {}) {
       lang: String(lang || 'th').slice(0, 8),
       createdAt: new Date().toISOString()
     };
-    const nextList = [entry, ...getFeedbackDb()].slice(0, MAX_FEEDBACK_ENTRIES);
-    await persistFeedbackDb(nextList);
+    const count = await appendFeedbackEntry(entry);
     const emailResult = await sendFeedbackNotificationEmail(entry);
     return res.json({
       ok: true,
       entry,
-      count: nextList.length,
+      count,
       emailSent: Boolean(emailResult.sent),
       ...(emailResult.sent ? {} : { emailReason: emailResult.reason })
     });
@@ -2394,7 +3079,7 @@ export function createSatiExpressApp(options = {}) {
     const cleanLang = sanitizeAnalyticsTag(body.lang);
     const cleanMode = sanitizeAnalyticsTag(body.mode);
 
-    const db = getAnalyticsDb();
+    const db = await getAnalyticsRecord();
     const nowIso = new Date().toISOString();
     const dayKey = nowIso.slice(0, 10);
     const dayBucket = {
@@ -2418,12 +3103,16 @@ export function createSatiExpressApp(options = {}) {
       updatedAt: nowIso
     };
 
-    await persistAnalyticsDb(nextDb);
+    await saveAnalyticsRecord(nextDb);
     return res.status(200).json({ ok: true });
   });
 
-  app.get('/api/sati/metrics', (_req, res) => {
-    return res.json(buildAnalyticsMetricsSummary(getAnalyticsDb(), getFeedbackDb()));
+  app.get('/api/sati/metrics', async (_req, res) => {
+    const [analyticsDb, feedbackItems] = await Promise.all([
+      getAnalyticsRecord(),
+      getFeedbackEntries()
+    ]);
+    return res.json(buildAnalyticsMetricsSummary(analyticsDb, feedbackItems));
   });
 
   const shouldServeStatic = options.serveStatic !== undefined ? Boolean(options.serveStatic) : !IS_VERCEL;

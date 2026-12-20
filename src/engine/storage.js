@@ -8,6 +8,40 @@ const GRAPHICS_QUALITY_KEY = 'sati_graphics_quality';
 const DEVICE_SYNC_TOKEN_KEY = 'sati_device_sync_token_v1';
 const VALID_SYNC_TOKEN_RE = /^[a-zA-Z0-9_-]{16,128}$/;
 
+export const SATI_STORAGE_EPOCH = '2026-12-20-launch-v1';
+export const STORAGE_EPOCH_KEY = 'sati_storage_epoch';
+
+export function ensureStorageEpochReset(storage = globalThis.localStorage) {
+  if (!storage || typeof storage.getItem !== 'function' || typeof storage.setItem !== 'function' || typeof storage.removeItem !== 'function') {
+    return false;
+  }
+  try {
+    if (storage.getItem(STORAGE_EPOCH_KEY) === SATI_STORAGE_EPOCH) {
+      return false;
+    }
+    const keys = [];
+    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+      for (let i = 0; i < storage.length; i += 1) {
+        const k = storage.key(i);
+        if (typeof k === 'string') keys.push(k);
+      }
+    } else {
+      for (const k of Object.keys(storage)) {
+        keys.push(k);
+      }
+    }
+    for (const k of keys) {
+      if (k.startsWith('sati_') && k !== 'sati_lang' && k !== STORAGE_EPOCH_KEY) {
+        storage.removeItem(k);
+      }
+    }
+    storage.setItem(STORAGE_EPOCH_KEY, SATI_STORAGE_EPOCH);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function getOrCreateDeviceSyncToken() {
   try {
     const existing = globalThis.localStorage?.getItem(DEVICE_SYNC_TOKEN_KEY);
@@ -42,7 +76,18 @@ export function getOrCreateDeviceSyncToken() {
 
 export function getStateSyncHeaders(extra = {}) {
   const token = getOrCreateDeviceSyncToken();
-  return token ? { ...extra, 'x-sati-sync-token': token } : { ...extra };
+  const headers = token ? { ...extra, 'x-sati-sync-token': token } : { ...extra };
+  try {
+    const rawAuth = globalThis.localStorage?.getItem('sati_auth_account_v1');
+    if (rawAuth) {
+      const parsed = JSON.parse(rawAuth);
+      const authToken = String(parsed?.authToken || '').trim();
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return headers;
 }
 
 export function normalizeGraphicsQuality(mode) {
@@ -97,7 +142,18 @@ export function buildStoragePayload(state) {
     sessionArchives: state.sessionArchives || [],
     lastTopic: state.lastTopic,
     allowReversedCards: state.allowReversedCards !== false,
-    graphicsQuality: normalizeGraphicsQuality(state.graphicsQuality)
+    graphicsQuality: normalizeGraphicsQuality(state.graphicsQuality),
+    ...(state.billing && typeof state.billing === 'object' ? { billing: state.billing } : {}),
+    ...(state.authAccount && typeof state.authAccount === 'object'
+      ? {
+          authAccount: {
+            email: String(state.authAccount.email || '').trim().toLowerCase(),
+            name: String(state.authAccount.name || '').trim(),
+            picture: String(state.authAccount.picture || '').trim(),
+            provider: String(state.authAccount.provider || '').trim()
+          }
+        }
+      : {})
   };
 }
 
@@ -170,10 +226,23 @@ export function detectInAppBrowser(userAgent = '') {
 }
 
 function hasUsableRecord(rec) {
+  const hasCompleteNatal = Boolean(
+    rec?.user
+    && String(rec.user.nickname || '').trim()
+    && Number.isFinite(Number(rec.user.day)) && Number(rec.user.day) >= 1
+    && Number.isFinite(Number(rec.user.month)) && Number(rec.user.month) >= 1
+    && Number.isFinite(Number(rec.user.year)) && Number(rec.user.year) >= 1
+  );
+  const hasBilling = Boolean(
+    rec?.billing
+    && (Number(rec.billing.credits) > 0 || rec.billing.subscriptionExpiresAt)
+  );
   return Boolean(
     rec &&
       (rec.sessionActive ||
         rec.natalCompleted ||
+        hasCompleteNatal ||
+        hasBilling ||
         (Array.isArray(rec.savedNatalCards) && rec.savedNatalCards.length === 10) ||
         (Array.isArray(rec.sessionArchives) && rec.sessionArchives.length > 0))
   );
@@ -183,7 +252,7 @@ export async function loadAccountState(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return null;
 
-  // 1. Try Backend DB first
+  // 1. Try Backend DB first (source of truth for cross-device account isolation)
   try {
     const res = await fetch(`/api/sati/state?email=${encodeURIComponent(cleanEmail)}`, {
       headers: getStateSyncHeaders()
@@ -191,15 +260,27 @@ export async function loadAccountState(email) {
     if (res.ok) {
       const data = await res.json();
       if (hasUsableRecord(data?.record)) {
-        localStorage.setItem(STORAGE_PREFIX + cleanEmail, JSON.stringify(data.record));
+        try {
+          localStorage.setItem(STORAGE_PREFIX + cleanEmail, JSON.stringify(data.record));
+        } catch {
+          // ignore quota error
+        }
         return data.record;
+      }
+      if (data && data.record === null && !data.ephemeralStorage) {
+        try {
+          localStorage.removeItem(STORAGE_PREFIX + cleanEmail);
+        } catch {
+          // ignore
+        }
+        return null;
       }
     }
   } catch {
-    // Fallback to localStorage
+    // Fallback to localStorage only when offline / unreachable
   }
 
-  // 2. Fallback to LocalStorage
+  // 2. Offline fallback scoped strictly to this exact email
   try {
     const raw = localStorage.getItem(STORAGE_PREFIX + cleanEmail);
     if (raw) {

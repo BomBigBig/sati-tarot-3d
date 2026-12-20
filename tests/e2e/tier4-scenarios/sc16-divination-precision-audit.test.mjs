@@ -1009,7 +1009,7 @@ test('SC-16-10: Phase-1 Soft Launch — validation telemetry, state syncToken pr
   for (const id of [
     'modal-privacy',
     'btn-login-privacy-open',
-    'btn-settings-privacy-open',
+    'btn-profile-privacy',
     'support-tier-chips',
     'btn-support-pledged',
     'post-accurate-nudge',

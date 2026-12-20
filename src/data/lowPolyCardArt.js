@@ -1415,3 +1415,12 @@ export function getCardFrontDataURL(card) {
   if (url) cardDataUrlCache[card.uid] = url;
   return url;
 }
+
+let cachedBackDataUrl = '';
+export function getCardBackDataURL() {
+  if (cachedBackDataUrl) return cachedBackDataUrl;
+  const tex = createCardBackTexture();
+  const url = tex?.image?.toDataURL ? tex.image.toDataURL('image/png') : '';
+  if (url) cachedBackDataUrl = url;
+  return url;
+}

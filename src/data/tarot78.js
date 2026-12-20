@@ -321,5 +321,6 @@ export {
   SUIT_PALETTES,
   createCardBackTexture,
   createCardFrontTexture,
-  getCardFrontDataURL
+  getCardFrontDataURL,
+  getCardBackDataURL
 } from './lowPolyCardArt.js';

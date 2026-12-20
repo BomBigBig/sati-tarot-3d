@@ -35,6 +35,21 @@ import {
   extractUserContextFacts,
   buildNatalDrawerInsight
 } from './engine/satiBrain.js';
+import { computeThaiSiderealLagna } from './engine/divinationScience.js';
+import { SATI_ARTICLES, getSatiArticleById } from './data/satiArticles.js';
+import {
+  CREDIT_PACKS,
+  CREDIT_VOLUME_TIERS,
+  SUBSCRIPTION_PLANS,
+  applyMonthlyFreeReset,
+  calculateCustomCreditPrice,
+  canAffordSpread,
+  deductCreditsForSpread,
+  getDefaultBillingAccount,
+  isSubscriptionActive,
+  normalizeBillingAccount,
+  resolveReadingTier
+} from './engine/billingConfig.js';
 import {
   loadAccountState,
   saveAccountState as persistAccountState,
@@ -52,7 +67,8 @@ import {
   deleteArchiveById,
   deleteAllArchives,
   saveRawAccountRecord,
-  getStateSyncHeaders
+  getStateSyncHeaders,
+  ensureStorageEpochReset
 } from './engine/storage.js';
 import { generateReadingShareCardDataURL, formatShareTimestamp } from './engine/shareCardCanvas.js';
 import { createSati3DEngine, CAM_POS } from './scene/satiScene3D.js';
@@ -148,9 +164,14 @@ function getLocalDateKey(date = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
-function readDailyReadingStreak() {
+function getStreakStorageKey(email = '') {
+  const clean = String(email || '').trim().toLowerCase();
+  return clean ? `${DAILY_STREAK_STORAGE_KEY}_${clean}` : DAILY_STREAK_STORAGE_KEY;
+}
+
+function readDailyReadingStreak(email = '') {
   try {
-    const raw = window.localStorage?.getItem(DAILY_STREAK_STORAGE_KEY);
+    const raw = window.localStorage?.getItem(getStreakStorageKey(email));
     if (!raw) return 0;
     const parsed = JSON.parse(raw);
     const count = Number(parsed?.count);
@@ -200,13 +221,14 @@ function trackGrowthEvent(event, extra = {}) {
   }
 }
 
-function recordDailyReadingStreak() {
+function recordDailyReadingStreak(email = '') {
+  const streakKey = getStreakStorageKey(email || (typeof getActiveAccountKey === 'function' ? getActiveAccountKey() : ''));
   const now = new Date();
   const today = getLocalDateKey(now);
   const yesterday = getLocalDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   let prev = null;
   try {
-    const raw = window.localStorage?.getItem(DAILY_STREAK_STORAGE_KEY);
+    const raw = window.localStorage?.getItem(streakKey);
     if (raw) prev = JSON.parse(raw);
   } catch {
     prev = null;
@@ -227,7 +249,7 @@ function recordDailyReadingStreak() {
 
   state.dailyStreakCount = count;
   try {
-    window.localStorage?.setItem(DAILY_STREAK_STORAGE_KEY, JSON.stringify({ count, lastDate: today }));
+    window.localStorage?.setItem(streakKey, JSON.stringify({ count, lastDate: today }));
   } catch {
     // ignore storage restriction
   }
@@ -493,6 +515,12 @@ const state = {
   sameSpreadFollowUpCount: 0,
   userContextFacts: [],
   calibrationFeedback: [],
+  billing: getDefaultBillingAccount(),
+  authAccount: null,
+  billingConfig: { enabled: false, previewAllowed: false, creditPacks: CREDIT_PACKS, subscriptionPlans: SUBSCRIPTION_PLANS },
+  authConfig: { googleEnabled: false, googleClientId: '', previewAllowed: false },
+  previewBillingMode: false,
+  previewAuthMode: false,
   earlierContextDigest: '',
   pickTargetCount: 10,
   isPicking: false,
@@ -565,8 +593,16 @@ function syncMuteUI() {
   document.getElementById('icon-sound-off')?.classList.toggle('hidden', !muted);
   document.getElementById('pregame-icon-sound-on')?.classList.toggle('hidden', muted);
   document.getElementById('pregame-icon-sound-off')?.classList.toggle('hidden', !muted);
+  document.getElementById('portal-icon-sound-on')?.classList.toggle('hidden', muted);
+  document.getElementById('portal-icon-sound-off')?.classList.toggle('hidden', !muted);
+  document.getElementById('drawer-icon-sound-on')?.classList.toggle('hidden', muted);
+  document.getElementById('drawer-icon-sound-off')?.classList.toggle('hidden', !muted);
   const preBtn = document.getElementById('btn-pregame-mute');
   if (preBtn) preBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  const portalMuteBtn = document.getElementById('btn-portal-mute');
+  if (portalMuteBtn) portalMuteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
+  const drawerMuteBtn = document.getElementById('btn-drawer-mute');
+  if (drawerMuteBtn) drawerMuteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   const soundStatus = document.getElementById('settings-sound-status');
   if (soundStatus) {
     soundStatus.textContent = t(state.lang, muted ? 'settingsSoundOff' : 'settingsSoundOn');
@@ -574,6 +610,7 @@ function syncMuteUI() {
 }
 
 function revealGameChrome() {
+  if (state.screen !== 'game') return;
   ['top-hud', 'sati-speech-wrap', 'game-footer'].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -583,6 +620,15 @@ function revealGameChrome() {
   });
 }
 
+function hideGameChrome() {
+  ['top-hud', 'sati-speech-wrap', 'game-footer', 'clean-mode-bar', 'post-accurate-nudge'].forEach((id) => {
+    document.getElementById(id)?.classList.add('hidden');
+  });
+  if (typeof renderSpread3DLabels === 'function') {
+    renderSpread3DLabels([]);
+  }
+}
+
 async function enterSanctuaryWithRitual({ quickResume = false, prepareTable, afterReveal } = {}) {
   if (isRitualRunning) return;
   isRitualRunning = true;
@@ -590,9 +636,10 @@ async function enterSanctuaryWithRitual({ quickResume = false, prepareTable, aft
     clearTimeout(pregamePauseTimer);
     pregamePauseTimer = 0;
   }
+  pushSatiNavState('game', '');
 
   let fadeCleanupTimer = 0;
-  const fadingIds = ['pregame-lang-bar', 'screen-login', 'screen-ledger'];
+  const fadingIds = ['pregame-lang-bar', 'screen-login', 'screen-ledger', 'screen-profile'];
   const visibleFading = fadingIds
     .map((id) => document.getElementById(id))
     .filter((el) => el && !el.classList.contains('hidden'));
@@ -622,19 +669,19 @@ async function enterSanctuaryWithRitual({ quickResume = false, prepareTable, aft
       engine3D?.setRenderPaused?.(false);
       SoundFX.playRitualReveal();
     } else {
-      SoundFX.playRitualBowl(5.0);
+      engine3D?.setRenderPaused?.(false);
+      SoundFX.playRitualReveal();
     }
 
     if (ritualVeil && typeof ritualVeil.startRitual === 'function') {
       await ritualVeil.startRitual({
-        quickResume,
+        quickResume: true,
         onWarmup3D: () => {
           engine3D?.setRenderPaused?.(false);
         },
         onRevealStart: () => {
           engine3D?.setRenderPaused?.(false);
-          if (!quickResume) SoundFX.playRitualReveal();
-          engine3D?.setCameraTarget?.(CAM_POS.view1P, CAM_POS.view1PLook, quickResume ? 3.2 : 2.05);
+          engine3D?.setCameraTarget?.(CAM_POS.view1P, CAM_POS.view1PLook, 3.2);
         }
       });
     } else {
@@ -652,7 +699,9 @@ async function enterSanctuaryWithRitual({ quickResume = false, prepareTable, aft
     }
   } finally {
     if (fadeCleanupTimer) clearTimeout(fadeCleanupTimer);
-    visibleFading.forEach((el) => {
+    fadingIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
       el.classList.add('hidden');
       el.classList.remove('sati-screen-fade-out');
     });
@@ -664,16 +713,219 @@ let pendingSavedRecord = null;
 let lastShareContext = null;
 
 // =========================================================================
-// 3. UI & DIALOG HELPERS
+// 3. UI, DIALOG & SPA HISTORY BACK-NAVIGATION HELPERS
 // =========================================================================
+let isHandlingPopstate = false;
+let ignoreNextPopstate = 0;
+const activeModalStack = [];
+
+function getCurrentUrlWithHash(hash = '') {
+  try {
+    const base = `${window.location.pathname || '/'}${window.location.search || ''}`;
+    return hash ? `${base}${hash}` : base;
+  } catch {
+    return hash || '/';
+  }
+}
+
+function getHashForView(view) {
+  if (view === 'profile') return '#profile';
+  if (view === 'ledger') return '#ledger';
+  if (view === 'game') return '#table';
+  return '';
+}
+
+function pushSatiNavState(view, modal = '') {
+  if (isHandlingPopstate || typeof window === 'undefined' || !window.history?.pushState) return;
+  const cur = window.history.state || {};
+  if (cur.satiView === view && (cur.modal || '') === (modal || '')) return;
+  try {
+    window.history.pushState({ satiView: view, modal: modal || '' }, '', getCurrentUrlWithHash(getHashForView(view)));
+  } catch {
+    // ignore restricted history environments
+  }
+}
+
+function isMobileDrawerOpen() {
+  return Boolean(document.getElementById('portal-mobile-drawer')?.classList.contains('is-open'));
+}
+
+function openMobileDrawer() {
+  const drawer = document.getElementById('portal-mobile-drawer');
+  const backdrop = document.getElementById('portal-drawer-backdrop');
+  const trigger = document.getElementById('btn-portal-menu');
+  if (!drawer || drawer.classList.contains('is-open')) return;
+  drawer.classList.add('is-open');
+  drawer.setAttribute('aria-hidden', 'false');
+  backdrop?.classList.add('is-open');
+  trigger?.setAttribute('aria-expanded', 'true');
+  pushSatiNavState(state.screen, 'portal-mobile-drawer');
+}
+
+function closeMobileDrawer({ fromPopstate = false } = {}) {
+  const drawer = document.getElementById('portal-mobile-drawer');
+  const backdrop = document.getElementById('portal-drawer-backdrop');
+  const trigger = document.getElementById('btn-portal-menu');
+  if (!drawer || !drawer.classList.contains('is-open')) return;
+  drawer.classList.remove('is-open');
+  drawer.setAttribute('aria-hidden', 'true');
+  backdrop?.classList.remove('is-open');
+  trigger?.setAttribute('aria-expanded', 'false');
+  if (!fromPopstate && !isHandlingPopstate && typeof window !== 'undefined' && window.history?.state?.modal === 'portal-mobile-drawer') {
+    ignoreNextPopstate += 1;
+    try { window.history.back(); } catch { ignoreNextPopstate = Math.max(0, ignoreNextPopstate - 1); }
+  }
+}
+
+function returnToLoginPortal({ fromPopstate = false } = {}) {
+  if (!isSignedInMember()) {
+    enforceAuthGate();
+    return;
+  }
+  const wasInGame = state.screen === 'game';
+  closeMobileDrawer({ fromPopstate: true });
+  const openDlgs = [...document.querySelectorAll('dialog[open]')];
+  openDlgs.forEach((d) => {
+    try { d.close(); } catch { /* ignore */ }
+  });
+  activeModalStack.length = 0;
+
+  hideGameChrome();
+  profileReturnScreen = 'login';
+  document.getElementById('screen-ledger')?.classList.add('hidden');
+  document.getElementById('screen-profile')?.classList.add('hidden');
+  document.getElementById('pregame-lang-bar')?.classList.add('hidden');
+  const loginEl = document.getElementById('screen-login');
+  if (loginEl) {
+    loginEl.classList.remove('hidden', 'sati-screen-fade-out');
+    if (wasInGame) loginEl.scrollTop = 0;
+  }
+  state.screen = 'login';
+  ritualVeil?.showAmbient?.('login');
+  engine3D?.setRenderPaused?.(true);
+  if (!fromPopstate && typeof window !== 'undefined' && window.history?.replaceState) {
+    try {
+      window.history.pushState({ satiView: 'login', modal: '' }, '', getCurrentUrlWithHash(''));
+    } catch {
+      // ignore
+    }
+  }
+  startPortalDustLoop();
+}
+
+function returnFromProfileToGame({ fromPopstate = false } = {}) {
+  document.getElementById('screen-profile')?.classList.add('hidden');
+  document.getElementById('screen-login')?.classList.add('hidden');
+  document.getElementById('screen-ledger')?.classList.add('hidden');
+  document.getElementById('pregame-lang-bar')?.classList.add('hidden');
+  profileReturnScreen = 'login';
+  state.screen = 'game';
+  engine3D?.setRenderPaused?.(false);
+  revealGameChrome();
+  if (state.uiHidden) {
+    document.getElementById('top-ui-group')?.classList.add('hidden');
+    document.getElementById('game-footer')?.classList.add('hidden');
+    document.getElementById('clean-mode-bar')?.classList.remove('hidden');
+  }
+  if (!fromPopstate) {
+    pushSatiNavState('game', '');
+  }
+}
+
 function openModal(id) {
   const dlg = document.getElementById(id);
-  if (dlg && !dlg.open) dlg.showModal();
+  if (dlg && !dlg.open) {
+    dlg.showModal();
+    if (!activeModalStack.includes(id)) {
+      activeModalStack.push(id);
+    }
+    pushSatiNavState(state.screen, id);
+  }
 }
 
 function closeModal(id) {
   const dlg = document.getElementById(id);
-  if (dlg && dlg.open) dlg.close();
+  if (dlg && dlg.open) {
+    dlg.close();
+  }
+}
+
+function bindDialogHistoryCleanup() {
+  document.querySelectorAll('dialog').forEach((dlg) => {
+    dlg.addEventListener('close', () => {
+      const id = dlg.id;
+      const idx = activeModalStack.lastIndexOf(id);
+      if (idx >= 0) activeModalStack.splice(idx, 1);
+      if (!isHandlingPopstate && typeof window !== 'undefined' && window.history?.state?.modal === id) {
+        ignoreNextPopstate += 1;
+        try { window.history.back(); } catch { ignoreNextPopstate = Math.max(0, ignoreNextPopstate - 1); }
+      }
+    });
+  });
+
+  window.addEventListener('popstate', () => {
+    if (ignoreNextPopstate > 0) {
+      ignoreNextPopstate -= 1;
+      if (ignoreNextPopstate === 0 && authGateHistoryPushPending) {
+        authGateHistoryPushPending = false;
+        if (authGateOpen) recordAuthGateHistoryEntry();
+      }
+      return;
+    }
+    isHandlingPopstate = true;
+    try {
+      if (isMobileDrawerOpen()) {
+        closeMobileDrawer({ fromPopstate: true });
+        return;
+      }
+      const openDlgs = [...document.querySelectorAll('dialog[open]')];
+      if (openDlgs.length > 0) {
+        const topId = activeModalStack[activeModalStack.length - 1];
+        const topDlg = (topId && document.getElementById(topId)?.open)
+          ? document.getElementById(topId)
+          : openDlgs[openDlgs.length - 1];
+        topDlg?.close();
+        return;
+      }
+      if (authGateOpen) {
+        closeAuthGate({ fromPopstate: true });
+        return;
+      }
+      if (!isSignedInMember()) {
+        enforceAuthGate();
+        return;
+      }
+      if (state.screen === 'profile') {
+        if (profileReturnScreen === 'game' && state.sessionActive) {
+          returnFromProfileToGame({ fromPopstate: true });
+        } else {
+          returnToLoginPortal({ fromPopstate: true });
+        }
+        return;
+      }
+      if (state.screen === 'ledger') {
+        returnToLoginPortal({ fromPopstate: true });
+        return;
+      }
+      if (state.screen === 'game') {
+        try {
+          window.history.pushState({ satiView: 'game', modal: '' }, '', getCurrentUrlWithHash('#table'));
+        } catch {
+          // ignore
+        }
+        const settingsDlg = document.getElementById('modal-settings');
+        const exitBox = document.getElementById('exit-confirm-box');
+        exitBox?.classList.remove('hidden');
+        if (settingsDlg && !settingsDlg.open) {
+          settingsDlg.showModal();
+          if (!activeModalStack.includes('modal-settings')) activeModalStack.push('modal-settings');
+        }
+        showToast(t(state.lang, 'toastBackConfirmExit'));
+      }
+    } finally {
+      isHandlingPopstate = false;
+    }
+  });
 }
 
 function setupDialogLightDismissFallback() {
@@ -759,7 +1011,7 @@ function syncLiveCalibrationUI() {
   if (btnInacc) btnInacc.classList.toggle('border-[#fda4af]', cal?.verdict === 'inaccurate');
   const nudgeEl = document.getElementById('post-accurate-nudge');
   if (nudgeEl) {
-    const showNudge = Boolean(state._showAccurateNudge && cal?.verdict === 'accurate' && !state.isThinking && !state.isPicking);
+    const showNudge = Boolean(state.screen === 'game' && state._showAccurateNudge && cal?.verdict === 'accurate' && !state.isThinking && !state.isPicking);
     nudgeEl.classList.toggle('hidden', !showNudge);
   }
 }
@@ -1384,7 +1636,7 @@ function renderSpread3DLabels(items = []) {
     let el = spreadLabelNodes[i];
     if (!el) {
       el = document.createElement('div');
-      el.className = 'hidden -translate-x-1/2 pointer-events-none absolute px-2.5 py-0.5 bg-[#331a2b]/88 border border-[#e8c680]/55 backdrop-blur-sm text-[10px] sm:text-[11px] leading-tight text-[#fbf4e9] rounded-full shadow-lg whitespace-nowrap flex items-center gap-1';
+      el.className = 'hidden -translate-x-1/2 pointer-events-none absolute px-2.5 py-0.5 bg-[#331a2b]/90 border border-[#e8c680]/55 backdrop-blur-sm text-[10px] sm:text-[11px] leading-tight text-[#fbf4e9] rounded-full shadow-lg whitespace-nowrap flex items-center gap-1';
       host.appendChild(el);
       spreadLabelNodes[i] = el;
     }
@@ -1630,7 +1882,8 @@ async function finishPickingPhase() {
     state.savedNatalCards = state.natalCards.map((c) => serializeSpreadCardMeta(c));
     setSatiDialogue(t(state.lang, 'loadingNatalDialogue', state.user.fullname || state.user.nickname), 'moodLoadingNatal', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingNatal');
-    const reply = await requestSatiReading(state, '', state.natalCards, true, { onChunk: streamCtrl.onChunk });
+    const readingTier = resolveReadingTier(state.billing, { enabled: getEffectiveBillingEnabled() });
+    const reply = await requestSatiReading(state, '', state.natalCards, true, { readingTier, onChunk: streamCtrl.onChunk });
     streamCtrl.stop();
     state.isThinking = false;
     setSatiDialogue(reply, 'moodNatal10', true, false, {
@@ -1662,10 +1915,12 @@ async function finishPickingPhase() {
     }
     setSatiDialogue(t(state.lang, 'loadingCardsDialogue', state.user.nickname), 'moodLoadingCards', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingCards');
+    const readingTier = resolveReadingTier(state.billing, { enabled: getEffectiveBillingEnabled() });
     const reply = await requestSatiReading(state, q, state.activeSpread, false, {
       isFuture10: isFuture10Flow,
       ...(future10Positions ? { spreadPositions: future10Positions } : {}),
       isExpandFollowUp: isExpandFlow,
+      readingTier,
       onChunk: streamCtrl.onChunk
     });
     streamCtrl.stop();
@@ -1694,7 +1949,6 @@ function triggerFollowUpDraw(count, _freeViaAd = false, expandPrevious = false) 
     document.getElementById('btn-reshuffle').classList.remove('hidden');
     return;
   }
-
   if (expandPrevious) {
     const lastQ = getLastAskedUserQuestion();
     if (!lastQ) {
@@ -1702,6 +1956,8 @@ function triggerFollowUpDraw(count, _freeViaAd = false, expandPrevious = false) 
       document.getElementById('chat-input')?.focus();
       return;
     }
+    const expKey = count === 1 ? 'expand1' : 'expand3';
+    if (!tryChargeBillingForSpread(expKey)) return;
     const inferredPreset = inferSpread3PresetForQuestion(lastQ, state.activeSpreadPreset);
     if (count === 3) state.activeSpreadPreset = inferredPreset;
     const pExp = detectTopicAndIntent(lastQ, state.activeSpreadTopic || state.lastTopic);
@@ -1717,6 +1973,8 @@ function triggerFollowUpDraw(count, _freeViaAd = false, expandPrevious = false) 
       input?.focus();
       return;
     }
+    const spreadKey = count === 1 ? 'spread1' : (count === 3 ? 'spread3' : 'spread10');
+    if (!tryChargeBillingForSpread(spreadKey)) return;
     const pNew = detectTopicAndIntent(q, state.lastTopic);
     state.pendingDrawTopic = pNew.subDomain && pNew.subDomain !== 'general' ? pNew.subDomain : pNew.topic;
     state.pendingDrawIsExpand = false;
@@ -1855,9 +2113,1475 @@ function isSelectedWednesdayFromInputs() {
   return !Number.isNaN(dt.getTime()) && dt.getUTCDay() === 3;
 }
 
+function getExactBirthTimeFromInput() {
+  const val = String(document.getElementById('input-birthtime')?.value || '').trim();
+  return /^\d{1,2}:\d{2}$/.test(val) ? val : '';
+}
+
+function getEffectiveBillingEnabled() {
+  return Boolean(state.billingConfig?.enabled || (state.previewBillingMode && state.billingConfig?.previewAllowed));
+}
+
+function getSubscriptionPlanLabel(planId, lang = state.lang) {
+  if (planId === 'sub_monthly') return t(lang, 'subMonthlyLabel');
+  if (planId === 'sub_quarterly') return t(lang, 'subQuarterlyLabel');
+  if (planId === 'sub_semiannual') return t(lang, 'subSemiannualLabel');
+  if (planId === 'sub_yearly') return t(lang, 'subYearlyLabel');
+  return planId || '';
+}
+
+function getPackLabel(packId, lang = state.lang) {
+  if (packId === 'pack_mini') return t(lang, 'packMiniLabel');
+  if (packId === 'pack_value') return t(lang, 'packValueLabel');
+  if (packId === 'pack_deep') return t(lang, 'packDeepLabel');
+  return packId || '';
+}
+
+function getBillingBadgeLabel(badge, lang = state.lang) {
+  if (badge === 'popular') return t(lang, 'badgePopular');
+  if (badge === 'best_value') return t(lang, 'badgeBestValue');
+  if (badge === 'save_11') return t(lang, 'badgeSave11');
+  if (badge === 'save_22') return t(lang, 'badgeSave22');
+  if (badge === 'save_30') return t(lang, 'badgeSave30');
+  if (badge === 'recommended') return t(lang, 'badgeRecommended');
+  return '';
+}
+
+let selectedTopUpCredits = 10;
+
+function syncPortalCreditCalculator(rawVal = selectedTopUpCredits) {
+  const quote = calculateCustomCreditPrice(rawVal);
+  selectedTopUpCredits = quote.credits;
+  const qtyInput = document.getElementById('input-portal-credit-qty');
+  if (qtyInput && String(qtyInput.value) !== String(quote.credits)) {
+    qtyInput.value = String(quote.credits);
+  }
+  const totalEl = document.getElementById('portal-credit-total');
+  if (totalEl) totalEl.textContent = t(state.lang, 'pricingCreditTotalFmt', quote.totalTHB);
+  const unitEl = document.getElementById('portal-credit-unit');
+  if (unitEl) unitEl.textContent = t(state.lang, 'pricingCreditUnitFmt', quote.unitPriceTHB);
+  const saveEl = document.getElementById('portal-credit-savings');
+  if (saveEl) {
+    saveEl.textContent = quote.savingsTHB > 0
+      ? t(state.lang, 'pricingCreditSaveFmt', quote.discountPercent, quote.savingsTHB)
+      : '';
+  }
+  const hintEl = document.getElementById('portal-credit-hint');
+  if (hintEl) {
+    if (quote.credits >= 36) {
+      hintEl.textContent = t(state.lang, 'pricingCreditSubNudge');
+    } else if (quote.nextTier) {
+      hintEl.textContent = t(state.lang, 'pricingCreditNextTierFmt', quote.nextTier.creditsNeeded, quote.nextTier.unitPriceTHB);
+    } else {
+      hintEl.textContent = t(state.lang, 'pricingCreditMaxTierNote');
+    }
+  }
+  document.querySelectorAll('.portal-credit-preset').forEach((btn) => {
+    const val = Number(btn.getAttribute('data-portal-credit-preset') || '0');
+    const active = val === quote.credits;
+    btn.classList.toggle('portal-btn-primary', active);
+    btn.classList.toggle('portal-btn-ghost', !active);
+  });
+  const activeTierIdx = CREDIT_VOLUME_TIERS.findIndex((tier) => (
+    quote.credits >= tier.minCredits && (tier.maxCredits === null || quote.credits <= tier.maxCredits)
+  ));
+  document.querySelectorAll('.portal-tier-cell').forEach((cell) => {
+    const idx = Number(cell.getAttribute('data-credit-tier-idx') || '-1');
+    const active = idx === activeTierIdx;
+    cell.classList.toggle('bg-[#22101f]', active);
+    cell.classList.toggle('bg-[#150b19]', !active);
+    cell.classList.toggle('text-[#f7df9d]', active);
+    cell.classList.toggle('font-medium', active);
+    cell.classList.toggle('text-[#c9b8af]', !active);
+  });
+}
+
+function syncBillingUI() {
+  const activeFlag = getEffectiveBillingEnabled();
+  const billing = normalizeBillingAccount(state.billing);
+  state.billing = billing;
+  const subActive = isSubscriptionActive(billing);
+  const subLabel = subActive ? getSubscriptionPlanLabel(billing.subscriptionPlan, state.lang) : '';
+
+  const ribbon = document.getElementById('pricing-beta-ribbon');
+  if (ribbon) {
+    ribbon.textContent = activeFlag
+      ? t(state.lang, 'pricingPreviewRibbon', billing.credits, subLabel)
+      : t(state.lang, 'pricingBetaRibbon');
+  }
+  const locked = !activeFlag;
+  const toggleLock = (el) => {
+    if (!el) return;
+    el.disabled = locked;
+    if (locked) {
+      el.setAttribute('aria-disabled', 'true');
+    } else {
+      el.removeAttribute('aria-disabled');
+    }
+    el.classList.toggle('cursor-not-allowed', locked);
+    el.classList.toggle('cursor-pointer', !locked);
+  };
+
+  const creditCta = document.getElementById('btn-pricing-credit-cta');
+  if (creditCta) {
+    creditCta.textContent = t(state.lang, activeFlag ? 'pricingCreditCtaPreview' : 'pricingCreditCtaBeta');
+    toggleLock(creditCta);
+  }
+  const subCta = document.getElementById('btn-pricing-sub-cta');
+  if (subCta) {
+    subCta.textContent = t(state.lang, activeFlag ? 'pricingSubCtaPreview' : 'pricingSubCtaBeta');
+    toggleLock(subCta);
+  }
+  document.querySelectorAll('[data-sub-plan]').forEach((btn) => {
+    btn.textContent = t(state.lang, activeFlag ? 'pricingSubCtaPreview' : 'pricingSubCtaBeta');
+    toggleLock(btn);
+  });
+  const profileBillBtn = document.getElementById('btn-profile-open-billing');
+  if (profileBillBtn) {
+    profileBillBtn.textContent = t(state.lang, locked ? 'profileBillingOpenModalBtnBeta' : 'profileBillingOpenModalBtn');
+    profileBillBtn.classList.toggle('portal-btn-primary', !locked);
+    profileBillBtn.classList.toggle('portal-btn-ghost', locked);
+    toggleLock(profileBillBtn);
+  }
+  syncPortalCreditCalculator();
+  ['btn-portal-credit-dec', 'input-portal-credit-qty', 'btn-portal-credit-inc'].forEach((id) => {
+    toggleLock(document.getElementById(id));
+  });
+  document.querySelectorAll('.portal-credit-preset').forEach((btn) => toggleLock(btn));
+
+  const hudPill = document.getElementById('hud-billing-pill');
+  const hudLabel = document.getElementById('hud-billing-label');
+  if (hudPill) {
+    hudPill.classList.toggle('hidden', !activeFlag);
+  }
+  if (hudLabel && activeFlag) {
+    hudLabel.textContent = subActive
+      ? t(state.lang, 'hudBillingUnlimited')
+      : t(state.lang, 'hudBillingCredits', billing.credits);
+  }
+
+  const statusEl = document.getElementById('billing-current-status');
+  if (statusEl) {
+    if (subActive) {
+      const expDate = new Date(billing.subscriptionExpiresAt).toLocaleDateString(
+        state.lang === 'zh' ? 'zh-CN' : state.lang === 'en' ? 'en-US' : 'th-TH'
+      );
+      statusEl.textContent = t(state.lang, 'billingUnlimitedActive', subLabel, expDate);
+    } else {
+      statusEl.textContent = t(state.lang, 'billingCreditsCount', billing.credits);
+    }
+  }
+  const resetBtn = document.getElementById('btn-billing-reset-preview');
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', !state.billingConfig?.previewAllowed);
+  }
+}
+
+function tryChargeBillingForSpread(spreadKey) {
+  if (!getEffectiveBillingEnabled()) return true;
+  const check = canAffordSpread(state.billing, spreadKey, { enabled: true });
+  if (!check.allowed) {
+    showToast(t(state.lang, 'billingInsufficientToast', check.cost, check.currentCredits ?? 0));
+    openBillingModal('topup');
+    return false;
+  }
+  if (check.cost > 0 && !check.unlimited) {
+    state.billing = deductCreditsForSpread(state.billing, spreadKey, { enabled: true });
+    syncBillingUI();
+  }
+  return true;
+}
+
+function buildArticleBannerSvg(artKey) {
+  if (artKey === 'thaksa') {
+    return `<svg class="w-16 h-16 text-[#dfb86b]/85" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="40" cy="40" r="28"/><circle cx="40" cy="40" r="18" stroke-dasharray="3 3"/><circle cx="40" cy="40" r="6"/><line x1="40" y1="8" x2="40" y2="72"/><line x1="8" y1="40" x2="72" y2="40"/><line x1="17" y1="17" x2="63" y2="63"/><line x1="63" y1="17" x2="17" y2="63"/></svg>`;
+  }
+  if (artKey === 'questions') {
+    return `<svg class="w-16 h-16 text-[#dfb86b]/85" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><polygon points="40 12 48 32 68 40 48 48 40 68 32 48 12 40 32 32 40 12"/><circle cx="40" cy="40" r="9"/><circle cx="40" cy="40" r="28" stroke-dasharray="2 4"/></svg>`;
+  }
+  if (artKey === 'spreads') {
+    return `<svg class="w-16 h-16 text-[#dfb86b]/85" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="12" y="24" width="16" height="32" rx="2"/><rect x="32" y="14" width="16" height="44" rx="2"/><rect x="52" y="24" width="16" height="32" rx="2"/></svg>`;
+  }
+  return `<svg class="w-16 h-16 text-[#dfb86b]/85" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="20" y="14" width="32" height="50" rx="3"/><rect x="28" y="20" width="32" height="46" rx="3" stroke-opacity="0.55"/><circle cx="36" cy="39" r="8"/><path d="M36 27v4M36 47v4M24 39h4M44 39h4"/></svg>`;
+}
+
+function renderPortalArticlesGrid() {
+  const grid = document.getElementById('portal-articles-grid');
+  if (!grid) return;
+  const lang = state.lang;
+  grid.innerHTML = '';
+  SATI_ARTICLES.forEach((article) => {
+    const card = document.createElement('article');
+    card.className = 'portal-surface rounded-[3px] overflow-hidden flex flex-col lg:flex-row group cursor-pointer shrink-0 w-[82vw] max-w-[310px] snap-start sm:w-auto sm:max-w-none';
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      SoundFX.playPick();
+      openArticleModal(article.id);
+    });
+
+    const banner = document.createElement('div');
+    banner.className = 'relative aspect-[16/10] lg:aspect-auto lg:w-[44%] shrink-0 overflow-hidden bg-[#110913] border-b lg:border-b-0 lg:border-r border-[#dfb86b]/20 flex items-center justify-center';
+    if (article.imageUrl) {
+      const img = document.createElement('img');
+      img.src = article.imageUrl;
+      img.alt = article.title[lang] || article.title.th;
+      img.loading = 'lazy';
+      img.className = 'w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]';
+      img.addEventListener('error', () => {
+        banner.innerHTML = buildArticleBannerSvg(article.artKey);
+      }, { once: true });
+      banner.appendChild(img);
+    } else {
+      banner.innerHTML = buildArticleBannerSvg(article.artKey);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'p-5 sm:p-6 flex-1 flex flex-col justify-between gap-4';
+
+    const top = document.createElement('div');
+    top.className = 'space-y-2.5';
+
+    const meta = document.createElement('div');
+    meta.className = 'flex flex-wrap items-center gap-2 text-[10.5px] uppercase tracking-[0.12em] text-[#dfb86b]';
+    const cat = document.createElement('span');
+    cat.textContent = article.category[lang] || article.category.th;
+    const dot = document.createElement('span');
+    dot.className = 'text-[#dfb86b]/45';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.textContent = '/';
+    const rt = document.createElement('span');
+    rt.className = 'text-[#c9b8af] tabular-nums';
+    rt.textContent = t(lang, 'portalMinRead', article.readMinutes);
+    meta.append(cat, dot, rt);
+
+    const title = document.createElement('h3');
+    title.className = 'font-display text-base sm:text-[17px] font-bold text-[#fbf4e9] leading-snug group-hover:text-[#f7df9d] transition-colors';
+    title.textContent = article.title[lang] || article.title.th;
+
+    const excerpt = document.createElement('p');
+    excerpt.className = 'text-xs text-[#c9b8af] leading-relaxed';
+    excerpt.textContent = article.excerpt[lang] || article.excerpt.th;
+
+    top.append(meta, title, excerpt);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'self-start inline-flex items-center gap-1.5 text-xs font-medium text-[#e8d5a8] hover:text-[#f7df9d] border-b border-[#dfb86b]/40 pb-0.5 cursor-pointer transition-colors';
+    btn.textContent = `${t(lang, 'portalReadGuide')} ->`;
+    btn.addEventListener('click', () => {
+      SoundFX.playPick();
+      openArticleModal(article.id);
+    });
+
+    body.append(top, btn);
+    card.append(banner, body);
+    grid.appendChild(card);
+  });
+}
+
+function openArticleModal(articleId) {
+  const article = getSatiArticleById(articleId);
+  if (!article) return;
+  const lang = state.lang;
+  const heroWrap = document.getElementById('modal-article-hero-wrap');
+  const heroImg = document.getElementById('modal-article-hero-img');
+  if (heroWrap && heroImg) {
+    if (article.imageUrl) {
+      heroImg.src = article.imageUrl;
+      heroImg.alt = article.title[lang] || article.title.th;
+      heroWrap.classList.remove('hidden');
+    } else {
+      heroWrap.classList.add('hidden');
+    }
+  }
+  const catEl = document.getElementById('modal-article-category');
+  const rtEl = document.getElementById('modal-article-readtime');
+  const titleEl = document.getElementById('modal-article-title');
+  const bodyEl = document.getElementById('modal-article-body');
+  if (catEl) catEl.textContent = article.category[lang] || article.category.th;
+  if (rtEl) rtEl.textContent = t(lang, 'portalMinRead', article.readMinutes);
+  if (titleEl) titleEl.textContent = article.title[lang] || article.title.th;
+  if (bodyEl) {
+    bodyEl.innerHTML = '';
+    const sections = article.sections[lang] || article.sections.th || [];
+    sections.forEach((sec) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'p-4 bg-[#2a1524]/75 border border-[#e8c680]/30 rounded-xl space-y-1.5';
+      const h = document.createElement('h4');
+      h.className = 'font-display text-base font-bold text-[#f7df9d]';
+      h.textContent = sec.heading;
+      const p = document.createElement('p');
+      p.className = 'text-xs sm:text-sm text-[#e8dcd3] leading-relaxed';
+      p.textContent = sec.body;
+      wrap.append(h, p);
+      bodyEl.appendChild(wrap);
+    });
+  }
+  openModal('modal-article');
+}
+
+// =========================================================================
+// Interactive Sanctuary Luxury Polish (Dust Canvas, Tilt, Scroll-Reveal)
+// =========================================================================
+let portalDustRaf = 0;
+let portalDustRunning = false;
+
+function startPortalDustLoop() {
+  const canvas = document.getElementById('portal-dust-canvas');
+  if (!canvas || portalDustRunning) return;
+  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (reduced || state.graphicsQuality === 'low' || state.screen !== 'login') return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  let w = 0;
+  let h = 0;
+  const resize = () => {
+    const rect = canvas.parentElement?.getBoundingClientRect();
+    w = Math.max(320, Math.floor(rect?.width || window.innerWidth));
+    h = Math.max(480, Math.floor(rect?.height || window.innerHeight));
+    canvas.width = w;
+    canvas.height = h;
+  };
+  resize();
+
+  const motes = Array.from({ length: 18 }, () => ({
+    x: Math.random() * w,
+    y: Math.random() * h,
+    r: 0.6 + Math.random() * 1.4,
+    vy: -0.09 - Math.random() * 0.16,
+    vx: (Math.random() - 0.5) * 0.10,
+    phase: Math.random() * Math.PI * 2,
+    alpha: 0.10 + Math.random() * 0.14
+  }));
+
+  portalDustRunning = true;
+  const tick = (now) => {
+    if (state.screen !== 'login' || state.graphicsQuality === 'low') {
+      portalDustRunning = false;
+      portalDustRaf = 0;
+      ctx.clearRect(0, 0, w, h);
+      return;
+    }
+    ctx.clearRect(0, 0, w, h);
+    for (const m of motes) {
+      m.y += m.vy;
+      m.x += m.vx + Math.sin(now * 0.0005 + m.phase) * 0.08;
+      if (m.y < -12) {
+        m.y = h + 10;
+        m.x = Math.random() * w;
+      }
+      if (m.x < -10) m.x = w + 10;
+      if (m.x > w + 10) m.x = -10;
+      const pulse = 0.7 + 0.3 * Math.sin(now * 0.0014 + m.phase);
+      ctx.fillStyle = `rgba(247, 223, 157, ${(m.alpha * pulse).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    portalDustRaf = window.requestAnimationFrame(tick);
+  };
+  portalDustRaf = window.requestAnimationFrame(tick);
+}
+
+function initPortalPolish() {
+  const scroller = document.getElementById('screen-login');
+  const progressBar = document.getElementById('portal-scroll-progress');
+  if (scroller && progressBar) {
+    let raf = 0;
+    const updateProgress = () => {
+      raf = 0;
+      const maxScroll = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      const pct = Math.min(100, Math.max(0, (scroller.scrollTop / maxScroll) * 100));
+      progressBar.style.setProperty('--scroll-pct', `${pct.toFixed(2)}%`);
+    };
+    scroller.addEventListener('scroll', () => {
+      if (!raf) raf = window.requestAnimationFrame(updateProgress);
+    }, { passive: true });
+  }
+
+  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // Scroll-reveal observer scoped to #screen-login
+  const targets = document.querySelectorAll('.reveal-on-scroll');
+  if (reduced || typeof IntersectionObserver !== 'function') {
+    targets.forEach((el) => el.classList.add('is-visible'));
+  } else {
+    const obs = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          obs.unobserve(entry.target);
+        }
+      });
+    }, { root: scroller || null, threshold: 0.08, rootMargin: '0px 0px -24px 0px' });
+    targets.forEach((el) => obs.observe(el));
+  }
+
+  startPortalDustLoop();
+}
+
+// =========================================================================
+// Full-Page Profile Dashboard Controller (Cybermang-inspired 4-Tab Layout)
+// =========================================================================
+let activeProfileTab = 'overview';
+let profileReturnScreen = 'login';
+let profileCachedRecord = null;
+let profileSelectorsPopulated = false;
+
+function populateProfileBirthdateSelectors() {
+  const daySel = document.getElementById('profile-input-day');
+  const monthSel = document.getElementById('profile-input-month');
+  const yearSel = document.getElementById('profile-input-year');
+  if (!daySel || !monthSel || !yearSel) return;
+  const pack = getTextPack(state.lang);
+  const prevD = daySel.value;
+  const prevM = monthSel.value;
+  const prevY = yearSel.value;
+  daySel.innerHTML = '';
+  monthSel.innerHTML = '';
+  yearSel.innerHTML = '';
+
+  const addPh = (sel, txt) => {
+    const o = document.createElement('option');
+    o.value = '';
+    o.textContent = txt;
+    o.disabled = true;
+    o.selected = true;
+    sel.appendChild(o);
+  };
+  addPh(daySel, pack.placeholderDay || 'วัน');
+  for (let d = 1; d <= 31; d += 1) {
+    const o = document.createElement('option');
+    o.value = String(d);
+    o.textContent = String(d);
+    daySel.appendChild(o);
+  }
+  addPh(monthSel, pack.placeholderMonth || 'เดือน');
+  pack.months.forEach((m, idx) => {
+    const o = document.createElement('option');
+    o.value = String(idx + 1);
+    o.textContent = m;
+    monthSel.appendChild(o);
+  });
+  addPh(yearSel, pack.placeholderYear || 'ปี พ.ศ.');
+  for (let y = 2555; y >= 2495; y -= 1) {
+    const o = document.createElement('option');
+    o.value = String(y);
+    o.textContent = pack.formatYear(y);
+    yearSel.appendChild(o);
+  }
+  if (prevD) daySel.value = prevD;
+  if (prevM) monthSel.value = prevM;
+  if (prevY) yearSel.value = prevY;
+  profileSelectorsPopulated = true;
+}
+
+function setProfileTab(tabName, { scroll = false } = {}) {
+  activeProfileTab = ['overview', 'history', 'billing', 'account'].includes(tabName) ? tabName : 'overview';
+  document.querySelectorAll('.profile-tab-btn').forEach((btn) => {
+    const active = btn.dataset.profileTab === activeProfileTab;
+    btn.classList.toggle('portal-btn-primary', active);
+    btn.classList.toggle('portal-btn-ghost', !active);
+    if (active) {
+      btn.setAttribute('aria-current', 'true');
+    } else {
+      btn.removeAttribute('aria-current');
+    }
+  });
+  ['overview', 'history', 'billing', 'account'].forEach((name) => {
+    document.getElementById(`profile-panel-${name}`)?.classList.remove('hidden');
+  });
+  if (scroll) {
+    document.getElementById(`profile-panel-${activeProfileTab}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function syncProfileBirthTimePreview() {
+  const prevEl = document.getElementById('profile-birthtime-preview');
+  const clock = String(document.getElementById('profile-input-birthtime')?.value || '').trim();
+  const d = parseInt(document.getElementById('profile-input-day')?.value || '', 10);
+  const m = parseInt(document.getElementById('profile-input-month')?.value || '', 10);
+  const y = parseInt(document.getElementById('profile-input-year')?.value || '', 10);
+  if (!prevEl || !/^\d{1,2}:\d{2}$/.test(clock) || !d || !m || !y) {
+    prevEl?.classList.add('hidden');
+    return;
+  }
+  const gYear = y > 2400 ? y - 543 : y;
+  const tmp = { day: clampBirthDay(d, m, gYear), month: m, year: gYear, birthTime: clock };
+  computeNatalProfile(tmp);
+  const lagna = computeThaiSiderealLagna(tmp, { lang: state.lang });
+  if (!lagna.available) {
+    prevEl.classList.add('hidden');
+    return;
+  }
+  const baseLine = t(state.lang, 'birthTimePreviewPrefix', tmp.dayName || '', lagna.summaryLabel);
+  prevEl.textContent = lagna.beforeDawnCutoff ? `${baseLine} — ${t(state.lang, 'birthTimePreDawnNote')}` : baseLine;
+  prevEl.classList.remove('hidden');
+}
+
+function renderProfileDashboard() {
+  if (!document.getElementById('screen-profile')) return;
+  if (!profileSelectorsPopulated) populateProfileBirthdateSelectors();
+  const lang = state.lang;
+  const rec = profileCachedRecord || {};
+  const userObj = rec.user || state.user || {};
+  const archives = Array.isArray(rec.sessionArchives) ? rec.sessionArchives : (state.sessionArchives || []);
+  const savedNatal = hydrateDeckCards(rec.savedNatalCards || rec.natalCards || state.savedNatalCards || []);
+  const billing = normalizeBillingAccount(rec.billing || state.billing);
+  const activeFlag = getEffectiveBillingEnabled();
+  const subActive = isSubscriptionActive(billing);
+
+  const displayName = state.authAccount?.name || userObj.nickname || userObj.fullname || t(lang, 'profileGuestName');
+  const avatarEl = document.getElementById('profile-avatar-initial');
+  if (avatarEl) avatarEl.textContent = String(displayName || 'S').trim().charAt(0).toUpperCase() || 'S';
+  const nameEl = document.getElementById('profile-display-name');
+  if (nameEl) nameEl.textContent = displayName;
+  const emailBadge = document.getElementById('profile-email-badge');
+  if (emailBadge) {
+    emailBadge.textContent = state.authAccount?.email
+      ? `${state.authAccount.email} · ${getAuthProviderLabel(state.authAccount.provider, lang)}`
+      : t(lang, 'profileGuestSub');
+  }
+
+  const statReadings = document.getElementById('profile-stat-readings');
+  if (statReadings) statReadings.textContent = String(archives.length);
+  const statStreak = document.getElementById('profile-stat-streak');
+  if (statStreak) statStreak.textContent = String(state.dailyStreakCount || 0);
+  const statPlan = document.getElementById('profile-stat-plan');
+  if (statPlan) {
+    statPlan.textContent = !activeFlag
+      ? t(lang, 'profileStatBetaFree')
+      : (subActive ? t(lang, 'hudBillingUnlimited') : t(lang, 'billingCreditsCount', billing.credits));
+  }
+
+  // Overview badges & form fill
+  const badgesEl = document.getElementById('profile-natal-badges');
+  if (badgesEl) {
+    badgesEl.innerHTML = '';
+    if (userObj.day && userObj.month && userObj.year) {
+      const calc = { ...userObj };
+      computeNatalProfile(calc);
+      const rows = [
+        [t(lang, 'labelNickname'), calc.nickname || '-'],
+        ['Thaksa', `${calc.dayName || '-'} · ${calc.elemShort || '-'}`],
+        ['Birth Card', calc.birthCard || '-'],
+        ['Life Path', String(calc.lifePath || '-')]
+      ];
+      const lagna = computeThaiSiderealLagna(calc, { lang });
+      if (lagna.available) rows.push(['Lagna', lagna.summaryLabel]);
+      rows.forEach(([k, v]) => {
+        const div = document.createElement('div');
+        div.className = 'flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] bg-[#110913] border border-[#dfb86b]/20';
+        const kl = document.createElement('span');
+        kl.className = 'text-[#dfb86b]/90 text-[11px] uppercase tracking-[0.05em] shrink-0';
+        kl.textContent = k;
+        const vl = document.createElement('span');
+        vl.className = 'text-[#fbf4e9] text-xs font-medium text-right tabular-nums';
+        vl.textContent = v;
+        div.append(kl, vl);
+        badgesEl.appendChild(div);
+      });
+    } else {
+      const p = document.createElement('p');
+      p.className = 'text-xs text-[#d6c5bc] leading-relaxed';
+      p.textContent = t(lang, 'profileNoNatalYet');
+      badgesEl.appendChild(p);
+    }
+  }
+
+  const natalLbl = document.getElementById('profile-saved-natal-label');
+  if (natalLbl) natalLbl.textContent = t(lang, 'profileSavedNatalCount', savedNatal.length);
+  const natalStrip = document.getElementById('profile-saved-natal-strip');
+  if (natalStrip) {
+    natalStrip.innerHTML = '';
+    savedNatal.slice(0, 10).forEach((card) => {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = 'aspect-[2/3] rounded-[3px] overflow-hidden border border-[#dfb86b]/35 hover:border-[#f7df9d]/80 bg-[#efe5d2] cursor-pointer transition';
+      const img = document.createElement('img');
+      img.src = getCardFrontDataURL(card);
+      img.alt = card.th || card.name;
+      img.className = `w-full h-full object-cover ${card.reversed ? 'rotate-180' : ''}`;
+      tile.appendChild(img);
+      tile.addEventListener('click', () => openCardModal(card, card.th || card.name));
+      natalStrip.appendChild(tile);
+    });
+  }
+
+  // History Tab
+  const histEl = document.getElementById('profile-history-list');
+  if (histEl) {
+    histEl.innerHTML = '';
+    if (archives.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'lg:col-span-2 portal-surface rounded-[3px] p-8 sm:p-10 text-center space-y-4';
+      const msg = document.createElement('p');
+      msg.className = 'text-sm text-[#d6c5bc]/90';
+      msg.textContent = t(lang, 'profileHistoryEmpty');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'portal-btn-primary px-5 py-2.5 text-xs font-semibold cursor-pointer';
+      btn.textContent = t(lang, 'profileHistoryStartBtn');
+      btn.addEventListener('click', () => handleSelectEmailAccount(getActiveAccountKey(), '', ''));
+      empty.append(msg, btn);
+      histEl.appendChild(empty);
+    } else {
+      const groups = groupArchivesByDate(archives);
+      groups.forEach((grp) => {
+        const gWrap = document.createElement('div');
+        gWrap.className = 'portal-surface rounded-[3px] p-4 sm:p-5 space-y-3';
+        const gHead = document.createElement('div');
+        gHead.className = 'flex items-center justify-between gap-2 border-b border-[#dfb86b]/20 pb-2.5';
+        const dtLabel = document.createElement('div');
+        dtLabel.className = 'font-display text-sm font-bold text-[#f7df9d] tabular-nums';
+        dtLabel.textContent = grp.dateKey;
+        const delDayBtn = document.createElement('button');
+        delDayBtn.type = 'button';
+        delDayBtn.className = 'text-[11px] text-[#fda4af] hover:underline cursor-pointer shrink-0';
+        delDayBtn.textContent = t(lang, 'profileHistoryDeleteDay');
+        delDayBtn.addEventListener('click', async () => {
+          const next = deleteArchivesByDateKey(archives, grp.dateKey);
+          const acctKey = getActiveAccountKey();
+          const nextRec = { ...(profileCachedRecord || {}), sessionArchives: next };
+          profileCachedRecord = nextRec;
+          state.sessionArchives = next;
+          await saveRawAccountRecord(acctKey, nextRec);
+          renderProfileDashboard();
+        });
+        gHead.append(dtLabel, delDayBtn);
+        gWrap.appendChild(gHead);
+
+        grp.sessions.forEach((sess) => {
+          const card = document.createElement('details');
+          card.className = 'rounded-[3px] bg-[#110913] border border-[#dfb86b]/20 p-3';
+          const sum = document.createElement('summary');
+          sum.className = 'flex items-center justify-between gap-2 cursor-pointer list-none text-xs';
+          const firstUser = (sess.chatHistory || []).find((h) => h.role === 'user');
+          const info = document.createElement('div');
+          info.className = 'min-w-0';
+          const title = document.createElement('div');
+          title.className = 'font-semibold text-[#fbf4e9] truncate';
+          title.textContent = firstUser?.text || (sess.mode === 'quick3' ? '3-Card Reading' : '10-Card Natal Reading');
+          const meta = document.createElement('div');
+          meta.className = 'text-[10.5px] text-[#d6c5bc]/80 tabular-nums';
+          meta.textContent = t(lang, 'profileHistoryCardsLabel', sess.usedCount || (sess.natalCards?.length || 0));
+          info.append(title, meta);
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'text-[11px] text-[#fda4af] hover:underline shrink-0 cursor-pointer';
+          delBtn.textContent = t(lang, 'profileHistoryDeleteOne');
+          delBtn.addEventListener('click', async (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const next = deleteArchiveById(archives, sess.id);
+            const acctKey = getActiveAccountKey();
+            const nextRec = { ...(profileCachedRecord || {}), sessionArchives: next };
+            profileCachedRecord = nextRec;
+            state.sessionArchives = next;
+            await saveRawAccountRecord(acctKey, nextRec);
+            renderProfileDashboard();
+          });
+          sum.append(info, delBtn);
+          card.appendChild(sum);
+
+          const body = document.createElement('div');
+          body.className = 'mt-3 pt-2.5 border-t border-[#dfb86b]/20 space-y-2 text-xs text-[#e8dcd3]';
+          (sess.chatHistory || []).slice(0, 12).forEach((entry) => {
+            const p = document.createElement('p');
+            p.className = entry.role === 'sati' ? 'text-[#fbf4e9] whitespace-pre-line' : 'text-[#f7df9d] font-medium';
+            p.textContent = `${entry.speaker || (entry.role === 'sati' ? 'SATI' : 'You')}: ${entry.text || ''}`;
+            body.appendChild(p);
+          });
+          card.appendChild(body);
+          gWrap.appendChild(card);
+        });
+        histEl.appendChild(gWrap);
+      });
+    }
+  }
+
+  // Billing Tab
+  const billHist = document.getElementById('profile-billing-history');
+  if (billHist) {
+    billHist.innerHTML = '';
+    const list = billing.history || [];
+    if (list.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'text-xs text-[#d6c5bc]/80 leading-relaxed';
+      p.textContent = t(lang, 'profileBillingHistoryEmpty');
+      billHist.appendChild(p);
+    } else {
+      list.slice(0, 10).forEach((item) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[3px] bg-[#110913] border border-[#dfb86b]/20';
+        const l = document.createElement('span');
+        l.className = 'text-[#fbf4e9]';
+        l.textContent = item.type === 'topup'
+          ? `+${item.deltaCredits} credits (${item.priceTHB ? `${item.priceTHB} THB` : item.packId})`
+          : item.type === 'subscribe'
+            ? `${getSubscriptionPlanLabel(item.planId, lang)} (${item.priceTHB} THB)`
+            : item.type === 'monthly_reset'
+              ? `+${item.deltaCredits} credit (${t(lang, 'billingMonthlyResetHistoryLabel')})`
+              : `${item.deltaCredits} credits (${item.spreadKey})`;
+        const r = document.createElement('span');
+        r.className = 'text-[#d6c5bc]/80 text-[10.5px] tabular-nums shrink-0';
+        r.textContent = item.at ? new Date(item.at).toLocaleDateString(lang === 'zh' ? 'zh-CN' : lang === 'en' ? 'en-US' : 'th-TH') : '';
+        row.append(l, r);
+        billHist.appendChild(row);
+      });
+    }
+  }
+
+  // Account Tab
+  const accStatus = document.getElementById('profile-account-status');
+  if (accStatus) {
+    accStatus.textContent = state.authAccount?.email
+      ? `${state.authAccount.email} (${getAuthProviderLabel(state.authAccount.provider, lang)})`
+      : t(lang, 'profileGuestSub');
+  }
+  document.getElementById('btn-profile-signout')?.classList.toggle('hidden', !state.authAccount?.email);
+  setProfileTab(activeProfileTab);
+}
+
+async function openProfileScreen(initialTab = 'overview') {
+  if (!isSignedInMember()) {
+    openAuthGate(() => openProfileScreen(initialTab));
+    return;
+  }
+  profileReturnScreen = state.screen === 'game' ? 'game' : 'login';
+  hideGameChrome();
+  activeProfileTab = initialTab;
+  const acctKey = getActiveAccountKey();
+  state.user.email = acctKey;
+  const loaded = await loadAccountState(acctKey);
+  profileCachedRecord = loaded || buildStoragePayload(state);
+  populateProfileBirthdateSelectors();
+
+  const u = profileCachedRecord?.user || state.user || {};
+  const nickEl = document.getElementById('profile-input-nickname');
+  const fullEl = document.getElementById('profile-input-fullname');
+  const dEl = document.getElementById('profile-input-day');
+  const mEl = document.getElementById('profile-input-month');
+  const yEl = document.getElementById('profile-input-year');
+  const btEl = document.getElementById('profile-input-birthtime');
+  if (nickEl) nickEl.value = u.nickname || '';
+  if (fullEl) fullEl.value = u.fullname || '';
+  if (mEl && u.month) mEl.value = String(u.month);
+  if (yEl && u.year) yEl.value = String(u.year > 2400 ? u.year : u.year + 543);
+  if (dEl && u.day) dEl.value = String(u.day);
+  if (btEl) btEl.value = /^\d{1,2}:\d{2}$/.test(u.birthTime || '') ? u.birthTime : '';
+  syncProfileBirthTimePreview();
+  renderProfileDashboard();
+
+  document.getElementById('screen-login')?.classList.add('hidden');
+  document.getElementById('screen-ledger')?.classList.add('hidden');
+  document.getElementById('pregame-lang-bar')?.classList.add('hidden');
+  const profileEl = document.getElementById('screen-profile');
+  profileEl?.classList.remove('hidden');
+  state.screen = 'profile';
+  engine3D?.setRenderPaused?.(true);
+  pushSatiNavState('profile', '');
+  if (activeProfileTab === 'overview') {
+    if (profileEl) profileEl.scrollTop = 0;
+  } else {
+    requestAnimationFrame(() => setProfileTab(activeProfileTab, { scroll: true }));
+  }
+}
+
+let activeBillingTab = 'topup';
+
+function renderBillingLists() {
+  const topupList = document.getElementById('billing-topup-list');
+  const subList = document.getElementById('billing-sub-list');
+  const tabTop = document.getElementById('btn-billing-tab-topup');
+  const tabSub = document.getElementById('btn-billing-tab-sub');
+  const isTop = activeBillingTab === 'topup';
+
+  tabTop?.classList.toggle('portal-btn-primary', isTop);
+  tabTop?.classList.toggle('portal-btn-ghost', !isTop);
+  tabSub?.classList.toggle('portal-btn-primary', !isTop);
+  tabSub?.classList.toggle('portal-btn-ghost', isTop);
+  topupList?.classList.toggle('hidden', !isTop);
+  subList?.classList.toggle('hidden', isTop);
+
+  const canAct = getEffectiveBillingEnabled() && Boolean(state.billingConfig?.previewAllowed);
+  if (topupList) {
+    topupList.innerHTML = '';
+    const quote = calculateCustomCreditPrice(selectedTopUpCredits);
+
+    // Custom credit stepper panel inside modal
+    const customBox = document.createElement('div');
+    customBox.className = 'p-4 bg-[#110913] border border-[#dfb86b]/30 rounded-[3px] space-y-3';
+    const desc = document.createElement('p');
+    desc.className = 'text-xs text-[#c9b8af] leading-relaxed';
+    desc.textContent = t(state.lang, 'billingCustomDesc');
+    const rowCtrl = document.createElement('div');
+    rowCtrl.className = 'flex items-center justify-between gap-3';
+    const stepper = document.createElement('div');
+    stepper.className = 'flex items-center gap-1.5';
+    const dec = document.createElement('button');
+    dec.type = 'button';
+    dec.className = 'portal-btn-ghost w-8 h-8 flex items-center justify-center text-sm font-semibold cursor-pointer';
+    dec.textContent = '-';
+    dec.addEventListener('click', () => {
+      syncPortalCreditCalculator(selectedTopUpCredits - 1);
+      renderBillingLists();
+    });
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.min = '1';
+    inp.max = '500';
+    inp.step = '1';
+    inp.value = String(quote.credits);
+    inp.className = 'w-16 h-8 px-2 text-center rounded-[3px] bg-[#170d1b] border border-[#dfb86b]/35 outline-none text-sm font-bold text-[#fbf4e9] tabular-nums';
+    inp.addEventListener('change', () => {
+      syncPortalCreditCalculator(inp.value);
+      renderBillingLists();
+    });
+    const inc = document.createElement('button');
+    inc.type = 'button';
+    inc.className = 'portal-btn-ghost w-8 h-8 flex items-center justify-center text-sm font-semibold cursor-pointer';
+    inc.textContent = '+';
+    inc.addEventListener('click', () => {
+      syncPortalCreditCalculator(selectedTopUpCredits + 1);
+      renderBillingLists();
+    });
+    stepper.append(dec, inp, inc);
+    const priceInfo = document.createElement('div');
+    priceInfo.className = 'text-right tabular-nums';
+    const tot = document.createElement('div');
+    tot.className = 'font-display text-lg font-bold text-[#f7df9d]';
+    tot.textContent = t(state.lang, 'pricingCreditTotalFmt', quote.totalTHB);
+    const unit = document.createElement('div');
+    unit.className = 'text-[11px] text-[#c9b8af]';
+    unit.textContent = quote.savingsTHB > 0
+      ? `${t(state.lang, 'pricingCreditUnitFmt', quote.unitPriceTHB)} · ${t(state.lang, 'pricingCreditSaveFmt', quote.discountPercent, quote.savingsTHB)}`
+      : t(state.lang, 'pricingCreditUnitFmt', quote.unitPriceTHB);
+    priceInfo.append(tot, unit);
+    rowCtrl.append(stepper, priceInfo);
+
+    const buyCustomBtn = document.createElement('button');
+    buyCustomBtn.type = 'button';
+    buyCustomBtn.className = 'w-full portal-btn-primary py-2.5 text-xs font-semibold cursor-pointer';
+    buyCustomBtn.textContent = t(state.lang, 'billingCustomTopupBtn', quote.credits, quote.totalTHB);
+    buyCustomBtn.disabled = !canAct;
+    buyCustomBtn.addEventListener('click', () => performPreviewBillingAction('topup_custom', { credits: quote.credits }));
+
+    customBox.append(desc, rowCtrl, buyCustomBtn);
+    topupList.appendChild(customBox);
+
+    (state.billingConfig?.creditPacks || CREDIT_PACKS).forEach((pack) => {
+      const row = document.createElement('div');
+      row.className = 'p-3.5 bg-[#150b19] border border-[#dfb86b]/25 rounded-[3px] flex items-center justify-between gap-3';
+      const info = document.createElement('div');
+      const titleRow = document.createElement('div');
+      titleRow.className = 'flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-[#fbf4e9]';
+      const nm = document.createElement('span');
+      nm.textContent = getPackLabel(pack.id, state.lang);
+      titleRow.appendChild(nm);
+      const badgeTxt = getBillingBadgeLabel(pack.badge, state.lang);
+      if (badgeTxt) {
+        const b = document.createElement('span');
+        b.className = 'px-2 py-0.5 rounded-[2px] border border-[#dfb86b]/55 text-[#f7df9d] text-[10px] font-medium';
+        b.textContent = badgeTxt;
+        titleRow.appendChild(b);
+      }
+      const price = document.createElement('div');
+      price.className = 'text-xs text-[#f7df9d] mt-0.5 tabular-nums';
+      price.textContent = `${pack.priceTHB} THB`;
+      info.append(titleRow, price);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'portal-btn-ghost px-3.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer';
+      btn.textContent = t(state.lang, 'billingBuyPreviewBtn');
+      btn.disabled = !canAct;
+      btn.addEventListener('click', () => {
+        syncPortalCreditCalculator(pack.credits);
+        performPreviewBillingAction('topup', { packId: pack.id });
+      });
+      row.append(info, btn);
+      topupList.appendChild(row);
+    });
+  }
+
+  if (subList) {
+    subList.innerHTML = '';
+    (state.billingConfig?.subscriptionPlans || SUBSCRIPTION_PLANS).forEach((plan) => {
+      const row = document.createElement('div');
+      row.className = plan.id === 'sub_quarterly'
+        ? 'p-3.5 bg-[#22101f] border border-[#dfb86b]/50 rounded-[3px] flex items-center justify-between gap-3'
+        : 'p-3.5 bg-[#150b19] border border-[#dfb86b]/25 rounded-[3px] flex items-center justify-between gap-3';
+      const info = document.createElement('div');
+      const titleRow = document.createElement('div');
+      titleRow.className = 'flex flex-wrap items-center gap-2 text-xs sm:text-sm font-semibold text-[#fbf4e9]';
+      const nm = document.createElement('span');
+      nm.textContent = getSubscriptionPlanLabel(plan.id, state.lang);
+      titleRow.appendChild(nm);
+      const badgeTxt = getBillingBadgeLabel(plan.badge, state.lang);
+      if (badgeTxt) {
+        const b = document.createElement('span');
+        b.className = 'px-2 py-0.5 rounded-[2px] border border-[#dfb86b]/55 text-[#f7df9d] text-[10px] font-medium';
+        b.textContent = badgeTxt;
+        titleRow.appendChild(b);
+      }
+      const price = document.createElement('div');
+      price.className = 'text-xs text-[#f7df9d] mt-0.5 tabular-nums';
+      price.textContent = plan.monthlyEquivalentTHB && plan.durationDays > 30
+        ? `${Number(plan.priceTHB).toLocaleString('th-TH')} THB (~${plan.monthlyEquivalentTHB} THB/mo)`
+        : `${Number(plan.priceTHB).toLocaleString('th-TH')} THB`;
+      info.append(titleRow, price);
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = plan.id === 'sub_quarterly'
+        ? 'portal-btn-primary px-3.5 py-1.5 text-xs font-semibold shrink-0 cursor-pointer'
+        : 'portal-btn-ghost px-3.5 py-1.5 text-xs font-medium shrink-0 cursor-pointer';
+      btn.textContent = t(state.lang, 'billingBuyPreviewBtn');
+      btn.disabled = !canAct;
+      btn.addEventListener('click', () => performPreviewBillingAction('subscribe', { planId: plan.id }));
+      row.append(info, btn);
+      subList.appendChild(row);
+    });
+  }
+}
+
+function openBillingModal(tab = 'topup') {
+  if (!getEffectiveBillingEnabled()) return;
+  activeBillingTab = tab === 'sub' ? 'sub' : 'topup';
+  syncBillingUI();
+  renderBillingLists();
+  openModal('modal-billing');
+}
+
+async function performPreviewBillingAction(action, extra = {}) {
+  const email = getActiveAccountKey();
+  try {
+    const res = await fetch('/api/sati/billing/preview-action', {
+      method: 'POST',
+      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ email, action, ...extra })
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.billing) {
+      state.billing = normalizeBillingAccount(data.billing);
+      syncBillingUI();
+      renderBillingLists();
+      if (action === 'topup_custom') {
+        showToast(t(state.lang, 'billingTopupSuccess', Number(extra.credits) || 0));
+      } else if (action === 'topup') {
+        const pack = CREDIT_PACKS.find((p) => p.id === extra.packId);
+        showToast(t(state.lang, 'billingTopupSuccess', pack?.credits || 0));
+      } else if (action === 'subscribe') {
+        showToast(t(state.lang, 'billingSubSuccess', getSubscriptionPlanLabel(extra.planId, state.lang)));
+      } else {
+        showToast(t(state.lang, 'billingResetSuccess'));
+      }
+      saveAccountState(state);
+    }
+  } catch {
+    // ignore offline preview error
+  }
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const GMAIL_RE = /^[^\s@]+@(gmail\.com|googlemail\.com)$/i;
+
+function isSignedInWithGmail() {
+  return Boolean(state.authAccount?.email && GMAIL_RE.test(String(state.authAccount.email).trim()));
+}
+
+function isSignedInMember() {
+  const email = String(state.authAccount?.email || '').trim();
+  if (!email || !EMAIL_RE.test(email)) return false;
+  if (state.authAccount?.provider === 'password') return true;
+  return GMAIL_RE.test(email);
+}
+
+function getAuthProviderLabel(provider, lang = state.lang) {
+  if (provider === 'google') return t(lang, 'authProviderGoogle');
+  if (provider === 'password') return t(lang, 'authProviderMember');
+  return t(lang, 'authProviderPreview');
+}
+
+function getActiveAccountKey() {
+  if (isSignedInMember()) {
+    return String(state.authAccount.email).trim().toLowerCase();
+  }
+  return getOrCreateDeviceAccountId();
+}
+
+function readSavedAuthAccount() {
+  try {
+    const raw = window.localStorage?.getItem('sati_auth_account_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.email) return null;
+    const cleanEmail = String(parsed.email).trim();
+    if (parsed.provider === 'password') {
+      return EMAIL_RE.test(cleanEmail) ? parsed : null;
+    }
+    return GMAIL_RE.test(cleanEmail) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function resetInMemoryAccountState(nextEmail = '') {
+  const cleanNext = String(nextEmail || '').trim().toLowerCase();
+  pendingSavedRecord = null;
+  profileCachedRecord = null;
+  hydratedAccountEmail = '';
+  state.sessionActive = false;
+  state.sessionMode = 'natal10';
+  state.activeSessionId = '';
+  state.natalCompleted = false;
+  state.natalCards = [];
+  state.savedNatalCards = [];
+  state.activeSpread = [];
+  state.activeSpreadTopic = '';
+  state.activeSpreadMode = '';
+  state.discardPile = [];
+  state.chatHistory = [];
+  state.sessionArchives = [];
+  state.userContextFacts = [];
+  state.calibrationFeedback = [];
+  state.earlierContextDigest = '';
+  state.deckNumber = 1;
+  state.deckResetAtIndex = 0;
+  state.deckCarryoverSummary = '';
+  state.dailyStreakCount = 0;
+  state.billing = getDefaultBillingAccount();
+  state.user = {
+    email: cleanNext,
+    fullname: '',
+    nickname: '',
+    day: null,
+    month: null,
+    year: null,
+    birthTime: '',
+    birthTimeExact: false,
+    dayName: '',
+    element: '',
+    thaksaStrength: '',
+    lifePath: 9,
+    birthCard: '',
+    birthCardCore: ''
+  };
+  ['input-nickname', 'input-fullname', 'input-day', 'input-month', 'input-year', 'input-birthtime',
+    'profile-input-nickname', 'profile-input-fullname', 'profile-input-day', 'profile-input-month', 'profile-input-year', 'profile-input-birthtime'
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  document.getElementById('resume-session-box')?.classList.add('hidden');
+  document.getElementById('returning-natal-box')?.classList.add('hidden');
+  document.getElementById('ledger-profile-summary-card')?.classList.add('hidden');
+  document.getElementById('ledger-personal-fields')?.classList.remove('hidden');
+  engine3D?.clearDiscardPile3D?.();
+  engine3D?.clear3DCards?.();
+  if (typeof renderSpread3DLabels === 'function') renderSpread3DLabels([]);
+  syncBillingUI();
+  syncHeroCtaForProfile(state.user);
+}
+
+let hydratedAccountEmail = '';
+let hydratingAccountKey = '';
+let hydratingAccountPromise = null;
+async function hydrateSignedInAccountRecord() {
+  if (!isSignedInMember()) return Promise.resolve();
+  const acctKey = getActiveAccountKey();
+  if (hydratedAccountEmail === acctKey) return Promise.resolve();
+  if (hydratingAccountPromise && hydratingAccountKey === acctKey) return hydratingAccountPromise;
+  hydratingAccountKey = acctKey;
+  hydratingAccountPromise = runHydrateSignedInAccountRecord(acctKey).finally(() => {
+    if (hydratingAccountKey === acctKey) {
+      hydratingAccountKey = '';
+      hydratingAccountPromise = null;
+    }
+  });
+  return hydratingAccountPromise;
+}
+
+async function runHydrateSignedInAccountRecord(acctKey) {
+  resetInMemoryAccountState(acctKey);
+  try {
+    const savedRec = await loadAccountState(acctKey);
+    if (!isSignedInMember() || getActiveAccountKey() !== acctKey) return;
+    hydratedAccountEmail = acctKey;
+    if (savedRec) {
+      pendingSavedRecord = savedRec;
+      if (savedRec.user && typeof savedRec.user === 'object') {
+        Object.assign(state.user, { ...savedRec.user, email: acctKey });
+      }
+      state.savedNatalCards = hydrateDeckCards(savedRec.savedNatalCards || savedRec.natalCards || []);
+      state.sessionArchives = Array.isArray(savedRec.sessionArchives) ? savedRec.sessionArchives : [];
+      if (savedRec.billing && typeof savedRec.billing === 'object') {
+        state.billing = normalizeBillingAccount(savedRec.billing);
+      }
+    }
+    const resetRes = applyMonthlyFreeReset(state.billing);
+    if (resetRes.granted > 0) {
+      state.billing = resetRes.billing;
+      saveAccountState(state);
+    }
+    state.dailyStreakCount = readDailyReadingStreak(acctKey);
+    syncBillingUI();
+    syncHeroCtaForProfile(state.user);
+  } catch {
+    // ignore storage/network error during silent hydration
+  }
+}
+
+let authGateMode = 'login';
+let authGateGooglePanelOpen = false;
+
+function setAuthGateMode(mode = 'login') {
+  authGateMode = mode === 'register' ? 'register' : 'login';
+  const isReg = authGateMode === 'register';
+  document.getElementById('auth-gate-login-view')?.classList.toggle('hidden', isReg);
+  document.getElementById('auth-gate-register-view')?.classList.toggle('hidden', !isReg);
+  document.getElementById('auth-switch-to-register-wrap')?.classList.toggle('hidden', isReg);
+  document.getElementById('auth-switch-to-login-wrap')?.classList.toggle('hidden', !isReg);
+  const divider = document.getElementById('auth-gate-divider-label');
+  if (divider) {
+    divider.textContent = t(state.lang, isReg ? 'authOrRegisterWith' : 'authOrLoginWith');
+  }
+  document.getElementById('auth-forgot-note')?.classList.add('hidden');
+  document.getElementById('auth-login-error')?.classList.add('hidden');
+  document.getElementById('auth-register-error')?.classList.add('hidden');
+}
+
+function showAuthGateInlineError(elId, msg) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function syncAuthGateControls() {
+  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
+  const canPreview = Boolean((!gEnabled && state.authConfig?.previewAllowed) || (!gEnabled && state.previewAuthMode));
+  const showNotCfg = Boolean(state.authConfig && !gEnabled && !canPreview && authGateGooglePanelOpen);
+  document.getElementById('auth-gate-google-btn-wrap')?.classList.toggle('hidden', !gEnabled);
+  document.getElementById('btn-auth-gate-google-sync')?.classList.toggle('hidden', gEnabled);
+  document.getElementById('auth-gate-preview-form')?.classList.toggle('hidden', !canPreview || !authGateGooglePanelOpen);
+  document.getElementById('auth-gate-not-configured')?.classList.toggle('hidden', !showNotCfg);
+  const dividerEl = document.getElementById('auth-gate-divider-label');
+  if (dividerEl) {
+    dividerEl.textContent = t(state.lang, authGateMode === 'register' ? 'authOrRegisterWith' : 'authOrLoginWith');
+  }
+}
+
+function enforceAuthGate() {
+  syncAuthGateControls();
+  const gateEl = document.getElementById('screen-auth-gate');
+  const loginEl = document.getElementById('screen-login');
+  if (!isSignedInMember()) {
+    // Public portal: guests may browse every section freely; sign-in is requested only on reading/account actions.
+    if (hydratedAccountEmail || state.sessionActive) resetInMemoryAccountState('');
+    document.getElementById('screen-ledger')?.classList.add('hidden');
+    document.getElementById('screen-profile')?.classList.add('hidden');
+    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
+    if (state.screen !== 'login' || loginEl?.classList.contains('hidden')) {
+      hideGameChrome();
+      loginEl?.classList.remove('hidden', 'sati-screen-fade-out');
+      state.screen = 'login';
+      engine3D?.setRenderPaused?.(true);
+      ritualVeil?.showAmbient?.('login');
+      startPortalDustLoop();
+    }
+    if (authGateOpen) {
+      loadGoogleIdentityButtonIfReady();
+    } else {
+      gateEl?.classList.add('hidden');
+    }
+    return false;
+  }
+
+  if (authGateOpen) closeAuthGate({ viaSuccess: true, keepPending: true });
+  authGateGooglePanelOpen = false;
+  gateEl?.classList.add('hidden');
+  if (state.screen === 'login' && loginEl?.classList.contains('hidden')) {
+    loginEl?.classList.remove('hidden', 'sati-screen-fade-out');
+    startPortalDustLoop();
+  }
+  if (state.screen === 'login') hydrateSignedInAccountRecord();
+  return true;
+}
+
+let authGateOpen = false;
+let authGateHistoryPushPending = false;
+let pendingAuthAction = null;
+
+function recordAuthGateHistoryEntry() {
+  if (typeof window === 'undefined' || !window.history?.pushState) return;
+  const cur = window.history.state || {};
+  if (cur.modal === 'auth-gate') return;
+  const entry = { satiView: state.screen, modal: 'auth-gate' };
+  try {
+    if (cur.modal === 'portal-mobile-drawer') {
+      window.history.replaceState(entry, '', getCurrentUrlWithHash(getHashForView(state.screen)));
+    } else {
+      window.history.pushState(entry, '', getCurrentUrlWithHash(getHashForView(state.screen)));
+    }
+  } catch {
+    // ignore restricted history environments
+  }
+}
+
+function openAuthGate(onSuccess = null, { mode = 'login' } = {}) {
+  pendingAuthAction = typeof onSuccess === 'function' ? onSuccess : null;
+  closeMobileDrawer({ fromPopstate: true });
+  setAuthGateMode(mode);
+  authGateGooglePanelOpen = false;
+  syncAuthGateControls();
+  document.getElementById('auth-gate-reading-notice')?.classList.toggle('hidden', !pendingAuthAction);
+  const gateEl = document.getElementById('screen-auth-gate');
+  gateEl?.classList.remove('hidden');
+  if (gateEl) gateEl.scrollTop = 0;
+  const wasOpen = authGateOpen;
+  authGateOpen = true;
+  loadGoogleIdentityButtonIfReady();
+  if (!wasOpen) {
+    // Defer so any dialog closed by the caller finishes its own history cleanup first.
+    setTimeout(() => {
+      if (!authGateOpen) return;
+      if (ignoreNextPopstate > 0) {
+        authGateHistoryPushPending = true;
+      } else {
+        recordAuthGateHistoryEntry();
+      }
+    }, 0);
+  }
+  setTimeout(() => document.getElementById('input-auth-login-email')?.focus({ preventScroll: true }), 60);
+}
+
+function closeAuthGate({ fromPopstate = false, viaSuccess = false, keepPending = false } = {}) {
+  if (!keepPending) pendingAuthAction = null;
+  const wasOpen = authGateOpen;
+  authGateOpen = false;
+  authGateHistoryPushPending = false;
+  authGateGooglePanelOpen = false;
+  document.getElementById('screen-auth-gate')?.classList.add('hidden');
+  document.getElementById('auth-gate-reading-notice')?.classList.add('hidden');
+  if (!wasOpen || fromPopstate || isHandlingPopstate || typeof window === 'undefined') return;
+  if (window.history?.state?.modal !== 'auth-gate') return;
+  if (viaSuccess) {
+    try {
+      window.history.replaceState({ satiView: state.screen, modal: '' }, '', getCurrentUrlWithHash(getHashForView(state.screen)));
+    } catch {
+      // ignore restricted history environments
+    }
+    return;
+  }
+  ignoreNextPopstate += 1;
+  try { window.history.back(); } catch { ignoreNextPopstate = Math.max(0, ignoreNextPopstate - 1); }
+}
+
+async function completeAuthGateSuccess() {
+  const nextAction = pendingAuthAction;
+  pendingAuthAction = null;
+  closeAuthGate({ viaSuccess: true, keepPending: true });
+  closeModal('modal-auth');
+  enforceAuthGate();
+  try {
+    await hydrateSignedInAccountRecord();
+  } catch {
+    // hydration errors are non-fatal; the reading flow reloads account state itself
+  }
+  if (typeof nextAction === 'function' && isSignedInMember()) {
+    nextAction();
+  }
+}
+
+function persistAuthAccount(acct) {
+  state.authAccount = acct || null;
+  try {
+    if (acct && acct.email) {
+      window.localStorage?.setItem('sati_auth_account_v1', JSON.stringify(acct));
+    } else {
+      window.localStorage?.removeItem('sati_auth_account_v1');
+    }
+  } catch {
+    // ignore storage restriction
+  }
+}
+
+function hasCompleteNatalProfile(userObj) {
+  return Boolean(
+    userObj
+    && String(userObj.nickname || '').trim()
+    && Number.isFinite(Number(userObj.day)) && Number(userObj.day) >= 1
+    && Number.isFinite(Number(userObj.month)) && Number(userObj.month) >= 1
+    && Number.isFinite(Number(userObj.year)) && Number(userObj.year) >= 1
+  );
+}
+
+function syncHeroCtaForProfile(_userObj = state.user) {
+  // Hero and drawer instant 1-card buttons were removed per user request; keep hook for callers.
+}
+
+function syncAuthUI() {
+  const acct = state.authAccount;
+  const navLabel = document.getElementById('portal-auth-label');
+  if (navLabel) {
+    navLabel.textContent = acct?.email
+      ? (acct.name || acct.email.split('@')[0])
+      : t(state.lang, 'navAccountGuest');
+  }
+  const drawerAuthLabel = document.getElementById('drawer-auth-label');
+  if (drawerAuthLabel) {
+    drawerAuthLabel.textContent = acct?.email
+      ? (acct.name || acct.email.split('@')[0])
+      : t(state.lang, 'navAccountGuest');
+  }
+  const linkedBox = document.getElementById('auth-linked-box');
+  const linkedEmail = document.getElementById('auth-linked-email');
+  const linkedProv = document.getElementById('auth-linked-provider');
+  if (linkedBox) linkedBox.classList.toggle('hidden', !acct?.email);
+  if (linkedEmail && acct?.email) linkedEmail.textContent = acct.email;
+  if (linkedProv && acct?.email) {
+    linkedProv.textContent = getAuthProviderLabel(acct.provider, state.lang);
+  }
+
+  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
+  const gWrap = document.getElementById('auth-google-btn-wrap');
+  const notCfg = document.getElementById('auth-not-configured-note');
+  const prevForm = document.getElementById('auth-preview-form');
+  gWrap?.classList.toggle('hidden', !gEnabled || Boolean(acct?.email));
+  notCfg?.classList.toggle('hidden', gEnabled || Boolean(acct?.email));
+  const showPrev = Boolean((!gEnabled && state.authConfig?.previewAllowed) || state.previewAuthMode) && !acct?.email;
+  prevForm?.classList.toggle('hidden', !showPrev);
+  syncAuthGateControls();
+  if (authGateOpen) {
+    loadGoogleIdentityButtonIfReady();
+  }
+}
+
+let googleGsiLoaded = false;
+let googleGsiLoading = false;
+function loadGoogleIdentityButtonIfReady() {
+  const gEnabled = Boolean(state.authConfig?.googleEnabled && state.authConfig?.googleClientId);
+  if (!gEnabled) return;
+  const targets = [
+    document.getElementById('auth-gate-google-btn-wrap'),
+    document.getElementById('auth-google-btn-wrap')
+  ].filter((el) => el && !el.classList.contains('hidden'));
+  if (targets.length === 0) return;
+
+  const renderBtn = () => {
+    if (!window.google?.accounts?.id) return;
+    window.google.accounts.id.initialize({
+      client_id: state.authConfig.googleClientId,
+      callback: async (resp) => {
+        try {
+          const r = await fetch('/api/sati/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ credential: resp?.credential || '' })
+          });
+          const data = await r.json().catch(() => null);
+          if (!r.ok) {
+            if (data?.error === 'GMAIL_ONLY_REQUIRED') {
+              showToast(t(state.lang, 'authGateGmailOnlyError'));
+            }
+            return;
+          }
+          if (data?.user?.email) {
+            persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
+            syncAuthUI();
+            showToast(t(state.lang, 'authLinkedToast', data.user.email));
+            completeAuthGateSuccess();
+          }
+        } catch {
+          // ignore network error
+        }
+      }
+    });
+    targets.forEach((wrap) => {
+      wrap.innerHTML = '';
+      const responsiveWidth = Math.min(320, Math.max(240, Math.floor(wrap.clientWidth || 320)));
+      window.google.accounts.id.renderButton(wrap, {
+        theme: 'filled_black',
+        size: 'large',
+        shape: 'rectangular',
+        width: responsiveWidth
+      });
+    });
+  };
+  if (googleGsiLoaded && window.google?.accounts?.id) {
+    renderBtn();
+    return;
+  }
+  if (googleGsiLoading) return;
+  googleGsiLoading = true;
+  const s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.async = true;
+  s.defer = true;
+  s.onload = () => {
+    googleGsiLoading = false;
+    googleGsiLoaded = true;
+    renderBtn();
+  };
+  s.onerror = () => {
+    googleGsiLoading = false;
+  };
+  document.head.appendChild(s);
+}
+
+function openAuthModal() {
+  syncAuthUI();
+  openModal('modal-auth');
+  loadGoogleIdentityButtonIfReady();
+}
+
+function syncBirthTimePreviewUI() {
+  const input = document.getElementById('input-birthtime');
+  const clearBtn = document.getElementById('btn-clear-birthtime');
+  const previewEl = document.getElementById('birthtime-lagna-preview');
+  const clock = getExactBirthTimeFromInput();
+  clearBtn?.classList.toggle('hidden', !clock);
+  if (!previewEl) return;
+
+  const dRaw = parseInt(document.getElementById('input-day')?.value || '', 10);
+  const m = parseInt(document.getElementById('input-month')?.value || '', 10);
+  const yRaw = parseInt(document.getElementById('input-year')?.value || '', 10);
+  if (!clock || !Number.isFinite(dRaw) || !Number.isFinite(m) || !Number.isFinite(yRaw)) {
+    previewEl.classList.add('hidden');
+    previewEl.textContent = '';
+    return;
+  }
+  const gYear = yRaw > 2400 ? yRaw - 543 : yRaw;
+  const d = clampBirthDay(dRaw, m, gYear);
+  const tempUser = { day: d, month: m, year: gYear, birthTime: clock };
+  computeNatalProfile(tempUser);
+  const lagna = computeThaiSiderealLagna(tempUser, { lang: state.lang });
+  if (!lagna.available) {
+    previewEl.classList.add('hidden');
+    return;
+  }
+  const line = t(state.lang, 'birthTimePreviewPrefix', tempUser.dayName || '', lagna.summaryLabel);
+  previewEl.textContent = lagna.beforeDawnCutoff
+    ? `${line} — ${t(state.lang, 'birthTimePreDawnNote')}`
+    : line;
+  previewEl.classList.remove('hidden');
+}
+
 function syncWednesdayPeriodUI() {
   syncBirthdateDayBounds();
   const wrap = document.getElementById('wednesday-period-wrap');
+  const exactClock = getExactBirthTimeFromInput();
+  if (exactClock) {
+    state.user.birthTime = exactClock;
+    wrap?.classList.add('hidden');
+    syncBirthTimePreviewUI();
+    return;
+  }
+  syncBirthTimePreviewUI();
   if (!wrap) return;
   const isWed = isSelectedWednesdayFromInputs();
   wrap.classList.toggle('hidden', !isWed);
@@ -1959,6 +3683,14 @@ function applyLanguage(newLang) {
   syncQualityModeUI();
   syncEntryModeUI();
   syncWednesdayPeriodUI();
+  renderPortalArticlesGrid();
+  syncBillingUI();
+  renderBillingLists();
+  syncAuthUI();
+  if (state.screen === 'profile') {
+    populateProfileBirthdateSelectors();
+    renderProfileDashboard();
+  }
   const moodEl = document.getElementById('sati-mood-tag');
   if (moodEl) {
     moodEl.textContent = t(lang, state.currentMoodKey || 'moodIdle');
@@ -2009,9 +3741,17 @@ function getOrCreateDeviceAccountId() {
   }
 }
 
-async function handleSelectEmailAccount(email, defaultFullname, defaultNickname) {
+async function handleSelectEmailAccount(email, defaultFullname, defaultNickname, preferredMode = '') {
+  if (!isSignedInMember()) {
+    openAuthGate(() => handleSelectEmailAccount(getActiveAccountKey(), defaultFullname, defaultNickname, preferredMode));
+    return;
+  }
   state.user.email = email;
-  document.getElementById('ledger-email-tag').textContent = t(state.lang, 'ledgerDeviceBadge');
+  if (preferredMode === '3' || preferredMode === '10') {
+    state.entryStartMode = preferredMode;
+  }
+  const emailTag = document.getElementById('ledger-email-tag');
+  if (emailTag) emailTag.textContent = t(state.lang, 'ledgerDeviceBadge');
 
   let saved = await loadAccountState(email);
   let quick3AutoArchived = false;
@@ -2044,6 +3784,16 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
       document.getElementById('input-day').value = clampBirthDay(saved.user.day, saved.user.month, saved.user.year);
     }
     state.user.birthTime = saved.user.birthTime || '';
+    const btInput = document.getElementById('input-birthtime');
+    if (btInput) {
+      btInput.value = /^\d{1,2}:\d{2}$/.test(state.user.birthTime) && state.user.birthTime !== '12:00' && state.user.birthTime !== '20:00'
+        ? state.user.birthTime
+        : (/^\d{1,2}:\d{2}$/.test(state.user.birthTime) && saved.user.birthTimeExact ? state.user.birthTime : '');
+    }
+    if (saved.billing && typeof saved.billing === 'object') {
+      state.billing = normalizeBillingAccount(saved.billing);
+      syncBillingUI();
+    }
 
     const savedNatal = hydrateDeckCards(saved.savedNatalCards || saved.natalCards || []);
     const archives = Array.isArray(saved.sessionArchives) ? saved.sessionArchives : [];
@@ -2100,25 +3850,67 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname)
       birthCardCore: ''
     };
     state.savedNatalCards = [];
+    state.natalCards = [];
+    state.natalCompleted = false;
     state.sessionArchives = [];
     document.getElementById('input-fullname').value = defaultFullname;
     document.getElementById('input-nickname').value = defaultNickname;
     document.getElementById('input-day').value = '';
     document.getElementById('input-month').value = '';
     document.getElementById('input-year').value = '';
+    const btInput = document.getElementById('input-birthtime');
+    if (btInput) btInput.value = '';
     resumeBanner.classList.add('hidden');
     returningBox?.classList.add('hidden');
     if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
   }
 
   const wasInGame = state.screen === 'game';
+  const savedUserForSummary = hasCompleteNatalProfile(saved?.user) ? saved.user : (hasCompleteNatalProfile(state.user) ? state.user : null);
+  const personalFieldsEl = document.getElementById('ledger-personal-fields');
+  const summaryCardEl = document.getElementById('ledger-profile-summary-card');
+  const summaryTextEl = document.getElementById('ledger-profile-summary-text');
+  const ledgerTitleEl = document.getElementById('ledger-title');
+  if (savedUserForSummary) {
+    const tempProfile = { ...savedUserForSummary };
+    computeNatalProfile(tempProfile);
+    const nickInputEl = document.getElementById('input-nickname');
+    const fullInputEl = document.getElementById('input-fullname');
+    const dayInputEl = document.getElementById('input-day');
+    const monthInputEl = document.getElementById('input-month');
+    const yearInputEl = document.getElementById('input-year');
+    if (nickInputEl && !nickInputEl.value) nickInputEl.value = savedUserForSummary.nickname || '';
+    if (fullInputEl && !fullInputEl.value) fullInputEl.value = savedUserForSummary.fullname || '';
+    if (dayInputEl && !dayInputEl.value && savedUserForSummary.day) dayInputEl.value = String(savedUserForSummary.day);
+    if (monthInputEl && !monthInputEl.value && savedUserForSummary.month) monthInputEl.value = String(savedUserForSummary.month);
+    if (yearInputEl && !yearInputEl.value && savedUserForSummary.year) yearInputEl.value = String(savedUserForSummary.year);
+    const lagna = computeThaiSiderealLagna(tempProfile, { lang: state.lang });
+    const parts = [tempProfile.nickname || '', tempProfile.dayName || ''];
+    if (lagna.available) parts.push(lagna.summaryLabel);
+    if (summaryTextEl) summaryTextEl.textContent = parts.filter(Boolean).join(' · ');
+    summaryCardEl?.classList.remove('hidden');
+    personalFieldsEl?.classList.add('hidden');
+    if (ledgerTitleEl) ledgerTitleEl.textContent = t(state.lang, 'ledgerReadyTitle');
+    if (submitBtn) submitBtn.textContent = t(state.lang, 'ledgerConfirmEnterBtn');
+  } else {
+    summaryCardEl?.classList.add('hidden');
+    personalFieldsEl?.classList.remove('hidden');
+    if (ledgerTitleEl) ledgerTitleEl.textContent = t(state.lang, 'ledgerTitle');
+    if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
+  }
+  syncHeroCtaForProfile(savedUserForSummary || state.user);
   syncWednesdayPeriodUI();
   syncEntryModeUI();
-  document.getElementById('screen-login').classList.add('hidden');
+  if (wasInGame) {
+    hideGameChrome();
+    document.getElementById('screen-login')?.classList.remove('hidden', 'sati-screen-fade-out');
+  }
+  document.getElementById('screen-profile')?.classList.add('hidden');
   document.getElementById('screen-ledger').classList.remove('hidden');
   document.getElementById('screen-ledger').classList.remove('sati-screen-fade-out');
-  document.getElementById('pregame-lang-bar')?.classList.remove('sati-screen-fade-out');
+  document.getElementById('pregame-lang-bar')?.classList.add('hidden');
   state.screen = 'ledger';
+  pushSatiNavState('ledger', '');
   ritualVeil?.showAmbient?.('ledger', { fadeIn: wasInGame });
   if (pregamePauseTimer) {
     clearTimeout(pregamePauseTimer);
@@ -2159,13 +3951,58 @@ function syncVisualViewportHeight() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  ensureStorageEpochReset();
   syncVisualViewportHeight();
   setupDialogLightDismissFallback();
   populateBirthdateSelectors();
   initInAppBrowserBanner();
   state.growthAttribution = parseGrowthAttribution();
-  state.dailyStreakCount = readDailyReadingStreak();
+  state.authAccount = readSavedAuthAccount();
+  state.dailyStreakCount = isSignedInMember() ? readDailyReadingStreak(getActiveAccountKey()) : 0;
+  try {
+    const qp = new URLSearchParams(window.location?.search || '');
+    state.previewBillingMode = qp.get('previewBilling') === '1';
+    state.previewAuthMode = qp.get('previewAuth') === '1';
+  } catch {
+    state.previewBillingMode = false;
+    state.previewAuthMode = false;
+  }
   applyLanguage(state.lang);
+  setAuthGateMode(authGateMode);
+  try {
+    const qpRef = new URLSearchParams(window.location?.search || '').get('ref') || '';
+    const refInput = document.getElementById('input-auth-reg-ref');
+    if (qpRef && refInput && !refInput.value) refInput.value = qpRef.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  } catch {
+    // ignore URL parse error
+  }
+  try {
+    window.history?.replaceState?.({ satiView: 'login', modal: '' }, '', getCurrentUrlWithHash(''));
+  } catch {
+    // ignore history restriction
+  }
+  bindDialogHistoryCleanup();
+  initPortalPolish();
+  enforceAuthGate();
+  fetch('/api/sati/billing/config')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((cfg) => {
+      if (cfg && cfg.ok) {
+        state.billingConfig = cfg;
+        syncBillingUI();
+      }
+    })
+    .catch(() => {});
+  fetch('/api/sati/auth/config')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((cfg) => {
+      if (cfg && cfg.ok) {
+        state.authConfig = cfg;
+        syncAuthUI();
+        enforceAuthGate();
+      }
+    })
+    .catch(() => {});
   trackGrowthEvent('page_view');
   try {
     if (window.localStorage?.getItem(VISITED_BEFORE_STORAGE_KEY)) {
@@ -2257,6 +4094,452 @@ window.addEventListener('DOMContentLoaded', () => {
   engine3D?.setRenderPaused?.(true);
   syncMuteUI();
 
+  const openLedgerFromPortal = (preferredMode = '') => {
+    if (!isSignedInMember()) {
+      SoundFX.init();
+      SoundFX.playPick();
+      openAuthGate(() => openLedgerFromPortal(preferredMode));
+      return;
+    }
+    SoundFX.init();
+    SoundFX.playPick();
+    trackGrowthEvent('start_click');
+    handleSelectEmailAccount(getActiveAccountKey(), '', '', preferredMode);
+  };
+
+  // Portal Navbar & Lower Sections Wiring
+  document.getElementById('btn-portal-mute')?.addEventListener('click', () => {
+    SoundFX.init();
+    SoundFX.muted = !SoundFX.muted;
+    syncMuteUI();
+    if (!SoundFX.muted) SoundFX.playPick();
+  });
+  document.getElementById('btn-drawer-mute')?.addEventListener('click', () => {
+    SoundFX.init();
+    SoundFX.muted = !SoundFX.muted;
+    syncMuteUI();
+    if (!SoundFX.muted) SoundFX.playPick();
+  });
+  document.getElementById('btn-portal-menu')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    if (isMobileDrawerOpen()) closeMobileDrawer();
+    else openMobileDrawer();
+  });
+  document.getElementById('btn-portal-drawer-close')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    closeMobileDrawer();
+  });
+  document.getElementById('portal-drawer-backdrop')?.addEventListener('click', () => closeMobileDrawer());
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isMobileDrawerOpen()) closeMobileDrawer();
+  });
+  document.querySelectorAll('[data-drawer-anchor]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = btn.getAttribute('data-drawer-anchor') || '';
+      closeMobileDrawer({ fromPopstate: true });
+      if (typeof window !== 'undefined' && window.history?.state?.modal === 'portal-mobile-drawer') {
+        try { window.history.replaceState({ satiView: 'login', modal: '' }, '', getCurrentUrlWithHash('')); } catch { /* ignore */ }
+      }
+      if (sel) {
+        setTimeout(() => {
+          document.querySelector(sel)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 60);
+      }
+    });
+  });
+  document.getElementById('btn-drawer-auth')?.addEventListener('click', () => {
+    closeMobileDrawer({ fromPopstate: true });
+    SoundFX.playPick();
+    if (isSignedInMember()) openProfileScreen('overview');
+    else openAuthGate(null);
+  });
+  document.getElementById('btn-drawer-enter-room')?.addEventListener('click', () => {
+    closeMobileDrawer({ fromPopstate: true });
+    openLedgerFromPortal('');
+  });
+  document.getElementById('btn-nav-enter-room-mobile')?.addEventListener('click', () => openLedgerFromPortal(''));
+  document.getElementById('btn-portal-auth')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    if (isSignedInMember()) openProfileScreen('overview');
+    else openAuthGate(null);
+  });
+  document.getElementById('btn-ledger-edit-profile')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    document.getElementById('screen-ledger')?.classList.add('hidden');
+    openProfileScreen('overview');
+  });
+  document.getElementById('screen-ledger')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      SoundFX.playPick();
+      returnToLoginPortal();
+    }
+  });
+  document.getElementById('btn-settings-open-profile')?.addEventListener('click', () => {
+    closeModal('modal-settings');
+    openProfileScreen('overview');
+  });
+  document.getElementById('btn-auth-open-guest-profile')?.addEventListener('click', () => {
+    closeModal('modal-auth');
+    openProfileScreen('overview');
+  });
+  document.getElementById('btn-ledger-back')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    returnToLoginPortal();
+  });
+  document.getElementById('btn-profile-back')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    if (profileReturnScreen === 'game' && state.sessionActive) {
+      returnFromProfileToGame();
+    } else {
+      returnToLoginPortal();
+    }
+  });
+  document.getElementById('btn-profile-enter-room')?.addEventListener('click', () => {
+    if (profileReturnScreen === 'game' && state.sessionActive) {
+      returnFromProfileToGame();
+    } else {
+      openLedgerFromPortal('');
+    }
+  });
+  document.querySelectorAll('.profile-tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      SoundFX.playPick();
+      setProfileTab(btn.dataset.profileTab || 'overview', { scroll: true });
+    });
+  });
+  ['profile-input-day', 'profile-input-month', 'profile-input-year', 'profile-input-birthtime'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', syncProfileBirthTimePreview);
+    document.getElementById(id)?.addEventListener('input', syncProfileBirthTimePreview);
+  });
+  document.getElementById('profile-natal-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const nick = document.getElementById('profile-input-nickname')?.value.trim() || '';
+    const full = document.getElementById('profile-input-fullname')?.value.trim() || '';
+    const m = parseInt(document.getElementById('profile-input-month')?.value || '', 10);
+    const y = parseInt(document.getElementById('profile-input-year')?.value || '', 10);
+    const dRaw = parseInt(document.getElementById('profile-input-day')?.value || '', 10);
+    const clock = String(document.getElementById('profile-input-birthtime')?.value || '').trim();
+    if (!nick || !dRaw || !m || !y) {
+      showToast(t(state.lang, 'profileNatalInvalidToast'));
+      return;
+    }
+    const gYear = y > 2400 ? y - 543 : y;
+    const d = clampBirthDay(dRaw, m, gYear);
+    const acctKey = getActiveAccountKey();
+    const updatedUser = {
+      ...(profileCachedRecord?.user || state.user || {}),
+      email: acctKey,
+      nickname: nick,
+      fullname: full,
+      day: d,
+      month: m,
+      year: y,
+      birthTime: /^\d{1,2}:\d{2}$/.test(clock) ? clock : '',
+      birthTimeExact: /^\d{1,2}:\d{2}$/.test(clock)
+    };
+    computeNatalProfile(updatedUser);
+    state.user = updatedUser;
+    const nextRec = {
+      ...(profileCachedRecord || buildStoragePayload(state)),
+      user: updatedUser
+    };
+    profileCachedRecord = nextRec;
+    await saveRawAccountRecord(acctKey, nextRec);
+    pendingSavedRecord = nextRec;
+    syncHeroCtaForProfile(updatedUser);
+    renderProfileDashboard();
+    showToast(t(state.lang, 'profileNatalSavedToast'));
+  });
+  document.getElementById('btn-profile-open-billing')?.addEventListener('click', () => {
+    if (!getEffectiveBillingEnabled()) return;
+    openBillingModal('topup');
+  });
+  document.getElementById('btn-profile-support')?.addEventListener('click', () => openSupportModal('profile'));
+  document.getElementById('btn-profile-open-auth')?.addEventListener('click', () => openAuthModal());
+  document.getElementById('btn-profile-signout')?.addEventListener('click', () => {
+    try { window.google?.accounts?.id?.disableAutoSelect?.(); } catch { /* ignore */ }
+    persistAuthAccount(null);
+    resetInMemoryAccountState('');
+    closeModal('modal-auth');
+    syncAuthUI();
+    enforceAuthGate();
+    showToast(t(state.lang, 'authSignedOutToast'));
+  });
+  document.getElementById('btn-profile-privacy')?.addEventListener('click', () => openPrivacyModal('profile'));
+  document.getElementById('btn-nav-enter-room')?.addEventListener('click', () => openLedgerFromPortal(''));
+  document.getElementById('btn-portal-scroll-down')?.addEventListener('click', () => {
+    document.getElementById('portal-services')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  document.querySelectorAll('.portal-anchor').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      const href = link.getAttribute('href') || '';
+      if (href.startsWith('#')) {
+        const target = document.querySelector(href);
+        if (target) {
+          e.preventDefault();
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
+  });
+  document.querySelectorAll('[data-portal-action]').forEach((btn) => {
+    btn.addEventListener('click', () => openLedgerFromPortal(''));
+  });
+  document.getElementById('btn-portal-credit-dec')?.addEventListener('click', () => {
+    if (!getEffectiveBillingEnabled()) return;
+    SoundFX.playPick();
+    syncPortalCreditCalculator(selectedTopUpCredits - 1);
+  });
+  document.getElementById('btn-portal-credit-inc')?.addEventListener('click', () => {
+    if (!getEffectiveBillingEnabled()) return;
+    SoundFX.playPick();
+    syncPortalCreditCalculator(selectedTopUpCredits + 1);
+  });
+  document.getElementById('input-portal-credit-qty')?.addEventListener('input', (e) => {
+    if (!getEffectiveBillingEnabled()) return;
+    syncPortalCreditCalculator(e.target?.value);
+  });
+  document.getElementById('input-portal-credit-qty')?.addEventListener('change', (e) => {
+    if (!getEffectiveBillingEnabled()) return;
+    syncPortalCreditCalculator(e.target?.value);
+  });
+  document.querySelectorAll('[data-portal-credit-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!getEffectiveBillingEnabled()) return;
+      SoundFX.playPick();
+      syncPortalCreditCalculator(btn.getAttribute('data-portal-credit-preset'));
+    });
+  });
+  document.getElementById('btn-pricing-credit-cta')?.addEventListener('click', () => {
+    if (!getEffectiveBillingEnabled()) return;
+    openBillingModal('topup');
+  });
+  document.querySelectorAll('[data-sub-plan]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!getEffectiveBillingEnabled()) return;
+      openBillingModal('sub');
+    });
+  });
+  document.getElementById('btn-article-start-reading')?.addEventListener('click', () => {
+    closeModal('modal-article');
+    openLedgerFromPortal('');
+  });
+  document.getElementById('hud-billing-pill')?.addEventListener('click', () => {
+    if (!getEffectiveBillingEnabled()) return;
+    openBillingModal('topup');
+  });
+  document.getElementById('btn-billing-tab-topup')?.addEventListener('click', () => {
+    activeBillingTab = 'topup';
+    renderBillingLists();
+  });
+  document.getElementById('btn-billing-tab-sub')?.addEventListener('click', () => {
+    activeBillingTab = 'sub';
+    renderBillingLists();
+  });
+  document.getElementById('btn-billing-reset-preview')?.addEventListener('click', () => {
+    performPreviewBillingAction('reset');
+  });
+  document.getElementById('btn-auth-signout')?.addEventListener('click', () => {
+    try { window.google?.accounts?.id?.disableAutoSelect?.(); } catch { /* ignore */ }
+    persistAuthAccount(null);
+    resetInMemoryAccountState('');
+    closeModal('modal-auth');
+    syncAuthUI();
+    enforceAuthGate();
+    showToast(t(state.lang, 'authSignedOutToast'));
+  });
+  document.getElementById('btn-auth-gate-privacy')?.addEventListener('click', () => openPrivacyModal('login'));
+  document.getElementById('btn-auth-gate-close')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    closeAuthGate();
+  });
+  document.getElementById('screen-auth-gate')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeAuthGate();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && authGateOpen && !document.querySelector('dialog[open]')) {
+      closeAuthGate();
+    }
+  });
+  document.getElementById('btn-switch-to-register')?.addEventListener('click', () => setAuthGateMode('register'));
+  document.getElementById('btn-switch-to-login')?.addEventListener('click', () => setAuthGateMode('login'));
+  document.getElementById('btn-auth-forgot-password')?.addEventListener('click', () => {
+    document.getElementById('auth-forgot-note')?.classList.toggle('hidden');
+  });
+  document.querySelectorAll('.auth-pw-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.getAttribute('data-pw-target') || '';
+      const input = targetId ? document.getElementById(targetId) : null;
+      if (!input) return;
+      input.type = input.type === 'password' ? 'text' : 'password';
+    });
+  });
+  document.getElementById('btn-auth-gate-google-sync')?.addEventListener('click', () => {
+    authGateGooglePanelOpen = !authGateGooglePanelOpen;
+    syncAuthGateControls();
+    if (authGateGooglePanelOpen) {
+      document.getElementById('input-auth-gate-email')?.focus();
+    }
+  });
+  document.getElementById('auth-gate-login-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.getElementById('auth-login-error')?.classList.add('hidden');
+    const emailEl = document.getElementById('input-auth-login-email');
+    const pwEl = document.getElementById('input-auth-login-password');
+    const emailVal = emailEl?.value.trim() || '';
+    const pwVal = String(pwEl?.value || '');
+    if (!emailVal || !EMAIL_RE.test(emailVal)) {
+      const msg = t(state.lang, 'authInvalidEmailToast');
+      showAuthGateInlineError('auth-login-error', msg);
+      return;
+    }
+    if (!pwVal) {
+      const msg = t(state.lang, 'authErrInvalidCreds');
+      showAuthGateInlineError('auth-login-error', msg);
+      return;
+    }
+    try {
+      const r = await fetch('/api/sati/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailVal, password: pwVal })
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        const key = data?.error === 'RATE_LIMITED' ? 'authErrRateLimited' : 'authErrInvalidCreds';
+        showAuthGateInlineError('auth-login-error', t(state.lang, key));
+        return;
+      }
+      if (data?.user?.email) {
+        persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
+        if (pwEl) pwEl.value = '';
+        syncAuthUI();
+        showToast(t(state.lang, 'authLinkedToast', data.user.email));
+        completeAuthGateSuccess();
+      }
+    } catch {
+      showAuthGateInlineError('auth-login-error', t(state.lang, 'authErrInvalidCreds'));
+    }
+  });
+  document.getElementById('auth-gate-register-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    document.getElementById('auth-register-error')?.classList.add('hidden');
+    const emailEl = document.getElementById('input-auth-reg-email');
+    const pwEl = document.getElementById('input-auth-reg-password');
+    const cfEl = document.getElementById('input-auth-reg-confirm');
+    const refEl = document.getElementById('input-auth-reg-ref');
+    const termsOk = Boolean(document.getElementById('chk-auth-reg-terms')?.checked);
+    const ageOk = Boolean(document.getElementById('chk-auth-reg-age')?.checked);
+    const marketingOk = Boolean(document.getElementById('chk-auth-reg-marketing')?.checked);
+    const emailVal = emailEl?.value.trim() || '';
+    const pwVal = String(pwEl?.value || '');
+    const cfVal = String(cfEl?.value || '');
+    const refVal = refEl?.value.trim() || '';
+    if (!emailVal || !EMAIL_RE.test(emailVal)) {
+      showAuthGateInlineError('auth-register-error', t(state.lang, 'authInvalidEmailToast'));
+      return;
+    }
+    if (pwVal.length < 8) {
+      showAuthGateInlineError('auth-register-error', t(state.lang, 'authErrWeakPassword'));
+      return;
+    }
+    if (pwVal !== cfVal) {
+      showAuthGateInlineError('auth-register-error', t(state.lang, 'authErrPasswordMismatch'));
+      return;
+    }
+    if (!termsOk || !ageOk) {
+      showAuthGateInlineError('auth-register-error', t(state.lang, 'authErrConsentRequired'));
+      return;
+    }
+    try {
+      const r = await fetch('/api/sati/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailVal,
+          password: pwVal,
+          confirmPassword: cfVal,
+          referralCode: refVal,
+          termsAccepted: termsOk,
+          ageConfirmed: ageOk,
+          marketingConsent: marketingOk
+        })
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        const errMap = {
+          INVALID_EMAIL: 'authInvalidEmailToast',
+          WEAK_PASSWORD: 'authErrWeakPassword',
+          PASSWORD_MISMATCH: 'authErrPasswordMismatch',
+          CONSENT_REQUIRED: 'authErrConsentRequired',
+          EMAIL_ALREADY_EXISTS: 'authErrEmailExists',
+          RATE_LIMITED: 'authErrRateLimited'
+        };
+        showAuthGateInlineError('auth-register-error', t(state.lang, errMap[data?.error] || 'authErrInvalidCreds'));
+        return;
+      }
+      if (data?.user?.email) {
+        persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
+        if (pwEl) pwEl.value = '';
+        if (cfEl) cfEl.value = '';
+        syncAuthUI();
+        showToast(t(state.lang, 'authRegisteredToast', data.user.email));
+        completeAuthGateSuccess();
+      }
+    } catch {
+      showAuthGateInlineError('auth-register-error', t(state.lang, 'authErrInvalidCreds'));
+    }
+  });
+  const submitPreviewGmailLogin = async (emailEl, nameEl) => {
+    const emailVal = emailEl?.value.trim() || '';
+    const nameVal = nameEl?.value.trim() || '';
+    if (!emailVal || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailVal)) {
+      showToast(t(state.lang, 'authInvalidEmailToast'));
+      return;
+    }
+    if (!GMAIL_RE.test(emailVal)) {
+      showToast(t(state.lang, 'authGateGmailOnlyError'));
+      return;
+    }
+    try {
+      const r = await fetch('/api/sati/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ previewMode: true, email: emailVal, name: nameVal })
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        if (data?.error === 'GMAIL_ONLY_REQUIRED') showToast(t(state.lang, 'authGateGmailOnlyError'));
+        else showToast(t(state.lang, 'authInvalidEmailToast'));
+        return;
+      }
+      if (data?.user?.email) {
+        persistAuthAccount({ ...data.user, authToken: data.authToken || '' });
+        if (emailEl) emailEl.value = '';
+        if (nameEl) nameEl.value = '';
+        syncAuthUI();
+        showToast(t(state.lang, 'authLinkedToast', data.user.email));
+        completeAuthGateSuccess();
+      }
+    } catch {
+      // ignore network error
+    }
+  };
+  document.getElementById('auth-gate-preview-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submitPreviewGmailLogin(
+      document.getElementById('input-auth-gate-email'),
+      document.getElementById('input-auth-gate-name')
+    );
+  });
+  document.getElementById('auth-preview-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submitPreviewGmailLogin(
+      document.getElementById('input-auth-preview-email'),
+      document.getElementById('input-auth-preview-name')
+    );
+  });
+
   // Pre-Game Sound Mute Toggle (synced with Settings Modal mute button)
   document.getElementById('btn-pregame-mute')?.addEventListener('click', () => {
     SoundFX.init();
@@ -2270,78 +4553,7 @@ window.addEventListener('DOMContentLoaded', () => {
     SoundFX.init();
     SoundFX.playPick();
     trackGrowthEvent('start_click');
-    handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
-  });
-
-  // Zero-Form Instant 1-Card Try from Login Screen
-  document.getElementById('btn-instant-try-1')?.addEventListener('click', () => {
-    if (isRitualRunning) return;
-    SoundFX.init();
-    SoundFX.playPick();
-    triggerHaptic(14);
-    trackGrowthEvent('instant_try_start');
-
-    const guestNick = state.lang === 'en' ? 'my friend' : state.lang === 'zh' ? '朋友' : 'เพื่อน';
-    state.isGuestInstantTry = true;
-    state.sessionMode = 'quick3';
-    state.sessionActive = false;
-    state.activeSessionId = '';
-    state.user = {
-      email: '',
-      fullname: '',
-      nickname: guestNick,
-      day: null,
-      month: null,
-      year: null,
-      birthTime: '',
-      dayName: '',
-      element: '',
-      thaksaStrength: '',
-      lifePath: 9,
-      birthCard: '',
-      birthCardCore: ''
-    };
-    state.hasRolledPrompt = false;
-    state.randomPromptMenuOpen = false;
-    state.natalCompleted = false;
-    state.natalCards = [];
-    resetSessionRuntimeState();
-    state.discardPile = [];
-    state.chatHistory = [];
-    state.deckNumber = 1;
-    state.deckResetAtIndex = 0;
-    state.deckCarryoverSummary = '';
-
-    const chatInputEl = document.getElementById('chat-input');
-    if (chatInputEl) {
-      chatInputEl.value = '';
-      autoResizeChatInput(chatInputEl);
-    }
-
-    state.remainingDeck = applyReversedOrientation(shuffleArray(buildFullDeck78()), {
-      enabled: state.allowReversedCards !== false
-    });
-
-    enterSanctuaryWithRitual({
-      quickResume: false,
-      prepareTable: () => {
-        engine3D.clearDiscardPile3D?.();
-        updateHUD();
-      },
-      afterReveal: () => {
-        state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
-        startShuffleAndFan(() => {
-          state.pendingDrawQuestion = t(state.lang, 'instantTryDefaultQ');
-          enterPickingPhase(1, 'instant1');
-          setSatiDialogue(
-            t(state.lang, 'instantTryGreeting', state.user.nickname),
-            'moodWaitPick',
-            false,
-            false
-          );
-        });
-      }
-    });
+    handleSelectEmailAccount(getActiveAccountKey(), '', '');
   });
 
   // Upgrade Guest Instant-Try Session into Full Birthdate / Thaksa Ledger
@@ -2368,13 +4580,13 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('clean-mode-bar')?.classList.add('hidden');
     document.getElementById('pregame-lang-bar')?.classList.remove('hidden');
 
-    handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
+    handleSelectEmailAccount(getActiveAccountKey(), '', '');
   });
 
   document.getElementById('btn-welcome-confirm')?.addEventListener('click', () => {
     SoundFX.playPick();
     closeModal('modal-welcome-intro');
-    handleSelectEmailAccount(getOrCreateDeviceAccountId(), '', '');
+    handleSelectEmailAccount(getActiveAccountKey(), '', '');
   });
 
   // Resume existing saved deck session (only if mid-session without clicking Exit Table)
@@ -2499,13 +4711,20 @@ window.addEventListener('DOMContentLoaded', () => {
     } else if (state.user.day && state.user.month && state.user.year) {
       state.user.day = clampBirthDay(state.user.day, state.user.month, state.user.year);
     }
-    state.user.birthTime = isSelectedWednesdayFromInputs()
-      ? (currentWedBirthTime === '20:00' || currentWedBirthTime === 'night'
-          ? '20:00'
-          : (currentWedBirthTime === '12:00'
-              ? '12:00'
-              : (saved?.user?.birthTime === '20:00' || saved?.user?.birthTime === 'night' ? '20:00' : '12:00')))
-      : '';
+    const exactClock = getExactBirthTimeFromInput();
+    if (exactClock) {
+      state.user.birthTime = exactClock;
+      state.user.birthTimeExact = true;
+    } else {
+      state.user.birthTimeExact = false;
+      state.user.birthTime = isSelectedWednesdayFromInputs()
+        ? (currentWedBirthTime === '20:00' || currentWedBirthTime === 'night'
+            ? '20:00'
+            : (currentWedBirthTime === '12:00'
+                ? '12:00'
+                : (saved?.user?.birthTime === '20:00' || saved?.user?.birthTime === 'night' ? '20:00' : '12:00')))
+        : '';
+    }
     computeNatalProfile(state.user);
 
     state.deckNumber = 1;
@@ -2580,17 +4799,19 @@ window.addEventListener('DOMContentLoaded', () => {
     triggerHaptic(16);
     state.isGuestInstantTry = false;
     trackGrowthEvent('ledger_submit', { entryType: 'quick_daily_3' });
+    const exactClockQ3 = getExactBirthTimeFromInput();
     const wedBirthTime = isSelectedWednesdayFromInputs()
       ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
       : '';
     if (saved?.user) Object.assign(state.user, saved.user);
-    state.user.email = state.user.email || getOrCreateDeviceAccountId();
+    state.user.email = getActiveAccountKey();
     state.user.nickname = nick;
     state.user.fullname = full;
     state.user.day = day;
     state.user.month = month;
     state.user.year = year;
-    state.user.birthTime = wedBirthTime;
+    state.user.birthTime = exactClockQ3 || wedBirthTime;
+    state.user.birthTimeExact = Boolean(exactClockQ3);
     computeNatalProfile(state.user);
 
     state.entryStartMode = '3';
@@ -2661,9 +4882,11 @@ window.addEventListener('DOMContentLoaded', () => {
     state.user.month = parseInt(document.getElementById('input-month').value, 10);
     state.user.year = parseInt(document.getElementById('input-year').value, 10);
     state.user.day = clampBirthDay(document.getElementById('input-day').value, state.user.month, state.user.year);
-    state.user.birthTime = isSelectedWednesdayFromInputs()
+    const exactClockLedger = getExactBirthTimeFromInput();
+    state.user.birthTime = exactClockLedger || (isSelectedWednesdayFromInputs()
       ? (state.user.birthTime === '20:00' || state.user.birthTime === 'night' ? '20:00' : '12:00')
-      : '';
+      : '');
+    state.user.birthTimeExact = Boolean(exactClockLedger);
     computeNatalProfile(state.user);
 
     const prevSaved = pendingSavedRecord;
@@ -2837,6 +5060,17 @@ window.addEventListener('DOMContentLoaded', () => {
   ['input-day', 'input-month', 'input-year'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', syncWednesdayPeriodUI);
   });
+  ['input', 'change'].forEach((evt) => {
+    document.getElementById('input-birthtime')?.addEventListener(evt, syncWednesdayPeriodUI);
+  });
+  document.getElementById('btn-clear-birthtime')?.addEventListener('click', () => {
+    SoundFX.playPick();
+    const bt = document.getElementById('input-birthtime');
+    if (bt) bt.value = '';
+    state.user.birthTime = '';
+    state.user.birthTimeExact = false;
+    syncWednesdayPeriodUI();
+  });
   document.getElementById('btn-wed-day')?.addEventListener('click', () => {
     SoundFX.playPick();
     state.user.birthTime = '12:00';
@@ -2865,6 +5099,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const presetInfo = getSpread3PresetInfo(presetId, state.lang);
     state.activeSpreadPreset = presetInfo.id;
     const trimmedRawQ = String(rawQ || '').trim();
+    if (!tryChargeBillingForSpread('spread3')) return;
     const cleanQ = trimmedRawQ || presetInfo.defaultQ;
     const pNew = detectTopicAndIntent(cleanQ, state.lastTopic);
     state.pendingDrawTopic = pNew.subDomain && pNew.subDomain !== 'general' ? pNew.subDomain : pNew.topic;
@@ -2910,6 +5145,7 @@ window.addEventListener('DOMContentLoaded', () => {
         document.getElementById('btn-reshuffle')?.classList.remove('hidden');
         return;
       }
+      if (!tryChargeBillingForSpread('natal10Initial')) return;
       SoundFX.playPick();
       state.activeSpreadMode = 'natal10';
       enterPickingPhase(10, 'initial');
@@ -2921,6 +5157,7 @@ window.addEventListener('DOMContentLoaded', () => {
       document.getElementById('btn-reshuffle')?.classList.remove('hidden');
       return;
     }
+    if (!tryChargeBillingForSpread('spread10')) return;
     const chatInputEl = document.getElementById('chat-input');
     const typedQ = chatInputEl?.value.trim() || '';
     const cleanQ = typedQ || t(state.lang, 'defaultFuture10Q');
@@ -3136,10 +5373,11 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('sati-speech-wrap').classList.add('hidden');
     document.getElementById('game-footer').classList.add('hidden');
     document.getElementById('clean-mode-bar').classList.add('hidden');
-    document.getElementById('pregame-lang-bar')?.classList.remove('hidden');
+    document.getElementById('pregame-lang-bar')?.classList.add('hidden');
 
-    showToast(t(state.lang, 'toastSessionSavedExit'));
-    await handleSelectEmailAccount(state.user.email || getOrCreateDeviceAccountId(), state.user.fullname, state.user.nickname);
+    syncHeroCtaForProfile(state.user);
+    returnToLoginPortal();
+    showToast(t(state.lang, 'toastSessionSavedHome'));
   });
 
   // Chat Form Submit (Free unlimited reading via Backend Proxy + Thaksa Fallback)
@@ -3148,6 +5386,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const input = document.getElementById('chat-input');
     const q = input.value.trim();
     if (!q || state.isThinking) return;
+    if (!tryChargeBillingForSpread('followUp')) return;
 
     appendHistory(state.user.nickname, q, 'user');
     input.value = '';
@@ -3217,6 +5456,7 @@ window.addEventListener('DOMContentLoaded', () => {
     renderSmartPromptChips();
     setSatiDialogue(t(state.lang, 'loadingQuestionDialogue', state.user.nickname), 'moodLoadingThink', false, true);
     const streamCtrl = createSatiStreamHandler('moodLoadingThink');
+    const readingTier = resolveReadingTier(state.billing, { enabled: getEffectiveBillingEnabled() });
     const reply = await requestSatiReading(state, q, refCards, false, {
       isFuture10: isActiveFuture10,
       ...(isActiveFuture10 ? { spreadPositions: getLocalizedFuture10Positions(state.lang) } : {}),
@@ -3224,6 +5464,7 @@ window.addEventListener('DOMContentLoaded', () => {
       topicSwitchedFrom,
       isSameSpreadFollowUp,
       sameSpreadFollowUpDepth: state.sameSpreadFollowUpCount,
+      readingTier,
       onChunk: streamCtrl.onChunk
     });
     streamCtrl.stop();
@@ -3249,6 +5490,11 @@ window.addEventListener('DOMContentLoaded', () => {
   // Full-Table Clean View
   function setCleanTableMode(clean) {
     state.uiHidden = clean;
+    if (state.screen !== 'game') {
+      document.getElementById('game-footer')?.classList.add('hidden');
+      document.getElementById('clean-mode-bar')?.classList.add('hidden');
+      return;
+    }
     document.getElementById('top-ui-group').classList.toggle('hidden', clean);
     document.getElementById('game-footer').classList.toggle('hidden', clean);
     document.getElementById('clean-mode-bar').classList.toggle('hidden', !clean);
@@ -4404,6 +6650,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btn-feedback-open')?.addEventListener('click', () => openFeedbackModal());
+  document.getElementById('btn-profile-feedback')?.addEventListener('click', () => openFeedbackModal());
 
   document.querySelectorAll('.feedback-star').forEach((btn) => {
     btn.addEventListener('click', () => {

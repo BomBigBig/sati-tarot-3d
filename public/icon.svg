@@ -1,7 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#0b0d19"/>
-  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#d4af37" stroke-width="10" opacity="0.75"/>
-  <polygon points="256,64 304,208 448,256 304,304 256,448 208,304 64,256 208,208" fill="#d4af37"/>
-  <circle cx="256" cy="256" r="46" fill="#0b0d19" stroke="#f3d266" stroke-width="8"/>
-  <circle cx="256" cy="256" r="18" fill="#f3d266"/>
+  <defs>
+    <linearGradient id="satiGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbf0cd"/>
+      <stop offset="52%" stop-color="#e5be6e"/>
+      <stop offset="100%" stop-color="#c39444"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="#140b18"/>
+  <rect x="28" y="28" width="456" height="456" rx="76" fill="none" stroke="#dfb86b" stroke-width="6" stroke-opacity="0.55"/>
+  <path d="M256 84 C272 198 314 240 428 256 C314 272 272 314 256 428 C240 314 198 272 84 256 C198 240 240 198 256 84 Z" fill="url(#satiGold)"/>
 </svg>

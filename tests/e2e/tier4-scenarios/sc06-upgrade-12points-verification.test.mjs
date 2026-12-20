@@ -369,7 +369,7 @@ describe('Tier 4 - Scenario 06: 12-Point SATI Upgrade Mechanics Verification', (
       assert.ok(!indexHtml.includes('modal-shop') && !indexHtml.includes('btn-shop-open'));
       assert.ok(!indexHtml.includes('(1 เหรียญ)') && !indexHtml.includes('(3 เหรียญ)') && !indexHtml.includes('(8 เหรียญ)'));
       assert.ok(indexHtml.includes('modal-support') && indexHtml.includes('btn-support-open'));
-      assert.ok(indexHtml.includes('btn-exit-support-open') && indexHtml.includes('btn-feedback-support-open'));
+      assert.ok(indexHtml.includes('btn-profile-support') && indexHtml.includes('btn-feedback-support-open'));
       assert.ok(indexHtml.includes('/images/donate-qr.jpg'));
       assert.ok(fs.existsSync(path.resolve('public/images/donate-qr.jpg')));
 

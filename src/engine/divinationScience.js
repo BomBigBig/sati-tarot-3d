@@ -3102,9 +3102,179 @@ function signedDegDiff(nextDeg, curDeg) {
   return ((((nextDeg - curDeg) + 540) % 360) + 360) % 360 - 180;
 }
 
+// =============================================================================
+// Section 8B: Optional Birth-Time Thai Sidereal Lagna (Lahiri Ascendant)
+// =============================================================================
+
+const THAI_LAGNA_LORDS = Object.freeze([
+  'mars', 'venus', 'mercury', 'moon', 'sun', 'mercury',
+  'venus', 'mars', 'jupiter', 'saturn', 'rahu', 'jupiter'
+]);
+
+const THAI_LAGNA_LORD_LABELS = Object.freeze({
+  sun: { th: 'อาทิตย์', en: 'Sun', zh: '太阳' },
+  moon: { th: 'จันทร์', en: 'Moon', zh: '月亮' },
+  mars: { th: 'อังคาร', en: 'Mars', zh: '火星' },
+  mercury: { th: 'พุธ', en: 'Mercury', zh: '水星' },
+  jupiter: { th: 'พฤหัสบดี', en: 'Jupiter', zh: '木星' },
+  venus: { th: 'ศุกร์', en: 'Venus', zh: '金星' },
+  saturn: { th: 'เสาร์', en: 'Saturn', zh: '土星' },
+  rahu: { th: 'ราหู', en: 'Rahu', zh: '罗睺' }
+});
+
+function parseExactBirthClock(birthTime) {
+  if (birthTime === undefined || birthTime === null || birthTime === '') return null;
+  const raw = String(birthTime).trim();
+  const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hour = parseInt(m[1], 10);
+  const minute = parseInt(m[2], 10);
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+    return null;
+  }
+  return {
+    hour,
+    minute,
+    formatted: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+  };
+}
+
+function getThaiBirthPeriodMeta(hour, lang = 'th') {
+  if (hour < 6) {
+    return {
+      key: 'pre_dawn',
+      th: 'ยามดึกก่อนรุ่งสาง (นับวันตามหลักโหราศาสตร์ไทย 06:00 น.)',
+      en: 'Pre-Dawn (Thai 06:00 day rule)',
+      zh: '黎明前时辰（按泰式06:00换日）',
+      label: lang === 'en'
+        ? 'Pre-Dawn (Thai 06:00 day rule)'
+        : lang === 'zh'
+          ? '黎明前时辰（按泰式06:00换日）'
+          : 'ยามดึกก่อนรุ่งสาง (นับวันตามหลักโหราศาสตร์ไทย 06:00 น.)'
+    };
+  }
+  if (hour < 12) {
+    return {
+      key: 'morning',
+      th: 'ยามเช้า-สาย',
+      en: 'Morning Yam',
+      zh: '上午时辰',
+      label: lang === 'en' ? 'Morning Yam' : lang === 'zh' ? '上午时辰' : 'ยามเช้า-สาย'
+    };
+  }
+  if (hour < 18) {
+    return {
+      key: 'afternoon',
+      th: 'ยามบ่าย-เย็น',
+      en: 'Afternoon Yam',
+      zh: '下午时辰',
+      label: lang === 'en' ? 'Afternoon Yam' : lang === 'zh' ? '下午时辰' : 'ยามบ่าย-เย็น'
+    };
+  }
+  return {
+    key: 'night',
+    th: 'ยามค่ำ-กลางคืน',
+    en: 'Night Yam',
+    zh: '夜间时辰',
+    label: lang === 'en' ? 'Night Yam' : lang === 'zh' ? '夜间时辰' : 'ยามค่ำ-กลางคืน'
+  };
+}
+
+/**
+ * Compute authentic Thai Hora / Lahiri Sidereal Lagna (Ascendant) using Meeus obliquity & GMST.
+ * Strictly requires an exact HH:MM clock time; returns `{ available: false }` when omitted or keyword-only.
+ */
+export function computeThaiSiderealLagna(userProfile = {}, options = {}) {
+  const target = normalizeLang(options?.lang);
+  const birth = resolveBirthDateComponents(userProfile);
+  const clock = parseExactBirthClock(userProfile?.birthTime);
+  if (!birth || !clock) {
+    return { available: false, reason: !birth ? 'MISSING_BIRTH_DATE' : 'MISSING_BIRTH_TIME' };
+  }
+
+  const rawLat = options?.lat ?? userProfile?.birthLat;
+  const rawLon = options?.lon ?? userProfile?.birthLon;
+  const rawTz = options?.tzOffsetHours ?? userProfile?.birthTzOffsetHours;
+  const lat = Number.isFinite(Number(rawLat)) ? Number(rawLat) : 13.7563;
+  const lon = Number.isFinite(Number(rawLon)) ? Number(rawLon) : 100.5018;
+  const tzOffsetHours = Number.isFinite(Number(rawTz)) ? Number(rawTz) : 7;
+
+  const utcHours = clock.hour + clock.minute / 60 - tzOffsetHours;
+  const jd = dateToJD(birth.gYear, birth.month, birth.day, utcHours);
+  const T = (jd - 2451545.0) / 36525.0;
+  const gmstDeg = normDeg360(
+    280.46061837
+    + 360.98564736629 * (jd - 2451545.0)
+    + 0.000387933 * T * T
+    - (T * T * T) / 38710000
+  );
+  const lstDeg = normDeg360(gmstDeg + lon);
+  const epsDeg = 23.4392911 - 0.013004167 * T;
+
+  const deg2rad = Math.PI / 180;
+  const lstRad = lstDeg * deg2rad;
+  const epsRad = epsDeg * deg2rad;
+  const latRad = lat * deg2rad;
+
+  // Meeus Astronomical Algorithms: Eastern ecliptic horizon intersection (Ascendant)
+  const ascTropicalDeg = normDeg360(
+    Math.atan2(
+      Math.cos(lstRad),
+      -(Math.sin(lstRad) * Math.cos(epsRad) + Math.tan(latRad) * Math.sin(epsRad))
+    ) * (180 / Math.PI)
+  );
+  const ay = lahiriAyanamsaDeg(jd);
+  const lagnaSiderealDeg = normDeg360(ascTropicalDeg - ay);
+  const signIdx = Math.floor(lagnaSiderealDeg / 30);
+  const sign = SIDEREAL_SIGNS[signIdx];
+  const degInSign = Number((lagnaSiderealDeg % 30).toFixed(1));
+  const lordPlanetKey = THAI_LAGNA_LORDS[signIdx];
+  const lordMeta = THAI_LAGNA_LORD_LABELS[lordPlanetKey];
+  const lordLabel = lordMeta?.[target] || lordMeta?.th || lordPlanetKey;
+  const beforeDawnCutoff = clock.hour < 6;
+  const birthPeriod = getThaiBirthPeriodMeta(clock.hour, target);
+
+  const summaryLabel = target === 'en'
+    ? `Lagna ${sign.en} (Lord ${lordMeta.en}) · ${clock.formatted}`
+    : target === 'zh'
+      ? `命宫${sign.zh}（命主${lordMeta.zh}）· ${clock.formatted}`
+      : `ลัคนา${sign.shortTh} (ตนุลัคน์${lordMeta.th}) · เวลา ${clock.formatted}`;
+
+  const compactPromptLine = clipText(
+    target === 'en'
+      ? `Birth Time ${clock.formatted} (${birthPeriod.en}): Lahiri Sidereal Lagna=${sign.en} ${degInSign} deg, Lagna Lord=${lordMeta.en}${beforeDawnCutoff ? ' | Before 06:00 Thai dawn cutoff' : ''}`
+      : target === 'zh'
+        ? `出生时间 ${clock.formatted}（${birthPeriod.zh}）：恒星拉希里命宫=${sign.zh} ${degInSign}°（命主=${lordMeta.zh}）${beforeDawnCutoff ? ' | 06:00前按泰历前一日计算' : ''}`
+        : `ลัคนากำเนิด (นิรายนะลาหิรี) เวลาเกิด ${clock.formatted} น. (${birthPeriod.th}): ลัคนา${sign.th} ${degInSign} องศา ตนุลัคน์ดาว${lordMeta.th}${beforeDawnCutoff ? ' | เกิดก่อน 06:00 น. นับวันตามเกณฑ์โหราศาสตร์ไทย' : ''}`,
+    240
+  );
+
+  return {
+    available: true,
+    birthTime: clock.formatted,
+    hour: clock.hour,
+    minute: clock.minute,
+    beforeDawnCutoff,
+    lat,
+    lon,
+    tzOffsetHours,
+    ayanamsaDeg: Number(ay.toFixed(2)),
+    longitude: Number(lagnaSiderealDeg.toFixed(2)),
+    signIdx,
+    degInSign,
+    sign,
+    lordPlanetKey,
+    lordMeta,
+    lordLabel,
+    birthPeriod,
+    summaryLabel,
+    compactPromptLine
+  };
+}
+
 /**
  * Compute Birth Sidereal Sun Sign and Real-Time Slow Planetary Transits (Jupiter, Saturn, Rahu) in Lahiri Sidereal Zodiac.
- * Requires only birth date (no birth time needed).
+ * Requires only birth date; enriches with authentic Lagna houses when exact HH:MM birthTime is provided.
  */
 export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate = new Date(), options = {}) {
   const target = normalizeLang(options?.lang);
@@ -3142,6 +3312,7 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
   const jupiter = calcPlanet('jupiter');
   const saturn = calcPlanet('saturn');
   const rahu = calcPlanet('rahu');
+  const birthLagna = computeThaiSiderealLagna(userProfile, { ...options, lang: target });
 
   let birthSunSign = null;
   if (birth) {
@@ -3159,10 +3330,18 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
   }
 
   const attachHouse = (tr) => {
-    if (!birthSunSign) return { ...tr, relativeHouse: null, houseMeaning: '' };
-    const h = ((tr.signIdx - birthSunSign.signIdx + 12) % 12) + 1;
-    const meaning = RELATIVE_HOUSE_MEANINGS[h]?.[target] || '';
-    return { ...tr, relativeHouse: h, houseMeaning: meaning };
+    const base = { ...tr, relativeHouse: null, houseMeaning: '' };
+    if (birthSunSign) {
+      const h = ((tr.signIdx - birthSunSign.signIdx + 12) % 12) + 1;
+      base.relativeHouse = h;
+      base.houseMeaning = RELATIVE_HOUSE_MEANINGS[h]?.[target] || '';
+    }
+    if (birthLagna.available) {
+      const lh = ((tr.signIdx - birthLagna.signIdx + 12) % 12) + 1;
+      base.lagnaHouse = lh;
+      base.lagnaHouseMeaning = RELATIVE_HOUSE_MEANINGS[lh]?.[target] || '';
+    }
+    return base;
   };
 
   const transits = {
@@ -3177,32 +3356,46 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
     const rxTag = tr.planetKey !== 'rahu' && tr.isRetrograde
       ? (target === 'en' ? '[R]' : target === 'zh' ? '[逆行]' : '[พักร์]')
       : '';
-    const houseTag = tr.relativeHouse ? `->ภพ${tr.relativeHouse}(${tr.houseMeaning})` : '';
-    const houseEn = tr.relativeHouse ? `->H${tr.relativeHouse}(${tr.houseMeaning})` : '';
-    const houseZh = tr.relativeHouse ? `->第${tr.relativeHouse}宫(${tr.houseMeaning})` : '';
-    if (target === 'en') return `${lbl} in ${signNm}${digTag}${rxTag}${houseEn}`;
+    const houseNum = tr.lagnaHouse || tr.relativeHouse;
+    const houseMean = tr.lagnaHouse ? tr.lagnaHouseMeaning : tr.houseMeaning;
+    const housePrefix = tr.lagnaHouse ? (target === 'en' ? 'LH' : target === 'zh' ? '命宫第' : 'ภพลัค') : (target === 'en' ? 'H' : target === 'zh' ? '第' : 'ภพ');
+    const houseTag = houseNum ? `->${housePrefix}${houseNum}(${houseMean})` : '';
+    const houseZh = houseNum ? `->${housePrefix}${houseNum}宫(${houseMean})` : '';
+    if (target === 'en') return `${lbl} in ${signNm}${digTag}${rxTag}${houseTag}`;
     if (target === 'zh') return `${lbl}在${signNm}${digTag}${rxTag}${houseZh}`;
     return `${lbl}จร${signNm}${digTag}${rxTag}${houseTag}`;
   };
 
+  const lagnaHeader = birthLagna.available
+    ? (target === 'en'
+        ? `, Lagna=${birthLagna.sign.en}/${birthLagna.lordLabel}`
+        : target === 'zh'
+          ? `, 命宫=${birthLagna.sign.zh}/${birthLagna.lordLabel}`
+          : `, ลัคนา${birthLagna.sign.shortTh}(ตนุลัคน์${birthLagna.lordLabel})`)
+    : '';
+
   const compactPromptLine = clipText(
     target === 'en'
-      ? `Sidereal Transits (${referenceDateISO}${birthSunSign ? `, Lahiri Sun=${birthSunSign.en}` : ''}): ${fmtItem('Jupiter', transits.jupiter)} | ${fmtItem('Saturn', transits.saturn)} | ${fmtItem('Rahu', transits.rahu)}`
+      ? `Sidereal Transits (${referenceDateISO}${birthSunSign ? `, Lahiri Sun=${birthSunSign.en}` : ''}${lagnaHeader}): ${fmtItem('Jupiter', transits.jupiter)} | ${fmtItem('Saturn', transits.saturn)} | ${fmtItem('Rahu', transits.rahu)}`
       : target === 'zh'
-        ? `实时恒星行运(${referenceDateISO}${birthSunSign ? `, 恒星本命太阳=${birthSunSign.zh}` : ''}): ${fmtItem('木星', transits.jupiter)} | ${fmtItem('土星', transits.saturn)} | ${fmtItem('罗睺', transits.rahu)}`
-        : `ดาวจรใหญ่จริงวันนี้ (${referenceDateISO}${birthSunSign ? `, อาทิตย์กำเนิดนิรายนะลาหิรี=${birthSunSign.th}` : ''}): ${fmtItem('พฤหัส', transits.jupiter)} | ${fmtItem('เสาร์', transits.saturn)} | ${fmtItem('ราหู', transits.rahu)}`,
-    280
+        ? `实时恒星行运(${referenceDateISO}${birthSunSign ? `, 恒星本命太阳=${birthSunSign.zh}` : ''}${lagnaHeader}): ${fmtItem('木星', transits.jupiter)} | ${fmtItem('土星', transits.saturn)} | ${fmtItem('罗睺', transits.rahu)}`
+        : `ดาวจรใหญ่จริงวันนี้ (${referenceDateISO}${birthSunSign ? `, อาทิตย์กำเนิดนิรายนะลาหิรี=${birthSunSign.th}` : ''}${lagnaHeader}): ${fmtItem('พฤหัส', transits.jupiter)} | ${fmtItem('เสาร์', transits.saturn)} | ${fmtItem('ราหู', transits.rahu)}`,
+    340
   );
 
   const jupHouse = transits.jupiter;
   const satHouse = transits.saturn;
-  const shortOfflineClause = birthSunSign
+  const jupNum = jupHouse.lagnaHouse || jupHouse.relativeHouse;
+  const satNum = satHouse.lagnaHouse || satHouse.relativeHouse;
+  const jupMean = jupHouse.lagnaHouse ? jupHouse.lagnaHouseMeaning : jupHouse.houseMeaning;
+  const satMean = satHouse.lagnaHouse ? satHouse.lagnaHouseMeaning : satHouse.houseMeaning;
+  const shortOfflineClause = (birthSunSign || birthLagna.available)
     ? clipText(
         target === 'en'
-          ? `Current Jupiter transit illuminates your H${jupHouse.relativeHouse} while Saturn tests H${satHouse.relativeHouse}`
+          ? `Current Jupiter transit illuminates your H${jupNum} while Saturn tests H${satNum}`
           : target === 'zh'
-            ? `当下木星行运照亮第${jupHouse.relativeHouse}宫，土星则在考验第${satHouse.relativeHouse}宫的定力`
-            : `ดาวพฤหัสจรหนุน${jupHouse.houseMeaning} ขณะที่เสาร์จรเค้นความนิ่งใน${satHouse.houseMeaning}`,
+            ? `当下木星行运照亮第${jupNum}宫，土星则在考验第${satNum}宫的定力`
+            : `ดาวพฤหัสจรหนุน${jupMean} ขณะที่เสาร์จรเค้นความนิ่งใน${satMean}`,
         115
       )
     : '';
@@ -3212,6 +3405,7 @@ export function computeSiderealPlanetaryTransits(userProfile = {}, referenceDate
     referenceDateISO,
     ayanamsaDeg: Number(refAy.toFixed(2)),
     birthSunSign,
+    ...(birthLagna.available ? { birthLagna } : {}),
     transits,
     compactPromptLine,
     shortOfflineClause

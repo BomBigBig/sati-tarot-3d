@@ -64,8 +64,8 @@ function drawQrBadge(ctx, text, x, y, boxSize) {
   }
 
   if (typeof ctx.strokeRect === 'function') {
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.78)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(223, 184, 107, 0.75)';
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(x, y, boxSize, boxSize);
   }
   ctx.restore?.();
@@ -128,21 +128,79 @@ function drawChamferRect(ctx, x, y, w, h, cut = 18) {
   ctx.closePath();
 }
 
-function drawStarEmblem(ctx, cx, cy, outerR, innerR, points = 8, color = '#f3d266') {
-  ctx.save();
+const brandLogoCache = new Map();
+
+function loadBrandLogoImage(url = '/images/brand/sati-wordmark-gold.png') {
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  if (brandLogoCache.has(url)) return Promise.resolve(brandLogoCache.get(url));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (img) => {
+      if (settled) return;
+      settled = true;
+      if (img) brandLogoCache.set(url, img);
+      resolve(img);
+    };
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      const timer = setTimeout(() => finish(null), 2000);
+      img.onload = () => {
+        clearTimeout(timer);
+        finish(img);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        finish(null);
+      };
+      img.src = url;
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function drawConcaveFourPointStar(ctx, cx, cy, r = 10, color = '#dfb86b') {
+  ctx.save?.();
   ctx.fillStyle = color;
   ctx.beginPath();
-  for (let i = 0; i < points * 2; i++) {
-    const r = i % 2 === 0 ? outerR : innerR;
-    const angle = (i * Math.PI) / points - Math.PI / 2;
-    const px = cx + Math.cos(angle) * r;
-    const py = cy + Math.sin(angle) * r;
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
+  ctx.moveTo(cx, cy - r);
+  if (typeof ctx.quadraticCurveTo === 'function') {
+    ctx.quadraticCurveTo(cx + r * 0.16, cy - r * 0.16, cx + r, cy);
+    ctx.quadraticCurveTo(cx + r * 0.16, cy + r * 0.16, cx, cy + r);
+    ctx.quadraticCurveTo(cx - r * 0.16, cy + r * 0.16, cx - r, cy);
+    ctx.quadraticCurveTo(cx - r * 0.16, cy - r * 0.16, cx, cy - r);
+  } else {
+    const ir = r * 0.24;
+    ctx.lineTo(cx + ir, cy - ir);
+    ctx.lineTo(cx + r, cy);
+    ctx.lineTo(cx + ir, cy + ir);
+    ctx.lineTo(cx, cy + r);
+    ctx.lineTo(cx - ir, cy + ir);
+    ctx.lineTo(cx - r, cy);
+    ctx.lineTo(cx - ir, cy - ir);
   }
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
+  ctx.restore?.();
+}
+
+function drawStarEmblem(ctx, cx, cy, outerR, _innerR, _points = 4, color = '#dfb86b') {
+  drawConcaveFourPointStar(ctx, cx, cy, outerR, color);
+}
+
+function drawBrandHeaderLockup(ctx, { brandLogo, centerX, centerY, targetH, fontFamily, fallbackFontSize }) {
+  if (brandLogo && brandLogo.width > 0 && brandLogo.height > 0 && typeof ctx.drawImage === 'function') {
+    const drawW = Math.round(brandLogo.width * (targetH / brandLogo.height));
+    ctx.drawImage(brandLogo, Math.round(centerX - drawW / 2), Math.round(centerY - targetH / 2), drawW, targetH);
+    return;
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fbf4e9';
+  ctx.font = `700 ${fallbackFontSize}px ${fontFamily}`;
+  ctx.fillText('SATI · สำรับแห่งสติ', centerX, centerY + Math.round(fallbackFontSize * 0.34));
+  drawConcaveFourPointStar(ctx, centerX - 240, centerY, 10, '#dfb86b');
+  drawConcaveFourPointStar(ctx, centerX + 240, centerY, 10, '#dfb86b');
 }
 
 export function formatShareTimestamp(isoOrDate, lang = 'th') {
@@ -249,15 +307,15 @@ function drawShareTarotCardSlot(ctx, {
   ctx.shadowColor = 'rgba(0, 0, 0, 0.84)';
   ctx.shadowBlur = shadowBlur;
   ctx.shadowOffsetY = shadowOffsetY;
-  ctx.fillStyle = '#0d1020';
+  ctx.fillStyle = '#110913';
   ctx.fillRect(cx, cy, cardW, cardH);
   ctx.restore();
 
-  // Double-chamfered outer gold halo frame around the card
+  // Architectural hairline outer gold frame around the card
   const outerPad = Math.max(4, Math.round(cardW * 0.025));
   const innerPad = Math.max(2, Math.round(outerPad * 0.5));
-  const chamferOuter = Math.max(7, Math.round(cardW * 0.045));
-  const chamferInner = Math.max(5, chamferOuter - 2);
+  const chamferOuter = 3;
+  const chamferInner = 2;
   ctx.save();
   drawChamferRect(
     ctx,
@@ -267,7 +325,7 @@ function drawShareTarotCardSlot(ctx, {
     cardH + outerPad * 2,
     chamferOuter
   );
-  ctx.strokeStyle = isReversed ? 'rgba(253, 164, 175, 0.42)' : 'rgba(212, 175, 55, 0.48)';
+  ctx.strokeStyle = isReversed ? 'rgba(253, 164, 175, 0.45)' : 'rgba(223, 184, 107, 0.50)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -279,7 +337,7 @@ function drawShareTarotCardSlot(ctx, {
     cardH + innerPad * 2,
     chamferInner
   );
-  ctx.strokeStyle = isReversed ? 'rgba(254, 205, 211, 0.28)' : 'rgba(243, 210, 102, 0.30)';
+  ctx.strokeStyle = isReversed ? 'rgba(254, 205, 211, 0.25)' : 'rgba(247, 223, 157, 0.25)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
@@ -347,7 +405,8 @@ function renderStory9x16ShareCard({
   isNatal10,
   rLines,
   timestamp,
-  targetShareUrl
+  targetShareUrl,
+  brandLogo
 }) {
   const W = 1080;
   const H = 1920;
@@ -362,45 +421,45 @@ function renderStory9x16ShareCard({
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Deep Obsidian & Crimson Velvet Background Gradient
-  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#09040a');
-  bgGrad.addColorStop(0.45, '#230a18');
-  bgGrad.addColorStop(1, '#0d050c');
-  ctx.fillStyle = bgGrad;
+  // 1. Deep Velvet-Plum Editorial Monograph Background
+  ctx.fillStyle = '#110913';
   ctx.fillRect(0, 0, W, H);
 
-  const radGlow = ctx.createRadialGradient(W / 2, 540, 40, W / 2, 540, 620);
-  radGlow.addColorStop(0, 'rgba(217, 164, 65, 0.18)');
-  radGlow.addColorStop(0.55, 'rgba(142, 27, 44, 0.14)');
-  radGlow.addColorStop(1, 'rgba(9, 4, 10, 0)');
+  const radGlow = ctx.createRadialGradient(W / 2, 460, 40, W / 2, 460, 640);
+  radGlow.addColorStop(0, 'rgba(34, 16, 31, 0.90)');
+  radGlow.addColorStop(0.55, 'rgba(28, 14, 34, 0.55)');
+  radGlow.addColorStop(1, 'rgba(17, 9, 19, 0)');
   ctx.fillStyle = radGlow;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Luxury Double Chamfered Antique Gold Border
+  // 2. Architectural Double Brass Hairline Border (3px corners)
   ctx.save();
-  drawChamferRect(ctx, 22, 22, W - 44, H - 44, 24);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  drawChamferRect(ctx, 32, 32, W - 64, H - 64, 20);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.34)';
+  drawChamferRect(ctx, 24, 24, W - 48, H - 48, 3);
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.65)';
   ctx.lineWidth = 1.5;
+  ctx.stroke();
+  drawChamferRect(ctx, 34, 34, W - 68, H - 68, 2);
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.24)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
 
-  [[52, 52], [W - 52, 52], [52, H - 52], [W - 52, H - 52]].forEach(([sx, sy]) => {
-    drawStarEmblem(ctx, sx, sy, 9, 3.5, 4, '#d4af37');
+  [[54, 54], [W - 54, 54], [54, H - 54], [W - 54, H - 54]].forEach(([sx, sy]) => {
+    drawConcaveFourPointStar(ctx, sx, sy, 9, '#dfb86b');
   });
 
-  // 3. Compact Luxury Story Header
-  drawStarEmblem(ctx, W / 2, 74, 16, 6, 8, '#f3d266');
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#f4ecda';
-  ctx.font = `700 40px ${fontFamily}`;
-  ctx.fillText('SATI · สำรับแห่งสติ', W / 2, 126);
+  // 3. Calligraphic Brand Header Lockup
+  drawBrandHeaderLockup(ctx, {
+    brandLogo,
+    centerX: W / 2,
+    centerY: 96,
+    targetH: 68,
+    fontFamily,
+    fallbackFontSize: 40
+  });
 
-  ctx.fillStyle = '#d4af37';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#dfb86b';
   ctx.font = `500 20px ${fontFamily}`;
   ctx.fillText(STORY_FOOTER_COPY[targetLang]?.subBadge || STORY_FOOTER_COPY.th.subBadge, W / 2, 158);
 
@@ -411,21 +470,21 @@ function renderStory9x16ShareCard({
     user?.birthCard || '',
     formattedTs
   ].filter(Boolean).join('  ·  ');
-  ctx.fillStyle = '#c5c7d4';
+  ctx.fillStyle = '#d6c5bc';
   ctx.font = `400 18px ${fontFamily}`;
   ctx.fillText(seekerLabel, W / 2, 190, INNER_W);
 
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.42)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.35)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(PAD, 212);
   ctx.lineTo(W / 2 - 22, 212);
   ctx.moveTo(W / 2 + 22, 212);
   ctx.lineTo(W - PAD, 212);
   ctx.stroke();
-  drawStarEmblem(ctx, W / 2, 212, 7, 2.8, 4, '#d4af37');
+  drawConcaveFourPointStar(ctx, W / 2, 212, 7, '#dfb86b');
 
-  // 4. Compact Question Plaque (max 3 lines with ellipsis)
+  // 4. Compact Editorial Question Plaque (max 3 lines with ellipsis)
   let curY = 234;
   const maxQLines = qLines.slice(0, 3);
   if (qLines.length > 3 && maxQLines[2]) {
@@ -433,14 +492,14 @@ function renderStory9x16ShareCard({
   }
   const qBoxH = Math.max(70, 32 + maxQLines.length * 36);
   ctx.save();
-  drawChamferRect(ctx, PAD, curY, INNER_W, qBoxH, 12);
-  ctx.fillStyle = 'rgba(20, 25, 48, 0.92)';
+  drawChamferRect(ctx, PAD, curY, INNER_W, qBoxH, 3);
+  ctx.fillStyle = 'rgba(23, 13, 27, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.58)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.32)';
+  ctx.lineWidth = 1;
   ctx.stroke();
-  ctx.fillStyle = '#d4af37';
-  ctx.fillRect(PAD + 4, curY + 12, 5, qBoxH - 24);
+  ctx.fillStyle = '#dfb86b';
+  ctx.fillRect(PAD, curY, 3, qBoxH);
   ctx.restore();
 
   ctx.textAlign = 'left';
@@ -541,20 +600,20 @@ function renderStory9x16ShareCard({
   const readingBottomLimit = 1726;
   const readingBoxH = Math.max(240, readingBottomLimit - curY);
   ctx.save();
-  drawChamferRect(ctx, PAD, curY, INNER_W, readingBoxH, 14);
-  ctx.fillStyle = 'rgba(14, 17, 34, 0.93)';
+  drawChamferRect(ctx, PAD, curY, INNER_W, readingBoxH, 3);
+  ctx.fillStyle = 'rgba(23, 13, 27, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.48)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.32)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#f7df9d';
   ctx.font = `600 22px ${fontFamily}`;
   ctx.fillText(copy.readingTitle, PAD + 32, curY + 42);
 
-  ctx.fillStyle = '#f4efe6';
+  ctx.fillStyle = '#fbf4e9';
   ctx.font = `400 26px ${fontFamily}`;
   const rLineHeight = 41;
   const maxTextBottomY = curY + readingBoxH - 28;
@@ -586,30 +645,26 @@ function renderStory9x16ShareCard({
   const qrY = footerBoxY + Math.floor((footerBoxH - qrSize) / 2);
 
   ctx.save();
-  drawChamferRect(ctx, PAD, footerBoxY, INNER_W, footerBoxH, 12);
-  const ctaGrad = ctx.createLinearGradient(PAD, footerBoxY, PAD + INNER_W, footerBoxY + footerBoxH);
-  ctaGrad.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
-  ctaGrad.addColorStop(0.5, 'rgba(243, 210, 102, 0.24)');
-  ctaGrad.addColorStop(1, 'rgba(212, 175, 55, 0.14)');
-  ctx.fillStyle = ctaGrad;
+  drawChamferRect(ctx, PAD, footerBoxY, INNER_W, footerBoxH, 3);
+  ctx.fillStyle = 'rgba(34, 16, 31, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(243, 210, 102, 0.72)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.45)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
 
   const storyCopy = STORY_FOOTER_COPY[targetLang] || STORY_FOOTER_COPY.th;
   const textMaxW = INNER_W - qrSize - 56;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#f3d266';
+  ctx.fillStyle = '#f7df9d';
   ctx.font = `700 22px ${fontFamily}`;
   ctx.fillText(storyCopy.cta, PAD + 24, footerBoxY + 38, textMaxW);
 
-  ctx.fillStyle = '#f4ecda';
+  ctx.fillStyle = '#fbf4e9';
   ctx.font = `600 18px ${fontFamily}`;
   ctx.fillText(copy.scanQrPrompt, PAD + 24, footerBoxY + 70, textMaxW);
 
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#dfb86b';
   ctx.font = `500 16px ${fontFamily}`;
   ctx.fillText(`${copy.footerLeft}  ·  ${copy.footerRight(formattedTs)}`, PAD + 24, footerBoxY + 102, textMaxW);
 
@@ -681,6 +736,8 @@ export async function generateReadingShareCardDataURL({
   mCtx.font = `400 26px ${fontFamily}`;
   const rLines = wrapLines(mCtx, readingText, INNER_W - 64, targetLang);
 
+  const brandLogo = await loadBrandLogoImage('/images/brand/sati-wordmark-gold.png');
+
   if (format === 'story9x16') {
     return renderStory9x16ShareCard({
       targetLang,
@@ -691,7 +748,8 @@ export async function generateReadingShareCardDataURL({
       isNatal10,
       rLines,
       timestamp,
-      targetShareUrl
+      targetShareUrl,
+      brandLogo
     });
   }
 
@@ -725,48 +783,48 @@ export async function generateReadingShareCardDataURL({
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  // 1. Deep Obsidian & Crimson Velvet Background Gradient
-  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#09040a');
-  bgGrad.addColorStop(0.45, '#230a18');
-  bgGrad.addColorStop(1, '#0d050c');
-  ctx.fillStyle = bgGrad;
+  // 1. Deep Velvet-Plum Editorial Monograph Background
+  ctx.fillStyle = '#110913';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle Radial Candlelight / Sacred Glow behind cards
-  const radGlow = ctx.createRadialGradient(W / 2, 340, 40, W / 2, 340, 560);
-  radGlow.addColorStop(0, 'rgba(217, 164, 65, 0.16)');
-  radGlow.addColorStop(0.6, 'rgba(142, 27, 44, 0.12)');
-  radGlow.addColorStop(1, 'rgba(9, 4, 10, 0)');
+  // Subtle top-center warm plum vignette behind cards
+  const radGlow = ctx.createRadialGradient(W / 2, 340, 40, W / 2, 340, 580);
+  radGlow.addColorStop(0, 'rgba(34, 16, 31, 0.90)');
+  radGlow.addColorStop(0.55, 'rgba(28, 14, 34, 0.50)');
+  radGlow.addColorStop(1, 'rgba(17, 9, 19, 0)');
   ctx.fillStyle = radGlow;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Luxury Double Chamfered Antique Gold Border
+  // 2. Architectural Double Brass Hairline Border (3px corners)
   ctx.save();
-  drawChamferRect(ctx, 22, 22, W - 44, H - 44, 24);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
-  ctx.lineWidth = 3;
+  drawChamferRect(ctx, 24, 24, W - 48, H - 48, 3);
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.65)';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  drawChamferRect(ctx, 32, 32, W - 64, H - 64, 20);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.32)';
-  ctx.lineWidth = 1.5;
+  drawChamferRect(ctx, 34, 34, W - 68, H - 68, 2);
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.24)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
 
-  // Corner Stars
-  [[52, 52], [W - 52, 52], [52, H - 52], [W - 52, H - 52]].forEach(([sx, sy]) => {
-    drawStarEmblem(ctx, sx, sy, 9, 3.5, 4, '#d4af37');
+  // Corner concave 4-point stars
+  [[54, 54], [W - 54, 54], [54, H - 54], [W - 54, H - 54]].forEach(([sx, sy]) => {
+    drawConcaveFourPointStar(ctx, sx, sy, 9, '#dfb86b');
   });
 
-  // 3. Top Header
-  drawStarEmblem(ctx, W / 2, 80, 18, 6.5, 8, '#f3d266');
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#f4ecda';
-  ctx.font = `700 42px ${fontFamily}`;
-  ctx.fillText('SATI · สำรับแห่งสติ', W / 2, 134);
+  // 3. Calligraphic Brand Header Lockup
+  drawBrandHeaderLockup(ctx, {
+    brandLogo,
+    centerX: W / 2,
+    centerY: 98,
+    targetH: 74,
+    fontFamily,
+    fallbackFontSize: 42
+  });
 
-  ctx.fillStyle = '#d4af37';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#dfb86b';
   ctx.font = `500 22px ${fontFamily}`;
   ctx.fillText(copy.brandSub, W / 2, 168);
 
@@ -778,40 +836,40 @@ export async function generateReadingShareCardDataURL({
   ].filter(Boolean).join('  ·  ');
 
   if (seekerLabel) {
-    ctx.fillStyle = '#c5c7d4';
+    ctx.fillStyle = '#d6c5bc';
     ctx.font = `400 20px ${fontFamily}`;
     ctx.fillText(seekerLabel, W / 2, 200);
   }
 
   // Divider line
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.4)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.35)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(PAD, 222);
   ctx.lineTo(W / 2 - 22, 222);
   ctx.moveTo(W / 2 + 22, 222);
   ctx.lineTo(W - PAD, 222);
   ctx.stroke();
-  drawStarEmblem(ctx, W / 2, 222, 8, 3, 4, '#d4af37');
+  drawConcaveFourPointStar(ctx, W / 2, 222, 8, '#dfb86b');
 
   let curY = 248;
 
-  // 4. Question / Subject Plaque
+  // 4. Editorial Question Plaque
   ctx.save();
-  drawChamferRect(ctx, PAD, curY, INNER_W, qBoxH, 12);
-  ctx.fillStyle = 'rgba(20, 25, 48, 0.9)';
+  drawChamferRect(ctx, PAD, curY, INNER_W, qBoxH, 3);
+  ctx.fillStyle = 'rgba(23, 13, 27, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.32)';
+  ctx.lineWidth = 1;
   ctx.stroke();
 
-  // Left gold ribbon
-  ctx.fillStyle = '#d4af37';
-  ctx.fillRect(PAD + 4, curY + 12, 5, qBoxH - 24);
+  // Left antique brass hairline bar
+  ctx.fillStyle = '#dfb86b';
+  ctx.fillRect(PAD, curY, 3, qBoxH);
   ctx.restore();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#f3d266';
+  ctx.fillStyle = '#f7df9d';
   ctx.font = `600 28px ${fontFamily}`;
   let qY = curY + 46;
   for (const ql of qLines) {
@@ -913,22 +971,22 @@ export async function generateReadingShareCardDataURL({
     curY += cardsSectionH + 30;
   }
 
-  // 6. Sati Reading Scroll Box
+  // 6. Sati Reading Editorial Box
   ctx.save();
-  drawChamferRect(ctx, PAD, curY, INNER_W, readingBoxH, 14);
-  ctx.fillStyle = 'rgba(14, 17, 34, 0.92)';
+  drawChamferRect(ctx, PAD, curY, INNER_W, readingBoxH, 3);
+  ctx.fillStyle = 'rgba(23, 13, 27, 0.96)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.32)';
+  ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#f7df9d';
   ctx.font = `600 21px ${fontFamily}`;
   ctx.fillText(copy.readingTitle, PAD + 32, curY + 42);
 
-  ctx.fillStyle = '#f4efe6';
+  ctx.fillStyle = '#fbf4e9';
   ctx.font = `400 26px ${fontFamily}`;
   let ry = curY + 86;
   for (const rl of rLines) {
@@ -940,14 +998,14 @@ export async function generateReadingShareCardDataURL({
     }
   }
 
-  // 7. Footer Stamp with Scannable QR Invite Badge
+  // 7. Editorial Footer Stamp with Scannable QR Invite Badge
   const formattedTs = formatShareTimestamp(timestamp, targetLang);
   const qrSize = 108;
   const qrX = W - PAD - qrSize;
   const qrY = H - 146;
   const footerTextMaxW = INNER_W - qrSize - 28;
 
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.28)';
+  ctx.strokeStyle = 'rgba(223, 184, 107, 0.30)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(PAD, H - 156);
@@ -955,15 +1013,15 @@ export async function generateReadingShareCardDataURL({
   ctx.stroke();
 
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#d4af37';
+  ctx.fillStyle = '#dfb86b';
   ctx.font = `600 20px ${fontFamily}`;
   ctx.fillText(copy.footerLeft, PAD, H - 114, footerTextMaxW);
 
-  ctx.fillStyle = '#f4ecda';
+  ctx.fillStyle = '#fbf4e9';
   ctx.font = `600 18px ${fontFamily}`;
   ctx.fillText(copy.scanQrPrompt, PAD, H - 82, footerTextMaxW);
 
-  ctx.fillStyle = '#b0a999';
+  ctx.fillStyle = '#d6c5bc';
   ctx.font = `400 17px ${fontFamily}`;
   ctx.fillText(copy.footerRight(formattedTs), PAD, H - 52, footerTextMaxW);
 

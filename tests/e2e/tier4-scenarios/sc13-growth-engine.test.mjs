@@ -750,7 +750,6 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
     // 2. Growth UX DOM hooks & preserved E2E invariants
     for (const id of [
       'invite-ref-banner',
-      'btn-instant-try-1',
       'daily-streak-badge',
       'btn-instant-unlock-natal',
       'btn-copy-invite-link'
@@ -815,8 +814,6 @@ describe('Tier 4 - Scenario 13: SATI Growth & Viral Engine (Telemetry, QR Share 
       'if (targetState?.isGuestInstantTry) return;',
       "fetch('/api/sati/event'",
       "trackGrowthEvent('page_view')",
-      "trackGrowthEvent('instant_try_start')",
-      "enterPickingPhase(1, 'instant1')",
       "trackGrowthEvent(state.isGuestInstantTry ? 'instant_try_done' : 'reading_done')",
       "trackGrowthEvent('upsell_full_ledger')",
       "trackGrowthEvent('daily_streak_hit'",

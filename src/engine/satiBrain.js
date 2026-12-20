@@ -34,7 +34,8 @@ import {
   computeUpcomingThaksaWindows,
   computeThai7Number9Base,
   computeTarotQuintessence,
-  computeSiderealPlanetaryTransits
+  computeSiderealPlanetaryTransits,
+  computeThaiSiderealLagna
 } from './divinationScience.js';
 import { buildMindfulCommunicationPlan } from './satiPsychology.js';
 
@@ -332,6 +333,8 @@ export function computeNatalProfile(user, referenceDate = new Date()) {
   user.lifePath = lp;
   user.birthCard = `${birthCard.en} (${birthCard.th})`;
   user.birthCardCore = birthCard.core;
+  const computedLagna = computeThaiSiderealLagna(user, { lang: 'th' });
+  user.birthLagna = computedLagna.available ? computedLagna : null;
   Object.assign(user, computeExtendedNatalContext(user, referenceDate));
   user.annualBirthPair = user.planet && user.annualThaksa?.fallingHouse?.planet
     ? evaluateThaiPlanetaryPair(user.planet, user.annualThaksa.fallingHouse.planet, { lang: 'th' })
@@ -1208,6 +1211,10 @@ export function buildNatalDrawerInsight(userProfile = {}, natalCards = [], lang 
   }
   const annualSummary = mergedUser.annualThaksa ? formatAnnualThaksaSummary(mergedUser.annualThaksa, target) : '';
   if (annualSummary) profileBadges.push(annualSummary);
+  const lagnaInfo = computeThaiSiderealLagna(mergedUser, { lang: target });
+  if (lagnaInfo.available) {
+    profileBadges.push(lagnaInfo.summaryLabel);
+  }
   if (zodiacLabel || birthCardLabel) {
     profileBadges.push([zodiacLabel, birthCardLabel].filter(Boolean).join(' · '));
   }
@@ -3501,6 +3508,7 @@ export async function requestSatiReading(state, question, rawCards, isNatal10 = 
     isExpandFollowUp: Boolean(extra?.isExpandFollowUp),
     isSameSpreadFollowUp: Boolean(extra?.isSameSpreadFollowUp),
     sameSpreadFollowUpDepth: Number(extra?.sameSpreadFollowUpDepth) || 0,
+    ...(extra?.readingTier ? { readingTier: extra.readingTier } : {}),
     question: qText,
     recentHistory: recentWindow
   };

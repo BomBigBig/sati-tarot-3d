@@ -280,12 +280,14 @@ describe('Tier 4 - Scenario 11: P0-P2 Production Optimization, Security, Portabi
     assert.equal(html.includes('id="ledger-restore-box"'), false, 'Backup restore box must be removed');
     for (const id of [
       'server-warmup-status',
-      'btn-quick-daily-3',
       'btn-share-fmt-standard',
       'btn-share-fmt-story'
     ]) {
       assert.ok(html.includes(`id="${id}"`), `Missing #${id} in index.html`);
     }
+    assert.ok(html.includes('id="btn-gmail-login"'), 'Missing primary Hero start CTA #btn-gmail-login');
+    assert.ok(html.includes('id="portal-services"'), 'Missing informational #portal-services section');
+    assert.equal(html.includes('data-service-launch='), false, 'Service cards in #portal-services must not launch readings directly');
     for (const sym of ['triggerHaptic', 'story9x16']) {
       assert.ok(mainJs.includes(sym), `Missing ${sym} in src/main.js`);
     }
