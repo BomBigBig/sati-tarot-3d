@@ -142,193 +142,428 @@ function createEmbers(count) {
   return list;
 }
 
+const ZODIAC_LABELS = Object.freeze({
+  th: ['เมษ', 'พฤษภ', 'เมถุน', 'กรกฎ', 'สิงห์', 'กันย์', 'ตุลย์', 'พิจิก', 'ธนู', 'มังกร', 'กุมภ์', 'มีน'],
+  en: ['ARIES', 'TAURUS', 'GEMINI', 'CANCER', 'LEO', 'VIRGO', 'LIBRA', 'SCORPIO', 'SAGITTARIUS', 'CAPRICORN', 'AQUARIUS', 'PISCES'],
+  zh: ['白羊', '金牛', '双子', '巨蟹', '狮子', '处女', '天秤', '天蝎', '射手', '摩羯', '水瓶', '双鱼']
+});
+
+export const ZODIAC_RULERS = Object.freeze([
+  'mars', 'venus', 'mercury', 'moon', 'sun', 'mercury',
+  'venus', 'mars', 'jupiter', 'saturn', 'saturn', 'jupiter'
+]);
+
+export const THAKSA_NUMERALS = Object.freeze(['๑', '๒', '๓', '๔', '๗', '๕', '๘', '๖']);
+
+export function drawFourPointStar(ctx, x, y, r, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.quadraticCurveTo(0, 0, r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, r);
+  ctx.quadraticCurveTo(0, 0, -r, 0);
+  ctx.quadraticCurveTo(0, 0, 0, -r);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+export function drawZodiacGlyph(ctx, signIdx, s) {
+  ctx.beginPath();
+  switch (signIdx) {
+    case 0: // Aries
+      ctx.moveTo(0, s * 0.85);
+      ctx.lineTo(0, -s * 0.15);
+      ctx.moveTo(0, -s * 0.10);
+      ctx.bezierCurveTo(-s * 0.12, -s * 0.95, -s * 0.92, -s * 0.82, -s * 0.72, -s * 0.25);
+      ctx.moveTo(0, -s * 0.10);
+      ctx.bezierCurveTo(s * 0.12, -s * 0.95, s * 0.92, -s * 0.82, s * 0.72, -s * 0.25);
+      break;
+    case 1: // Taurus
+      ctx.arc(0, s * 0.24, s * 0.50, 0, Math.PI * 2);
+      ctx.moveTo(-s * 0.72, -s * 0.65);
+      ctx.bezierCurveTo(-s * 0.55, -s * 0.08, s * 0.55, -s * 0.08, s * 0.72, -s * 0.65);
+      break;
+    case 2: // Gemini
+      ctx.moveTo(-s * 0.68, -s * 0.70);
+      ctx.quadraticCurveTo(0, -s * 0.45, s * 0.68, -s * 0.70);
+      ctx.moveTo(-s * 0.68, s * 0.70);
+      ctx.quadraticCurveTo(0, s * 0.45, s * 0.68, s * 0.70);
+      ctx.moveTo(-s * 0.30, -s * 0.58);
+      ctx.lineTo(-s * 0.30, s * 0.58);
+      ctx.moveTo(s * 0.30, -s * 0.58);
+      ctx.lineTo(s * 0.30, s * 0.58);
+      break;
+    case 3: // Cancer
+      ctx.arc(-s * 0.38, -s * 0.24, s * 0.26, 0, Math.PI * 2);
+      ctx.moveTo(-s * 0.46, -s * 0.48);
+      ctx.bezierCurveTo(s * 0.12, -s * 0.76, s * 0.76, -s * 0.52, s * 0.80, -s * 0.16);
+      ctx.moveTo(s * 0.64, s * 0.24);
+      ctx.arc(s * 0.38, s * 0.24, s * 0.26, 0, Math.PI * 2);
+      ctx.moveTo(s * 0.46, s * 0.48);
+      ctx.bezierCurveTo(-s * 0.12, s * 0.76, -s * 0.76, s * 0.52, -s * 0.80, s * 0.16);
+      break;
+    case 4: // Leo
+      ctx.arc(-s * 0.44, s * 0.28, s * 0.24, 0, Math.PI * 2);
+      ctx.moveTo(-s * 0.22, s * 0.16);
+      ctx.bezierCurveTo(-s * 0.34, -s * 0.82, s * 0.48, -s * 0.90, s * 0.38, -s * 0.08);
+      ctx.bezierCurveTo(s * 0.30, s * 0.52, s * 0.44, s * 0.84, s * 0.78, s * 0.58);
+      break;
+    case 5: // Virgo
+      ctx.moveTo(-s * 0.74, -s * 0.50);
+      ctx.quadraticCurveTo(-s * 0.54, -s * 0.72, -s * 0.48, -s * 0.28);
+      ctx.lineTo(-s * 0.48, s * 0.50);
+      ctx.moveTo(-s * 0.48, -s * 0.18);
+      ctx.bezierCurveTo(-s * 0.34, -s * 0.76, -s * 0.04, -s * 0.70, -s * 0.02, -s * 0.18);
+      ctx.lineTo(-s * 0.02, s * 0.50);
+      ctx.moveTo(-s * 0.02, -s * 0.18);
+      ctx.bezierCurveTo(s * 0.12, -s * 0.76, s * 0.42, -s * 0.70, s * 0.42, -s * 0.14);
+      ctx.lineTo(s * 0.42, s * 0.44);
+      ctx.quadraticCurveTo(s * 0.46, s * 0.78, s * 0.76, s * 0.78);
+      ctx.moveTo(s * 0.42, -s * 0.02);
+      ctx.bezierCurveTo(s * 0.82, -s * 0.52, s * 0.88, s * 0.22, s * 0.16, s * 0.78);
+      break;
+    case 6: // Libra
+      ctx.moveTo(-s * 0.76, s * 0.52);
+      ctx.lineTo(s * 0.76, s * 0.52);
+      ctx.moveTo(-s * 0.76, s * 0.12);
+      ctx.lineTo(-s * 0.32, s * 0.12);
+      ctx.arc(0, s * 0.12, s * 0.32, Math.PI, 0, false);
+      ctx.lineTo(s * 0.76, s * 0.12);
+      break;
+    case 7: // Scorpio
+      ctx.moveTo(-s * 0.78, -s * 0.48);
+      ctx.quadraticCurveTo(-s * 0.58, -s * 0.70, -s * 0.52, -s * 0.26);
+      ctx.lineTo(-s * 0.52, s * 0.48);
+      ctx.moveTo(-s * 0.52, -s * 0.16);
+      ctx.bezierCurveTo(-s * 0.38, -s * 0.74, -s * 0.08, -s * 0.68, -s * 0.06, -s * 0.16);
+      ctx.lineTo(-s * 0.06, s * 0.48);
+      ctx.moveTo(-s * 0.06, -s * 0.16);
+      ctx.bezierCurveTo(s * 0.08, -s * 0.74, s * 0.38, -s * 0.68, s * 0.38, -s * 0.14);
+      ctx.lineTo(s * 0.38, s * 0.38);
+      ctx.quadraticCurveTo(s * 0.40, s * 0.70, s * 0.72, s * 0.66);
+      ctx.lineTo(s * 0.88, s * 0.42);
+      ctx.moveTo(s * 0.88, s * 0.42);
+      ctx.lineTo(s * 0.60, s * 0.42);
+      ctx.moveTo(s * 0.88, s * 0.42);
+      ctx.lineTo(s * 0.84, s * 0.70);
+      break;
+    case 8: // Sagittarius
+      ctx.moveTo(-s * 0.62, s * 0.62);
+      ctx.lineTo(s * 0.62, -s * 0.62);
+      ctx.moveTo(s * 0.12, -s * 0.62);
+      ctx.lineTo(s * 0.62, -s * 0.62);
+      ctx.lineTo(s * 0.62, -s * 0.12);
+      ctx.moveTo(-s * 0.52, -s * 0.06);
+      ctx.lineTo(s * 0.06, s * 0.52);
+      break;
+    case 9: // Capricorn
+      ctx.moveTo(-s * 0.70, -s * 0.42);
+      ctx.lineTo(-s * 0.46, -s * 0.56);
+      ctx.lineTo(-s * 0.12, s * 0.48);
+      ctx.lineTo(s * 0.22, -s * 0.48);
+      ctx.bezierCurveTo(s * 0.30, -s * 0.08, s * 0.18, s * 0.78, -s * 0.18, s * 0.78);
+      ctx.moveTo(s * 0.24, s * 0.44);
+      ctx.arc(s * 0.48, s * 0.34, s * 0.26, 0, Math.PI * 2);
+      break;
+    case 10: // Aquarius
+      for (const oy of [-s * 0.24, s * 0.24]) {
+        ctx.moveTo(-s * 0.76, oy + s * 0.14);
+        ctx.lineTo(-s * 0.46, oy - s * 0.16);
+        ctx.lineTo(-s * 0.16, oy + s * 0.14);
+        ctx.lineTo(s * 0.16, oy - s * 0.16);
+        ctx.lineTo(s * 0.46, oy + s * 0.14);
+        ctx.lineTo(s * 0.76, oy - s * 0.16);
+      }
+      break;
+    case 11: // Pisces
+    default:
+      ctx.moveTo(-s * 0.58, -s * 0.70);
+      ctx.quadraticCurveTo(-s * 0.06, 0, -s * 0.58, s * 0.70);
+      ctx.moveTo(s * 0.58, -s * 0.70);
+      ctx.quadraticCurveTo(s * 0.06, 0, s * 0.58, s * 0.70);
+      ctx.moveTo(-s * 0.74, 0);
+      ctx.lineTo(s * 0.74, 0);
+      break;
+  }
+  ctx.stroke();
+}
+
+export function drawPlanetGlyph(ctx, planetKey, s) {
+  ctx.beginPath();
+  switch (planetKey) {
+    case 'sun':
+      ctx.arc(0, 0, s * 0.68, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1.2, s * 0.16), 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    case 'moon':
+      ctx.moveTo(s * 0.20, -s * 0.74);
+      ctx.bezierCurveTo(-s * 0.64, -s * 0.58, -s * 0.64, s * 0.58, s * 0.20, s * 0.74);
+      ctx.bezierCurveTo(-s * 0.16, s * 0.36, -s * 0.16, -s * 0.36, s * 0.20, -s * 0.74);
+      ctx.closePath();
+      break;
+    case 'mercury':
+      ctx.arc(0, -s * 0.10, s * 0.42, 0, Math.PI * 2);
+      ctx.moveTo(-s * 0.42, -s * 0.76);
+      ctx.quadraticCurveTo(0, -s * 0.36, s * 0.42, -s * 0.76);
+      ctx.moveTo(0, s * 0.32);
+      ctx.lineTo(0, s * 0.86);
+      ctx.moveTo(-s * 0.32, s * 0.60);
+      ctx.lineTo(s * 0.32, s * 0.60);
+      break;
+    case 'venus':
+      ctx.arc(0, -s * 0.22, s * 0.44, 0, Math.PI * 2);
+      ctx.moveTo(0, s * 0.22);
+      ctx.lineTo(0, s * 0.86);
+      ctx.moveTo(-s * 0.34, s * 0.56);
+      ctx.lineTo(s * 0.34, s * 0.56);
+      break;
+    case 'mars':
+      ctx.arc(-s * 0.16, s * 0.18, s * 0.46, 0, Math.PI * 2);
+      ctx.moveTo(s * 0.16, -s * 0.14);
+      ctx.lineTo(s * 0.66, -s * 0.64);
+      ctx.moveTo(s * 0.28, -s * 0.64);
+      ctx.lineTo(s * 0.66, -s * 0.64);
+      ctx.lineTo(s * 0.66, -s * 0.26);
+      break;
+    case 'jupiter':
+      ctx.moveTo(-s * 0.50, -s * 0.38);
+      ctx.bezierCurveTo(-s * 0.44, -s * 0.84, s * 0.16, -s * 0.82, s * 0.04, -s * 0.18);
+      ctx.quadraticCurveTo(-s * 0.08, s * 0.26, -s * 0.52, s * 0.28);
+      ctx.lineTo(s * 0.58, s * 0.28);
+      ctx.moveTo(s * 0.26, -s * 0.52);
+      ctx.lineTo(s * 0.26, s * 0.80);
+      break;
+    case 'saturn':
+    default:
+      ctx.moveTo(-s * 0.28, -s * 0.82);
+      ctx.lineTo(-s * 0.28, s * 0.58);
+      ctx.moveTo(-s * 0.62, -s * 0.48);
+      ctx.lineTo(s * 0.06, -s * 0.48);
+      ctx.moveTo(-s * 0.28, s * 0.08);
+      ctx.bezierCurveTo(-s * 0.08, -s * 0.24, s * 0.36, -s * 0.20, s * 0.26, s * 0.28);
+      ctx.quadraticCurveTo(s * 0.16, s * 0.68, s * 0.46, s * 0.72);
+      break;
+  }
+  ctx.stroke();
+}
+
 /**
- * Draws a high-craft procedural 8-direction Thai Thaksa Kanok-Lotus Mandala
- * matching SATI's antique gold (#dfb86b / #f7df9d) aesthetic.
+ * Draws a museum-grade 3-Ring Thai-Western Lahiri Zodiac & Thaksa Rotating Wheel
+ * matching SATI's antique gold (#dfb86b / #f7df9d) aesthetic with pure vector glyphs.
  */
-function drawThaiThaksaMandala(ctx, cx, cy, radius, rotation, alpha, orbGlow, breathPulse, portalOpen) {
+function drawThaiThaksaMandala(ctx, cx, cy, radius, rotation, alpha, orbGlow, breathPulse, portalOpen, lang = 'th') {
   if (alpha <= 0.004 || radius <= 4) return;
 
   ctx.save();
   ctx.translate(cx, cy);
   ctx.globalAlpha = clamp01(alpha);
 
-  const goldStroke = 'rgba(229, 194, 115, 0.88)';
-  const goldBright = 'rgba(247, 223, 157, 0.96)';
-  const goldSoft = 'rgba(223, 184, 107, 0.42)';
+  const goldStroke = 'rgba(229, 194, 115, 0.84)';
+  const goldBright = 'rgba(247, 223, 157, 0.95)';
+  const goldSoft = 'rgba(223, 184, 107, 0.40)';
+  const labels = ZODIAC_LABELS[lang] || ZODIAC_LABELS.th;
+  const lineBase = Math.max(0.95, Math.min(1.65, radius * 0.0062));
 
   // Outer celestial aura rings (breathing ripple waves)
   if (orbGlow > 0.05) {
     for (let rIdx = 0; rIdx < 2; rIdx++) {
       const ripple = (breathPulse + rIdx * 0.5) % 1;
-      const rr = radius * (1.02 + ripple * 0.28 + portalOpen * 0.35);
-      const ra = (1 - ripple) * 0.26 * orbGlow;
+      const rr = radius * (1.03 + ripple * 0.26 + portalOpen * 0.34);
+      const ra = (1 - ripple) * 0.24 * orbGlow;
       if (ra > 0.005) {
         ctx.beginPath();
         ctx.arc(0, 0, rr, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(247, 223, 157, ${ra.toFixed(3)})`;
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = lineBase * 0.95;
         ctx.stroke();
       }
     }
   }
 
-  // Layer 1: Outer rotating ring with 8 cardinal/intercardinal Thai Thaksa star rays + dotted orbit
+  // Ring 1-3: Clockwise 12-Sign Lahiri Zodiac + Vector Glyphs + Planetary Rulers
   ctx.save();
   ctx.rotate(rotation);
 
-  // Dotted celestial circumference
-  ctx.beginPath();
-  ctx.setLineDash([1.5, 6.5]);
-  ctx.arc(0, 0, radius * 1.07, 0, Math.PI * 2);
-  ctx.strokeStyle = goldSoft;
-  ctx.lineWidth = 1.1;
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Twin antique-gold framing rings
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.98, 0, Math.PI * 2);
-  ctx.strokeStyle = goldStroke;
-  ctx.lineWidth = 1.35;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.91, 0, Math.PI * 2);
-  ctx.strokeStyle = goldSoft;
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-
-  // 8-direction Thaksa outer kanok-lotus spires (ทิศทั้ง 8 แห่งทักษา)
-  for (let i = 0; i < 8; i++) {
-    const angle = (i * Math.PI) / 4;
-    ctx.save();
-    ctx.rotate(angle);
-
-    // Subtle directional meridian ray
+  // Subtle 36 outer compass ticks + 4 cardinal 4-point brand stars
+  for (let tIdx = 0; tIdx < 36; tIdx++) {
+    const a = (tIdx * Math.PI * 2) / 36;
+    const isMajor = tIdx % 3 === 0;
+    const rIn = radius * 1.005;
+    const rOut = radius * (isMajor ? 1.045 : 1.028);
     ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.98);
-    ctx.lineTo(0, -radius * 1.19);
-    ctx.strokeStyle = i % 2 === 0 ? goldBright : goldSoft;
-    ctx.lineWidth = i % 2 === 0 ? 1.2 : 0.85;
+    ctx.moveTo(Math.sin(a) * rIn, -Math.cos(a) * rIn);
+    ctx.lineTo(Math.sin(a) * rOut, -Math.cos(a) * rOut);
+    ctx.strokeStyle = isMajor ? goldStroke : goldSoft;
+    ctx.lineWidth = isMajor ? lineBase : lineBase * 0.7;
     ctx.stroke();
+  }
+  for (let sIdx = 0; sIdx < 4; sIdx++) {
+    const sa = (sIdx * Math.PI) / 2;
+    drawFourPointStar(ctx, Math.sin(sa) * radius * 1.08, -Math.cos(sa) * radius * 1.08, Math.max(3.2, radius * 0.025), goldBright);
+  }
 
-    // Small sacred star dot at tip
+  // Concentric framing rings
+  const rings = [
+    { r: 1.00, color: goldBright, lw: lineBase * 1.25 },
+    { r: 0.84, color: goldStroke, lw: lineBase * 1.0 },
+    { r: 0.58, color: goldStroke, lw: lineBase * 0.95 },
+    { r: 0.37, color: goldBright, lw: lineBase * 1.05 }
+  ];
+  for (const ring of rings) {
     ctx.beginPath();
-    ctx.arc(0, -radius * 1.22, i % 2 === 0 ? 2.1 : 1.4, 0, Math.PI * 2);
+    ctx.arc(0, 0, radius * ring.r, 0, Math.PI * 2);
+    ctx.strokeStyle = ring.color;
+    ctx.lineWidth = ring.lw;
+    ctx.stroke();
+  }
+
+  // 12 radial wedge dividers
+  const step = Math.PI / 6;
+  for (let i = 0; i < 12; i++) {
+    const divA = i * step - step * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.sin(divA) * radius * 0.37, -Math.cos(divA) * radius * 0.37);
+    ctx.lineTo(Math.sin(divA) * radius * 1.00, -Math.cos(divA) * radius * 1.00);
+    ctx.strokeStyle = goldSoft;
+    ctx.lineWidth = lineBase * 0.8;
+    ctx.stroke();
+  }
+
+  // 12 zodiac wedge labels, vector zodiac glyphs, and planetary ruler glyphs
+  const labelFontSize = Math.max(7.5, Math.min(13.5, radius * (lang === 'en' ? 0.052 : 0.064)));
+  ctx.font = `600 ${labelFontSize.toFixed(1)}px "Kanit", "Sarabun", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 0; i < 12; i++) {
+    const centerA = i * step;
+    const isBottom = centerA > Math.PI * 0.5 && centerA < Math.PI * 1.5;
+
+    // Outer localized zodiac name
+    ctx.save();
+    ctx.rotate(centerA);
+    ctx.translate(0, -radius * 0.92);
+    if (isBottom) ctx.rotate(Math.PI);
     ctx.fillStyle = goldBright;
-    ctx.fill();
+    ctx.fillText(labels[i] || '', 0, 0);
+    ctx.restore();
 
-    // Thai pointed lotus-kanok petal pointing outward
-    const baseR = radius * 0.64;
-    const tipR = radius * 1.05;
-    const w = radius * 0.16;
-    ctx.beginPath();
-    ctx.moveTo(0, -tipR);
-    ctx.bezierCurveTo(w * 0.45, -radius * 0.90, w * 1.05, -radius * 0.78, w * 0.78, -baseR);
-    ctx.quadraticCurveTo(0, -radius * 0.71, -w * 0.78, -baseR);
-    ctx.bezierCurveTo(-w * 1.05, -radius * 0.78, -w * 0.45, -radius * 0.90, 0, -tipR);
+    // Middle pure-vector zodiac symbol
+    ctx.save();
+    ctx.rotate(centerA);
+    ctx.translate(0, -radius * 0.71);
     ctx.strokeStyle = goldBright;
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-
-    // Inner nested kanok flame line inside each petal
-    ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.96);
-    ctx.bezierCurveTo(w * 0.28, -radius * 0.85, w * 0.56, -radius * 0.76, w * 0.36, -radius * 0.68);
-    ctx.quadraticCurveTo(0, -radius * 0.73, -w * 0.36, -radius * 0.68);
-    ctx.bezierCurveTo(-w * 0.56, -radius * 0.76, -w * 0.28, -radius * 0.85, 0, -radius * 0.96);
-    ctx.strokeStyle = goldSoft;
-    ctx.lineWidth = 0.9;
-    ctx.stroke();
-
+    ctx.lineWidth = lineBase * 1.08;
+    drawZodiacGlyph(ctx, i, radius * 0.072);
     ctx.restore();
-  }
 
-  // 8 secondary interleaved lotus petals (offset by 22.5 deg)
-  for (let i = 0; i < 8; i++) {
-    const angle = ((i + 0.5) * Math.PI) / 4;
+    // Inner classical planetary ruler symbol
     ctx.save();
-    ctx.rotate(angle);
-    const w = radius * 0.125;
-    ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.91);
-    ctx.quadraticCurveTo(w, -radius * 0.78, w * 0.62, -radius * 0.64);
-    ctx.quadraticCurveTo(0, -radius * 0.69, -w * 0.62, -radius * 0.64);
-    ctx.quadraticCurveTo(-w, -radius * 0.78, 0, -radius * 0.91);
-    ctx.strokeStyle = goldSoft;
-    ctx.lineWidth = 0.95;
-    ctx.stroke();
-
-    // Tiny diamond accent in the secondary petal
-    ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.82);
-    ctx.lineTo(3.2, -radius * 0.77);
-    ctx.lineTo(0, -radius * 0.72);
-    ctx.lineTo(-3.2, -radius * 0.77);
-    ctx.closePath();
+    ctx.rotate(centerA);
+    ctx.translate(0, -radius * 0.475);
     ctx.strokeStyle = goldStroke;
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
+    ctx.fillStyle = goldBright;
+    ctx.lineWidth = lineBase * 0.95;
+    drawPlanetGlyph(ctx, ZODIAC_RULERS[i], radius * 0.050);
     ctx.restore();
   }
 
   ctx.restore();
 
-  // Layer 2: Counter-rotating inner lotus sanctum ring
+  // Ring 4: Counter-rotating Thai Thaksa 8-Direction Sanctum Ring
   ctx.save();
-  ctx.rotate(-rotation * 0.72);
+  ctx.rotate(-rotation * 0.65);
 
   ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.62, 0, Math.PI * 2);
-  ctx.strokeStyle = goldStroke;
-  ctx.lineWidth = 1.25;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.54, 0, Math.PI * 2);
+  ctx.arc(0, 0, radius * 0.35, 0, Math.PI * 2);
   ctx.strokeStyle = goldSoft;
-  ctx.lineWidth = 0.85;
+  ctx.lineWidth = lineBase * 0.85;
   ctx.stroke();
 
-  // 16 fine inner lotus petals around the breath core
-  for (let i = 0; i < 16; i++) {
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.265, 0, Math.PI * 2);
+  ctx.strokeStyle = goldStroke;
+  ctx.lineWidth = lineBase * 0.9;
+  ctx.stroke();
+
+  const thaksaFontSize = Math.max(7.5, Math.min(12.5, radius * 0.052));
+  ctx.font = `600 ${thaksaFontSize.toFixed(1)}px "Kanit", "Sarabun", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = goldBright;
+
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
     ctx.save();
-    ctx.rotate((i * Math.PI) / 8);
-    const pw = radius * 0.068;
+    ctx.rotate(a);
+    ctx.fillText(THAKSA_NUMERALS[i], 0, -radius * 0.308);
+    ctx.rotate(Math.PI / 8);
+    const dm = Math.max(1.8, radius * 0.011);
     ctx.beginPath();
-    ctx.moveTo(0, -radius * 0.54);
-    ctx.quadraticCurveTo(pw, -radius * 0.43, pw * 0.65, -radius * 0.31);
-    ctx.quadraticCurveTo(0, -radius * 0.34, -pw * 0.65, -radius * 0.31);
-    ctx.quadraticCurveTo(-pw, -radius * 0.43, 0, -radius * 0.54);
-    ctx.strokeStyle = i % 2 === 0 ? goldStroke : goldSoft;
-    ctx.lineWidth = 0.95;
-    ctx.stroke();
+    ctx.moveTo(0, -radius * 0.308 - dm);
+    ctx.lineTo(dm, -radius * 0.308);
+    ctx.lineTo(0, -radius * 0.308 + dm);
+    ctx.lineTo(-dm, -radius * 0.308);
+    ctx.closePath();
+    ctx.fillStyle = goldSoft;
+    ctx.fill();
     ctx.restore();
   }
 
-  // Innermost sacred gold halo ring
-  ctx.beginPath();
-  ctx.arc(0, 0, radius * 0.29, 0, Math.PI * 2);
-  ctx.strokeStyle = goldBright;
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-
   ctx.restore();
 
-  // Layer 3: Warm Jupiter Breathing Core Orb (fades gracefully as the portal opens)
+  // Center Warm Jupiter Breathing Core Glow + 16-Point Sunburst Emblem
   if (orbGlow > 0.02) {
-    const coreR = radius * (0.27 + orbGlow * 0.08);
-    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, coreR * 1.85);
-    grad.addColorStop(0, `rgba(255, 248, 224, ${(0.92 * orbGlow).toFixed(3)})`);
-    grad.addColorStop(0.32, `rgba(247, 223, 157, ${(0.62 * orbGlow).toFixed(3)})`);
-    grad.addColorStop(0.68, `rgba(223, 184, 107, ${(0.24 * orbGlow).toFixed(3)})`);
+    const coreR = radius * (0.24 + orbGlow * 0.08);
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, coreR * 1.9);
+    grad.addColorStop(0, `rgba(255, 248, 224, ${(0.82 * orbGlow).toFixed(3)})`);
+    grad.addColorStop(0.32, `rgba(247, 223, 157, ${(0.48 * orbGlow).toFixed(3)})`);
+    grad.addColorStop(0.68, `rgba(223, 184, 107, ${(0.18 * orbGlow).toFixed(3)})`);
     grad.addColorStop(1, 'rgba(223, 184, 107, 0)');
     ctx.beginPath();
-    ctx.arc(0, 0, coreR * 1.85, 0, Math.PI * 2);
+    ctx.arc(0, 0, coreR * 1.9, 0, Math.PI * 2);
     ctx.fillStyle = grad;
     ctx.fill();
   }
+
+  ctx.save();
+  ctx.rotate(-rotation * 0.35);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.24, 0, Math.PI * 2);
+  ctx.strokeStyle = goldBright;
+  ctx.lineWidth = lineBase * 1.05;
+  ctx.stroke();
+
+  const rays = 16;
+  ctx.beginPath();
+  for (let i = 0; i < rays * 2; i++) {
+    const a = (i * Math.PI) / rays;
+    const rr = i % 2 === 0 ? radius * 0.215 : radius * 0.095;
+    const px = Math.sin(a) * rr;
+    const py = -Math.cos(a) * rr;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.strokeStyle = goldBright;
+  ctx.lineWidth = lineBase * 1.1;
+  ctx.lineJoin = 'miter';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.055, 0, Math.PI * 2);
+  ctx.strokeStyle = goldStroke;
+  ctx.lineWidth = lineBase * 0.85;
+  ctx.stroke();
+  ctx.restore();
 
   ctx.restore();
 }
@@ -340,6 +575,7 @@ export function createRitualVeilController(options = {}) {
     badgeEl,
     textEl,
     getQualityMode = () => 'auto',
+    getLang = () => 'th',
     getTexts = () => ({
       badge: 'จังหวะแห่งสติ',
       cues: [
@@ -375,11 +611,26 @@ export function createRitualVeilController(options = {}) {
   let lastAmbientPose = null;
   let lastPhaseIndex = -1;
   let isDisposed = false;
+  let targetParallaxX = 0;
+  let targetParallaxY = 0;
+  let currentParallaxX = 0;
+  let currentParallaxY = 0;
 
   const prefersReducedMotion = () =>
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const onPointerMove = (e) => {
+    if (isDisposed || mode !== 'ambient' || ambientContext !== 'login' || prefersReducedMotion()) return;
+    if (e && e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    const vw = Math.max(1, window.innerWidth || 1280);
+    const vh = Math.max(1, window.innerHeight || 720);
+    const nx = ((e.clientX || vw * 0.5) / vw) * 2 - 1;
+    const ny = ((e.clientY || vh * 0.5) / vh) * 2 - 1;
+    targetParallaxX = Math.max(-1, Math.min(1, nx)) * 18;
+    targetParallaxY = Math.max(-1, Math.min(1, ny)) * 12;
+  };
 
   let embers = createEmbers(getQualityMode() === 'low' ? 18 : 42);
 
@@ -567,17 +818,22 @@ export function createRitualVeilController(options = {}) {
     const cx = width * 0.5;
 
     if (mode === 'ambient') {
-      // On landing screen, position mandala softly behind the SATI title & upper-center space
-      const cy = ambientContext === 'login' ? height * 0.36 : height * 0.46;
+      const pLerp = 1 - Math.exp(-5.0 * dt);
+      const wantParallax = ambientContext === 'login' && !reduced;
+      currentParallaxX += ((wantParallax ? targetParallaxX : 0) - currentParallaxX) * pLerp;
+      currentParallaxY += ((wantParallax ? targetParallaxY : 0) - currentParallaxY) * pLerp;
+      const wheelCx = cx + currentParallaxX;
+      // On landing screen, position zodiac wheel softly behind the SATI title & upper-center space
+      const cy = (ambientContext === 'login' ? height * 0.36 : height * 0.46) + currentParallaxY;
       const warmPulse = 0.5 + 0.5 * Math.sin(ambientTime * 1.15);
       const dimFactor = ambientContext === 'ledger' ? 0.85 : 0.15;
 
-      drawBackdrop(cx, cy, maxDim, warmPulse, dimFactor, 1, 0);
+      drawBackdrop(wheelCx, cy, maxDim, warmPulse, dimFactor, 1, 0);
 
-      const baseRadius = Math.min(255, Math.max(122, minDim * (ambientContext === 'login' ? 0.35 : 0.32)));
-      const rot = ambientTime * 0.055;
-      const mandalaAlpha = ambientContext === 'login' ? 0.44 + warmPulse * 0.08 : 0.24 + warmPulse * 0.05;
-      const orbGlow = ambientContext === 'login' ? 0.36 + warmPulse * 0.12 : 0.18;
+      const baseRadius = Math.min(278, Math.max(132, minDim * (ambientContext === 'login' ? 0.37 : 0.33)));
+      const rot = ambientTime * 0.048;
+      const mandalaAlpha = ambientContext === 'login' ? 0.46 + warmPulse * 0.08 : 0.24 + warmPulse * 0.05;
+      const orbGlow = ambientContext === 'login' ? 0.34 + warmPulse * 0.10 : 0.18;
 
       lastAmbientPose = {
         cy,
@@ -587,8 +843,8 @@ export function createRitualVeilController(options = {}) {
         dimFactor
       };
 
-      drawThaiThaksaMandala(ctx, cx, cy, baseRadius, rot, mandalaAlpha * fadeInAlpha, orbGlow, (ambientTime * 0.16) % 1, 0);
-      drawEmbers(dt, reduced, ambientContext === 'login' ? 0.88 : 0.52, 0, cx, cy);
+      drawThaiThaksaMandala(ctx, wheelCx, cy, baseRadius, rot, mandalaAlpha * fadeInAlpha, orbGlow, (ambientTime * 0.16) % 1, 0, getLang());
+      drawEmbers(dt, reduced, ambientContext === 'login' ? 0.88 : 0.52, 0, wheelCx, cy);
       return;
     }
 
@@ -647,7 +903,8 @@ export function createRitualVeilController(options = {}) {
       blended.mandalaAlpha,
       blended.orbGlow,
       (ambientTime * 0.32) % 1,
-      metrics.portalOpen
+      metrics.portalOpen,
+      getLang()
     );
 
     const emberOpacity = Math.max(0, 1 - metrics.portalOpen * 0.92);
@@ -781,11 +1038,13 @@ export function createRitualVeilController(options = {}) {
     hideImmediate();
     if (typeof window !== 'undefined') {
       window.removeEventListener('resize', resize);
+      window.removeEventListener('pointermove', onPointerMove);
     }
   }
 
   if (typeof window !== 'undefined') {
     window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
     resize();
   }
 

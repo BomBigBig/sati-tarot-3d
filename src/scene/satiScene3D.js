@@ -327,6 +327,17 @@ export function createSati3DEngine(options = {}) {
   let playerRightHand = null;
   let arcaneParticles = null;
   let particleTex = null;
+  let hoverGlowTex = null;
+  let hoverHighlightMesh = null;
+  let hoverBeaconMesh = null;
+  let cardBurstPoints = null;
+  const CARD_BURST_POOL_SIZE = 36;
+  let cardBurstVelX = null;
+  let cardBurstVelY = null;
+  let cardBurstVelZ = null;
+  let cardBurstAge = null;
+  let cardBurstLife = null;
+  let cardBurstCursor = 0;
   let glowHaloTex = null;
 
   const candleLights = [];
@@ -340,6 +351,11 @@ export function createSati3DEngine(options = {}) {
   const CORE_COLOR_VIOLET = new THREE.Color('#f0a856');
   const CORE_COLOR_CYAN = new THREE.Color('#ffe8b8');
   const TABLE_CRYSTAL_LIGHT_COLOR = new THREE.Color('#ffd48c');
+  const CRYSTAL_DEFAULT_EMISSIVE = new THREE.Color('#e09f4c');
+  const CRYSTAL_HALO_DEFAULT_COLOR = new THREE.Color('#ffca7e');
+  const _rainbowCoreColor = new THREE.Color();
+  const _rainbowShellColor = new THREE.Color();
+  const _rainbowLightColor = new THREE.Color();
 
   // Pre-allocated zero-GC scratch objects for 60 FPS animate3D loop
   const _restLeftPos = new THREE.Vector3();
@@ -630,6 +646,121 @@ export function createSati3DEngine(options = {}) {
     arcaneParticles = new THREE.Points(geo, mat);
     arcaneParticles.visible = resolveQualityConfig(qualityMode).particlesVisible;
     scene.add(arcaneParticles);
+
+    // Reusable high-contrast cyan-violet/white hover halo under the aimed fan card
+    if (!hoverGlowTex) hoverGlowTex = createCardHoverGlowTexture();
+    const hoverGeo = new THREE.PlaneGeometry(0.31, 0.44);
+    const hoverMat = new THREE.MeshBasicMaterial({
+      map: hoverGlowTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    hoverHighlightMesh = new THREE.Mesh(hoverGeo, hoverMat);
+    hoverHighlightMesh.rotation.order = 'YXZ';
+    hoverHighlightMesh.visible = false;
+    scene.add(hoverHighlightMesh);
+
+    const beaconGeo = new THREE.OctahedronGeometry(0.032, 0);
+    const beaconMat = new THREE.MeshBasicMaterial({
+      color: '#7dd3fc',
+      transparent: true,
+      opacity: 0.92,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    hoverBeaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
+    hoverBeaconMesh.visible = false;
+    scene.add(hoverBeaconMesh);
+
+    // Pooled zero-GC golden sparkle burst triggered at card flip mid-arc
+    const burstPos = new Float32Array(CARD_BURST_POOL_SIZE * 3);
+    cardBurstVelX = new Float32Array(CARD_BURST_POOL_SIZE);
+    cardBurstVelY = new Float32Array(CARD_BURST_POOL_SIZE);
+    cardBurstVelZ = new Float32Array(CARD_BURST_POOL_SIZE);
+    cardBurstAge = new Float32Array(CARD_BURST_POOL_SIZE);
+    cardBurstLife = new Float32Array(CARD_BURST_POOL_SIZE);
+    for (let i = 0; i < CARD_BURST_POOL_SIZE; i++) {
+      burstPos[i * 3 + 1] = -999;
+    }
+    const burstGeo = new THREE.BufferGeometry();
+    burstGeo.setAttribute('position', new THREE.BufferAttribute(burstPos, 3));
+    const burstMat = new THREE.PointsMaterial({
+      color: '#f7df9d',
+      map: particleTex,
+      size: 0.056,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.72
+    });
+    cardBurstPoints = new THREE.Points(burstGeo, burstMat);
+    cardBurstPoints.visible = false;
+    scene.add(cardBurstPoints);
+  }
+
+  function createCardHoverGlowTexture() {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 192;
+    const g = c.getContext('2d');
+    if (g) {
+      g.clearRect(0, 0, c.width, c.height);
+      const drawRoundBorder = (pad, lw, color, radius) => {
+        const x = pad;
+        const y = pad;
+        const w = c.width - pad * 2;
+        const h = c.height - pad * 2;
+        g.beginPath();
+        g.moveTo(x + radius, y);
+        g.lineTo(x + w - radius, y);
+        g.quadraticCurveTo(x + w, y, x + w, y + radius);
+        g.lineTo(x + w, y + h - radius);
+        g.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+        g.lineTo(x + radius, y + h);
+        g.quadraticCurveTo(x, y + h, x, y + h - radius);
+        g.lineTo(x, y + radius);
+        g.quadraticCurveTo(x, y, x + radius, y);
+        g.closePath();
+        g.strokeStyle = color;
+        g.lineWidth = lw;
+        g.stroke();
+      };
+      drawRoundBorder(12, 20, 'rgba(168, 85, 247, 0.42)', 14);
+      drawRoundBorder(14, 11, 'rgba(56, 189, 248, 0.82)', 12);
+      drawRoundBorder(15, 4, 'rgba(255, 255, 255, 0.98)', 11);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function triggerCardFlipBurst(worldPos) {
+    if (!cardBurstPoints || !worldPos || !cardBurstLife || !cardBurstAge) return;
+    if (!resolveQualityConfig(qualityMode).particlesVisible) return;
+    const posAttr = cardBurstPoints.geometry?.getAttribute?.('position');
+    if (!posAttr?.array) return;
+    const arr = posAttr.array;
+    const emitCount = 16;
+    for (let n = 0; n < emitCount; n++) {
+      const idx = (cardBurstCursor + n) % CARD_BURST_POOL_SIZE;
+      const angle = (n / emitCount) * Math.PI * 2 + Math.random() * 0.45;
+      const speed = 0.22 + Math.random() * 0.34;
+      arr[idx * 3] = worldPos.x + Math.cos(angle) * 0.05;
+      arr[idx * 3 + 1] = worldPos.y + 0.08 + Math.random() * 0.06;
+      arr[idx * 3 + 2] = worldPos.z + Math.sin(angle) * 0.05;
+      cardBurstVelX[idx] = Math.cos(angle) * speed;
+      cardBurstVelY[idx] = 0.32 + Math.random() * 0.38;
+      cardBurstVelZ[idx] = Math.sin(angle) * speed;
+      cardBurstAge[idx] = 0;
+      cardBurstLife[idx] = 0.55 + Math.random() * 0.20;
+    }
+    cardBurstCursor = (cardBurstCursor + emitCount) % CARD_BURST_POOL_SIZE;
+    posAttr.needsUpdate = true;
+    if (cardBurstPoints.material) cardBurstPoints.material.opacity = 0.78;
+    cardBurstPoints.visible = true;
   }
 
   function extractHandRig(handObj, suffix) {
@@ -1204,6 +1335,7 @@ export function createSati3DEngine(options = {}) {
     mesh.userData.targetRotY = isReversed ? Math.PI : 0;
     mesh.userData.targetRotZ = 0;
     mesh.userData.flipping = true;
+    mesh.userData.burstTriggered = false;
   }
 
   function placeSpreadCardIn3D(mesh, cardData, slotIdx, totalSlots) {
@@ -1603,7 +1735,18 @@ export function createSati3DEngine(options = {}) {
       c.flame.scale.set(c.baseScaleX * pulseXZ, c.baseScaleY * pulseY, c.baseScaleZ * pulseXZ);
     }
 
-    const isCrystalSurging = Boolean(state.isHoveringCrystal) || t < crystalTapBoostUntil;
+    const isCrystalHandCupping = Boolean(state.isHoveringCrystal) || t < crystalTapBoostUntil;
+    const isCrystalThinking = Boolean(state.isThinking);
+    const isCrystalSurging = isCrystalHandCupping || isCrystalThinking;
+
+    if (isCrystalThinking) {
+      const hueCore = (t * 0.30) % 1.0;
+      const hueShell = (t * 0.30 + 0.22) % 1.0;
+      const hueLight = (t * 0.30 + 0.45) % 1.0;
+      _rainbowCoreColor.setHSL(hueCore, 0.92, 0.58);
+      _rainbowShellColor.setHSL(hueShell, 0.88, 0.56);
+      _rainbowLightColor.setHSL(hueLight, 0.85, 0.68);
+    }
 
     // Iridescent Crystal Orbs outer shell spin smoothly on static 3-legged wooden/brass stands
     orbSpinMeshes.forEach((orbMesh, idx) => {
@@ -1611,27 +1754,52 @@ export function createSati3DEngine(options = {}) {
       orbMesh.rotation.y = (idx % 2 === 0 ? 1 : -1) * t * spinSpeed;
     });
 
-    // Inner counter-rotating luminous amber-peach core (0.95 - 1.55)
+    // Outer faceted crystal shell rainbow sheen while Sati is thinking
+    const shellPulse = Math.sin(t * 4.2) * 0.5 + 0.5;
+    for (let idx = 0; idx < crystalMaterials.length; idx += 1) {
+      const mat = crystalMaterials[idx];
+      if (!mat) continue;
+      if (isCrystalThinking) {
+        mat.emissive.copy(_rainbowShellColor);
+        mat.emissiveIntensity = 0.46 + shellPulse * 0.22;
+        mat.iridescence = 1.0;
+      } else {
+        mat.emissive.copy(CRYSTAL_DEFAULT_EMISSIVE);
+        mat.emissiveIntensity = useTransmissionCrystal ? 0.16 : 0.26;
+        mat.iridescence = 0.55;
+      }
+    }
+
+    // Inner counter-rotating luminous amber-peach or rainbow thinking core
     orbCoreMeshes.forEach((coreMesh, idx) => {
       coreMesh.rotation.y = (idx % 2 === 0 ? -1 : 1) * t * (isCrystalSurging ? 1.45 : 0.68);
       coreMesh.rotation.x = Math.sin(t * 1.3 + idx * 1.2) * 0.32;
       coreMesh.rotation.z = Math.cos(t * 1.0 + idx * 1.5) * 0.22;
 
       const pulse = Math.sin(t * (isCrystalSurging ? 4.2 : 2.0) + idx * 1.8) * 0.5 + 0.5;
-      const emissiveIntensity = (isCrystalSurging ? 0.88 : 0.62) + pulse * 0.28;
       if (coreMesh.material) {
-        coreMesh.material.emissiveIntensity = emissiveIntensity;
-        coreMesh.material.emissive.copy(CORE_COLOR_VIOLET).lerp(CORE_COLOR_CYAN, pulse * (isCrystalSurging ? 0.72 : 0.52));
+        if (isCrystalThinking) {
+          coreMesh.material.emissiveIntensity = 1.15 + pulse * 0.38;
+          coreMesh.material.emissive.copy(_rainbowCoreColor);
+        } else {
+          coreMesh.material.emissiveIntensity = (isCrystalSurging ? 0.88 : 0.62) + pulse * 0.28;
+          coreMesh.material.emissive.copy(CORE_COLOR_VIOLET).lerp(CORE_COLOR_CYAN, pulse * (isCrystalSurging ? 0.72 : 0.52));
+        }
       }
     });
 
-    // Center Tabletop Crystal Ball breathing PointLight casting gentle warm amber glow [0.72, 1.38] (F5)
+    // Center Tabletop Crystal Ball breathing PointLight casting gentle warm amber or rainbow glow [0.72, 1.38] (F5)
     if (tabletopCrystalLight) {
       const breathe = Math.sin(t * 1.8) * 0.5 + 0.5;
       const tapPulse = t < crystalTapBoostUntil ? 0.30 : 0.0;
       const hoverBoost = state.isHoveringCrystal ? 0.18 : 0.0;
-      tabletopCrystalLight.intensity = Math.min(1.38, Math.max(0.72, 0.78 + breathe * 0.22 + hoverBoost + tapPulse));
-      tabletopCrystalLight.color.copy(TABLE_CRYSTAL_LIGHT_COLOR).lerp(CORE_COLOR_CYAN, breathe * 0.22 + (isCrystalSurging ? 0.22 : 0));
+      const thinkBoost = isCrystalThinking ? (0.16 + Math.sin(t * 3.6) * 0.12) : 0.0;
+      tabletopCrystalLight.intensity = Math.min(1.38, Math.max(0.72, 0.78 + breathe * 0.22 + hoverBoost + tapPulse + thinkBoost));
+      if (isCrystalThinking) {
+        tabletopCrystalLight.color.copy(_rainbowLightColor);
+      } else {
+        tabletopCrystalLight.color.copy(TABLE_CRYSTAL_LIGHT_COLOR).lerp(CORE_COLOR_CYAN, breathe * 0.22 + (isCrystalSurging ? 0.22 : 0));
+      }
     }
 
     // Additive Warm Radial Glow Halos around Lanterns, Candles & Tabletop Crystal Ball
@@ -1643,9 +1811,12 @@ export function createSati3DEngine(options = {}) {
       let scaleMul = 1.0;
       let op = ud.baseOpacity || 0.28;
       if (ud.haloType === 'crystal') {
-        const cb = Math.sin(t * 1.8) * 0.5 + 0.5;
-        scaleMul = (isCrystalSurging ? 1.18 : 0.96) + cb * 0.10;
-        op = (isCrystalSurging ? 0.38 : 0.22) + cb * 0.08;
+        const cb = Math.sin(t * (isCrystalThinking ? 3.6 : 1.8)) * 0.5 + 0.5;
+        scaleMul = (isCrystalThinking ? 1.16 : isCrystalSurging ? 1.18 : 0.96) + cb * (isCrystalThinking ? 0.12 : 0.10);
+        op = Math.min(0.42, (isCrystalThinking ? 0.32 : isCrystalSurging ? 0.38 : 0.22) + cb * (isCrystalThinking ? 0.10 : 0.08));
+        if (halo.material?.color) {
+          halo.material.color.copy(isCrystalThinking ? _rainbowLightColor : CRYSTAL_HALO_DEFAULT_COLOR);
+        }
       } else if (ud.haloType === 'lantern') {
         const lb = Math.sin(t * 2.4 + pIdx * 1.7) * 0.05;
         scaleMul = 1.0 + lb;
@@ -1992,7 +2163,8 @@ export function createSati3DEngine(options = {}) {
             m.rotation.y = m.userData.baseRotY;
           }
         }
-        const targetY = m === hoveredCardMesh && isPickingNow ? m.userData.baseY + 0.14 : m.userData.baseY;
+        const isAimed = m === hoveredCardMesh && isPickingNow;
+        const targetY = isAimed ? m.userData.baseY + 0.20 + Math.sin(t * 5.5) * 0.014 : m.userData.baseY;
         const dy = targetY - m.position.y;
         if (Math.abs(dy) > 0.0005) {
           m.position.y += dy * cardDamp;
@@ -2000,9 +2172,57 @@ export function createSati3DEngine(options = {}) {
         } else if (dy !== 0) {
           m.position.y = targetY;
         }
+        const targetRotX = isAimed ? -0.18 : 0;
+        const drx = targetRotX - m.rotation.x;
+        if (Math.abs(drx) > 0.0005) {
+          m.rotation.x += drx * cardDamp;
+          allSettled = false;
+        } else if (drx !== 0) {
+          m.rotation.x = targetRotX;
+        }
       }
       if (allSettled) {
         isFanSettled = true;
+      }
+    }
+
+    // High-contrast arcane hover frame + floating diamond beacon above aimed fan card
+    if (hoverHighlightMesh) {
+      if (hasFanHover && hoveredCardMesh) {
+        hoverHighlightMesh.position.set(
+          hoveredCardMesh.position.x,
+          hoveredCardMesh.position.y - 0.012,
+          hoveredCardMesh.position.z
+        );
+        hoverHighlightMesh.rotation.set(-Math.PI / 2 + hoveredCardMesh.rotation.x, hoveredCardMesh.rotation.y, 0);
+        hoverHighlightMesh.scale.setScalar(fanPortraitScale);
+        if (hoverHighlightMesh.material) {
+          hoverHighlightMesh.material.opacity = 0.78 + 0.20 * Math.sin(t * 5.8);
+        }
+        hoverHighlightMesh.visible = true;
+      } else if (hoverHighlightMesh.visible) {
+        if (hoverHighlightMesh.material) {
+          hoverHighlightMesh.material.opacity = Math.max(0, hoverHighlightMesh.material.opacity - dt * 6.0);
+          if (hoverHighlightMesh.material.opacity <= 0.01) {
+            hoverHighlightMesh.material.opacity = 0;
+            hoverHighlightMesh.visible = false;
+          }
+        } else {
+          hoverHighlightMesh.visible = false;
+        }
+      }
+    }
+    if (hoverBeaconMesh) {
+      if (hasFanHover && hoveredCardMesh) {
+        hoverBeaconMesh.position.set(
+          hoveredCardMesh.position.x - Math.sin(hoveredCardMesh.rotation.y) * 0.14,
+          hoveredCardMesh.position.y + 0.16 + Math.sin(t * 6.0) * 0.018,
+          hoveredCardMesh.position.z - Math.cos(hoveredCardMesh.rotation.y) * 0.14
+        );
+        hoverBeaconMesh.rotation.y = t * 2.8;
+        hoverBeaconMesh.visible = true;
+      } else {
+        hoverBeaconMesh.visible = false;
       }
     }
 
@@ -2023,6 +2243,10 @@ export function createSati3DEngine(options = {}) {
         if (m.userData.targetRotZ !== undefined) {
           m.rotation.z += (m.userData.targetRotZ - m.rotation.z) * spreadDamp;
         }
+        if (m.userData.flipping && !m.userData.burstTriggered && m.rotation.x >= Math.PI * 0.45) {
+          m.userData.burstTriggered = true;
+          triggerCardFlipBurst(m.position);
+        }
         if (
           m.position.distanceToSquared(_tmpSpreadTarget) > 1e-6 ||
           Math.abs(m.rotation.x - m.userData.targetRotX) > 0.001 ||
@@ -2032,6 +2256,44 @@ export function createSati3DEngine(options = {}) {
         }
       }
     });
+
+    // Update pooled card-flip golden sparkle burst particles
+    if (cardBurstPoints && cardBurstPoints.visible && cardBurstLife && cardBurstAge) {
+      const posAttr = cardBurstPoints.geometry?.getAttribute?.('position');
+      if (posAttr?.array) {
+        const arr = posAttr.array;
+        const drag = Math.exp(-3.2 * dt);
+        let activeCount = 0;
+        let maxRemain = 0;
+        for (let i = 0; i < CARD_BURST_POOL_SIZE; i++) {
+          const life = cardBurstLife[i];
+          if (life <= 0) continue;
+          const age = cardBurstAge[i] + dt;
+          if (age >= life) {
+            cardBurstLife[i] = 0;
+            cardBurstAge[i] = 0;
+            arr[i * 3 + 1] = -999;
+            continue;
+          }
+          cardBurstAge[i] = age;
+          arr[i * 3] += cardBurstVelX[i] * dt;
+          arr[i * 3 + 1] += cardBurstVelY[i] * dt;
+          arr[i * 3 + 2] += cardBurstVelZ[i] * dt;
+          cardBurstVelX[i] *= drag;
+          cardBurstVelY[i] = cardBurstVelY[i] * drag - 0.14 * dt;
+          cardBurstVelZ[i] *= drag;
+          activeCount += 1;
+          const rem = 1 - age / life;
+          if (rem > maxRemain) maxRemain = rem;
+        }
+        posAttr.needsUpdate = true;
+        if (activeCount === 0) {
+          cardBurstPoints.visible = false;
+        } else if (cardBurstPoints.material) {
+          cardBurstPoints.material.opacity = Math.min(0.82, maxRemain * 0.85);
+        }
+      }
+    }
 
     // Articulated First-Person Player Hands (Zero-GC, Mobile/2P Adaptive, Finger Wave, Card Grab & Crystal Cupping!)
     if (playerRightHand && playerLeftHand) {
@@ -2117,7 +2379,7 @@ export function createSati3DEngine(options = {}) {
           }
           playerLeftHand.position.lerp(_targetLeftPos, hDampFast);
           playerRightHand.position.lerp(_targetRightPos, hDampFast);
-        } else if (!is2P && isCrystalSurging) {
+        } else if (!is2P && isCrystalHandCupping) {
           // Symmetric Crystal Ball Flanking along eye-to-orb sightline (sleeves drop & splay cleanly outward!) (F9)
           const breatheY = Math.sin(t * 2.6) * 0.018;
           const flankX = 0.44 * (isPortrait ? 0.85 : mobileXScale);
@@ -2147,8 +2409,8 @@ export function createSati3DEngine(options = {}) {
           const isHovering = Boolean(hoveredCardMesh && state.isPicking);
           const rawFocusX = hoveredCardMesh ? hoveredCardMesh.position.x : pointer.x * 1.15;
           const focusX = THREE.MathUtils.clamp(rawFocusX * mobileXScale, -1.25 * mobileXScale, 1.25 * mobileXScale);
-          const focusZ = hoveredCardMesh ? hoveredCardMesh.position.z + 0.28 : 2.18;
-          const focusY = hoveredCardMesh ? 1.26 : _restLeftPos.y;
+          const focusZ = hoveredCardMesh ? hoveredCardMesh.position.z + 0.42 : 2.18;
+          const focusY = hoveredCardMesh ? 1.32 : _restLeftPos.y;
 
           if (isHovering || Math.abs(pointer.x) > 0.18) {
             if (focusX < 0) {
@@ -2296,6 +2558,29 @@ export function createSati3DEngine(options = {}) {
     glowHalos.length = 0;
     glowHaloTex?.dispose?.();
     glowHaloTex = null;
+
+    if (hoverBeaconMesh) {
+      hoverBeaconMesh.geometry?.dispose?.();
+      hoverBeaconMesh.material?.dispose?.();
+      scene.remove(hoverBeaconMesh);
+      hoverBeaconMesh = null;
+    }
+
+    if (hoverHighlightMesh) {
+      hoverHighlightMesh.geometry?.dispose?.();
+      hoverHighlightMesh.material?.dispose?.();
+      scene.remove(hoverHighlightMesh);
+      hoverHighlightMesh = null;
+    }
+    hoverGlowTex?.dispose?.();
+    hoverGlowTex = null;
+
+    if (cardBurstPoints) {
+      cardBurstPoints.geometry?.dispose?.();
+      cardBurstPoints.material?.dispose?.();
+      scene.remove(cardBurstPoints);
+      cardBurstPoints = null;
+    }
 
     if (arcaneParticles) {
       arcaneParticles.geometry?.dispose();

@@ -1484,3 +1484,98 @@ test('SC-17-14: Instant cache reads, serialized background save queue & sin1 Ver
     globalThis.fetch = prevFetch;
   }
 });
+
+test('SC-17-15: 3-ring Lahiri zodiac wheel, portal micro-interactions, transit strip & 3D table aura/burst', async () => {
+  const {
+    createRitualVeilController,
+    drawZodiacGlyph,
+    drawPlanetGlyph,
+    drawFourPointStar,
+    ZODIAC_RULERS,
+    THAKSA_NUMERALS
+  } = await import('../../../src/scene/ritualVeilCanvas.js');
+  const { createMockCanvas2D } = await import('../harness/mockCanvas2D.mjs');
+  const { t } = await import('../../../src/i18n/translations.js');
+
+  const veilSrc = await fs.readFile(path.join(PROJECT_ROOT, 'src/scene/ritualVeilCanvas.js'), 'utf8');
+  assert.equal(EMOJI_RE.test(veilSrc), false, 'ritualVeilCanvas.js must use pure vector glyphs with zero emojis');
+
+  const html = await fs.readFile(path.join(PROJECT_ROOT, 'index.html'), 'utf8');
+  assert.ok(html.includes('id="portal-celestial-strip"'), 'index.html must include live celestial transit strip');
+  assert.ok(html.includes('id="portal-celestial-items"'), 'index.html must include celestial items mount');
+  assert.ok(html.includes('id="portal-hero-figure"'), 'index.html must include hero tilt figure id');
+  assert.ok(html.includes('portal-spotlight-card'), 'index.html must style spotlight cards');
+  assert.ok(html.includes('overflow-x-clip bg-[#110913]'), 'Lower portal wrapper must use overflow-x-clip for sticky glyph canvas');
+  const glyphCtx = createMockCanvas2D({ width: 200, height: 200 });
+  for (let i = 0; i < 12; i++) drawZodiacGlyph(glyphCtx, i, 12);
+  for (const pk of new Set(ZODIAC_RULERS)) drawPlanetGlyph(glyphCtx, pk, 12);
+  drawFourPointStar(glyphCtx, 10, 10, 8, '#f7df9d');
+  assert.equal(THAKSA_NUMERALS.length, 8);
+  assert.equal(/\/(?:[1-9]|1[1-4]|1[6-9]|2[1-4]|2[6-9]|3[1-4]|3[6-9]|4[1-4]|4[6-9]|5[1-4]|5[6-9]|6[1-4]|6[6-9]|7[1-4]|7[6-9]|8[1-4]|8[6-9]|9[1-4]|9[6-9])(?=["'\s])/.test(html.match(/portal-celestial-strip[\s\S]{0,600}/)?.[0] || ''), false);
+
+  const keys = ['portalCelestialLabel', 'portalCelestialJupiter', 'portalCelestialSaturn', 'portalCelestialRahu', 'portalCelestialAyanamsa'];
+  for (const lang of ['th', 'en', 'zh']) {
+    for (const k of keys) {
+      const val = t(lang, k);
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `${lang}.${k} must exist`);
+      assert.equal(EMOJI_RE.test(val), false, `${lang}.${k} must have zero emojis`);
+      assert.equal(USER_COPY_BAN_RE.test(val), false, `${lang}.${k} must have zero AI/tech copy`);
+    }
+  }
+
+  // Render the 3-ring zodiac wheel across th, en, zh in headless mock canvas
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const prevWin = globalThis.window;
+  let capturedFrame = null;
+  globalThis.requestAnimationFrame = (cb) => { capturedFrame = cb; return 1; };
+  globalThis.cancelAnimationFrame = () => {};
+  const listeners = new Map();
+  globalThis.window = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    matchMedia: () => ({ matches: false }),
+    addEventListener: (ev, fn) => listeners.set(ev, fn),
+    removeEventListener: (ev) => listeners.delete(ev)
+  };
+  try {
+    const drawnTexts = [];
+    const mockCanvas = { width: 1280, height: 720, style: {}, classList: { toggle: () => {} } };
+    const baseCtx = createMockCanvas2D(mockCanvas);
+    baseCtx.fillText = (txt) => drawnTexts.push(String(txt));
+    mockCanvas.getContext = () => baseCtx;
+    for (const lang of ['th', 'en', 'zh']) {
+      drawnTexts.length = 0;
+      const ctrl = createRitualVeilController({
+        canvas: mockCanvas,
+        getLang: () => lang,
+        getQualityMode: () => 'high'
+      });
+      ctrl.showAmbient('login');
+      assert.equal(typeof capturedFrame, 'function');
+      capturedFrame(16);
+      assert.ok(drawnTexts.length >= 20, `${lang} wheel should draw 12 zodiac + 8 Thaksa labels`);
+      assert.equal(drawnTexts.some((s) => EMOJI_RE.test(s)), false);
+      ctrl.dispose();
+    }
+  } finally {
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+    globalThis.window = prevWin;
+  }
+
+  // Verify satiScene3D crystal thinking pulse, hover halo, burst pool, and disposal hooks
+  const sceneSrc = await fs.readFile(path.join(PROJECT_ROOT, 'src/scene/satiScene3D.js'), 'utf8');
+  assert.ok(sceneSrc.includes('const isCrystalThinking = Boolean(state.isThinking);'));
+  assert.ok(sceneSrc.includes('const isCrystalHandCupping = Boolean(state.isHoveringCrystal) || t < crystalTapBoostUntil;'));
+  assert.ok(sceneSrc.includes('} else if (!is2P && isCrystalHandCupping) {'));
+  assert.ok(sceneSrc.includes('_rainbowCoreColor'));
+  assert.ok(sceneSrc.includes('Math.min(1.38, Math.max(0.72,'));
+  assert.ok(sceneSrc.includes('hoverHighlightMesh'));
+  assert.ok(sceneSrc.includes('hoverBeaconMesh'));
+  assert.ok(sceneSrc.includes('cardBurstPoints'));
+  assert.ok(sceneSrc.includes('triggerCardFlipBurst'));
+  assert.ok(sceneSrc.includes('hoverGlowTex?.dispose?.()'));
+  assert.ok(sceneSrc.includes('hoverBeaconMesh.geometry?.dispose?.()'));
+});

@@ -36,7 +36,7 @@ import {
   extractUserContextFacts,
   buildNatalDrawerInsight
 } from './engine/satiBrain.js';
-import { computeThaiSiderealLagna } from './engine/divinationScience.js';
+import { computeThaiSiderealLagna, computeSiderealPlanetaryTransits } from './engine/divinationScience.js';
 import { SATI_ARTICLES, getSatiArticleById } from './data/satiArticles.js';
 import {
   CREDIT_PACKS,
@@ -74,7 +74,14 @@ import {
 } from './engine/storage.js';
 import { generateReadingShareCardDataURL, formatShareTimestamp } from './engine/shareCardCanvas.js';
 import { createSati3DEngine, CAM_POS } from './scene/satiScene3D.js';
-import { createRitualVeilController } from './scene/ritualVeilCanvas.js';
+import {
+  createRitualVeilController,
+  drawZodiacGlyph,
+  drawPlanetGlyph,
+  drawFourPointStar,
+  THAKSA_NUMERALS,
+  ZODIAC_RULERS
+} from './scene/ritualVeilCanvas.js';
 
 function readSavedLang() {
   try {
@@ -2314,7 +2321,7 @@ function renderPortalArticlesGrid() {
   grid.innerHTML = '';
   SATI_ARTICLES.forEach((article) => {
     const card = document.createElement('article');
-    card.className = 'portal-surface rounded-[3px] overflow-hidden flex flex-col lg:flex-row group cursor-pointer shrink-0 w-[82vw] max-w-[310px] snap-start sm:w-auto sm:max-w-none';
+    card.className = 'portal-surface portal-spotlight-card rounded-[3px] overflow-hidden flex flex-col lg:flex-row group cursor-pointer shrink-0 w-[82vw] max-w-[310px] snap-start sm:w-auto sm:max-w-none';
     card.addEventListener('click', (e) => {
       if (e.target.closest('button')) return;
       SoundFX.playPick();
@@ -2428,6 +2435,62 @@ function openArticleModal(articleId) {
 let portalDustRaf = 0;
 let portalDustRunning = false;
 
+const PORTAL_PLANET_KEYS = Object.freeze(Array.from(new Set(ZODIAC_RULERS)));
+let portalDustResizeBound = false;
+let portalDustResizeHandler = null;
+
+function spawnPortalGlyph(w, h, stagger = false) {
+  const isWide = w >= 1200;
+  const placeInMargin = isWide ? Math.random() < 0.72 : Math.random() < 0.45;
+  let x;
+  if (placeInMargin) {
+    const leftSide = Math.random() < 0.5;
+    x = isWide
+      ? (leftSide ? (0.02 + Math.random() * 0.14) : (0.84 + Math.random() * 0.14)) * w
+      : (leftSide ? (0.03 + Math.random() * 0.16) : (0.81 + Math.random() * 0.16)) * w;
+  } else {
+    x = (0.18 + Math.random() * 0.64) * w;
+  }
+
+  const rKind = Math.random();
+  let kind = 'zodiac';
+  if (rKind >= 0.90) kind = 'star';
+  else if (rKind >= 0.73) kind = 'thaksa';
+  else if (rKind >= 0.45) kind = 'planet';
+
+  const rSize = Math.random();
+  let size;
+  if (placeInMargin && rSize > 0.76) {
+    size = 25 + Math.random() * 9; // large (25-34px) only in side margins
+  } else if (rSize > 0.36) {
+    size = 17 + Math.random() * 7; // medium (17-24px)
+  } else {
+    size = 11 + Math.random() * 5; // small (11-16px)
+  }
+
+  const life = 8.0 + Math.random() * 7.0;
+  return {
+    kind,
+    signIdx: Math.floor(Math.random() * 12),
+    planetKey: PORTAL_PLANET_KEYS[Math.floor(Math.random() * PORTAL_PLANET_KEYS.length)],
+    thaksaChar: THAKSA_NUMERALS[Math.floor(Math.random() * THAKSA_NUMERALS.length)],
+    x,
+    baseX: x,
+    y: (0.08 + Math.random() * 0.88) * h,
+    size,
+    vy: -(5 + Math.random() * 8), // gentle upward drift px/s
+    swayAmp: 6 + Math.random() * 12,
+    swayFreq: 0.25 + Math.random() * 0.35,
+    phase: Math.random() * Math.PI * 2,
+    rot: (Math.random() - 0.5) * 0.45,
+    vRot: (Math.random() < 0.5 ? -1 : 1) * (0.03 + Math.random() * 0.05),
+    life,
+    age: stagger ? Math.random() * life : 0,
+    peakAlpha: placeInMargin ? (0.13 + Math.random() * 0.10) : (0.07 + Math.random() * 0.06),
+    bright: Math.random() > 0.48
+  };
+}
+
 function startPortalDustLoop() {
   const canvas = document.getElementById('portal-dust-canvas');
   if (!canvas || portalDustRunning) return;
@@ -2438,14 +2501,27 @@ function startPortalDustLoop() {
 
   let w = 0;
   let h = 0;
+  let dpr = 1;
   const resize = () => {
-    const rect = canvas.parentElement?.getBoundingClientRect();
-    w = Math.max(320, Math.floor(rect?.width || window.innerWidth));
-    h = Math.max(480, Math.floor(rect?.height || window.innerHeight));
-    canvas.width = w;
-    canvas.height = h;
+    const parentRect = canvas.parentElement?.getBoundingClientRect();
+    w = Math.max(320, Math.floor(parentRect?.width || window.innerWidth || 1280));
+    h = Math.max(320, Math.floor(window.innerHeight || 720));
+    dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
+
+  if (!portalDustResizeBound && typeof window !== 'undefined') {
+    portalDustResizeHandler = () => {
+      if (portalDustRunning) resize();
+    };
+    window.addEventListener('resize', portalDustResizeHandler, { passive: true });
+    portalDustResizeBound = true;
+  }
 
   const motes = Array.from({ length: 18 }, () => ({
     x: Math.random() * w,
@@ -2454,9 +2530,13 @@ function startPortalDustLoop() {
     vy: -0.09 - Math.random() * 0.16,
     vx: (Math.random() - 0.5) * 0.10,
     phase: Math.random() * Math.PI * 2,
-    alpha: 0.10 + Math.random() * 0.14
+    alpha: 0.03 + Math.random() * 0.035
   }));
 
+  const targetGlyphCount = w >= 1024 ? 16 : 10;
+  const glyphs = Array.from({ length: targetGlyphCount }, () => spawnPortalGlyph(w, h, true));
+
+  let lastTs = 0;
   portalDustRunning = true;
   const tick = (now) => {
     if (state.screen !== 'login' || state.graphicsQuality === 'low') {
@@ -2465,7 +2545,17 @@ function startPortalDustLoop() {
       ctx.clearRect(0, 0, w, h);
       return;
     }
+    if (typeof document !== 'undefined' && document.hidden) {
+      lastTs = now;
+      portalDustRaf = window.requestAnimationFrame(tick);
+      return;
+    }
+    const dt = lastTs ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 0.016;
+    lastTs = now;
+
     ctx.clearRect(0, 0, w, h);
+
+    // Subtle rising golden stardust motes
     for (const m of motes) {
       m.y += m.vy;
       m.x += m.vx + Math.sin(now * 0.0005 + m.phase) * 0.08;
@@ -2481,9 +2571,113 @@ function startPortalDustLoop() {
       ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
       ctx.fill();
     }
+
+    // Floating, fading pure-vector zodiac, planet, Thai Thaksa numerals & 4-point stars
+    const desiredCount = w >= 1024 ? 16 : 10;
+    while (glyphs.length < desiredCount) glyphs.push(spawnPortalGlyph(w, h, false));
+    if (glyphs.length > desiredCount) glyphs.length = desiredCount;
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < glyphs.length; i++) {
+      const g = glyphs[i];
+      g.age += dt;
+      if (g.age >= g.life || g.y < -48) {
+        glyphs[i] = spawnPortalGlyph(w, h, false);
+        continue;
+      }
+      g.y += g.vy * dt;
+      g.rot += g.vRot * dt;
+      const drawX = g.baseX + Math.sin(now * 0.001 * g.swayFreq + g.phase) * g.swayAmp;
+
+      const u = g.age / g.life;
+      let env = 1;
+      if (u < 0.22) {
+        const k = u / 0.22;
+        env = k * k * (3 - 2 * k);
+      } else if (u > 0.72) {
+        const k = (1 - u) / 0.28;
+        env = k * k * (3 - 2 * k);
+      } else {
+        env = 0.90 + 0.10 * Math.sin((u - 0.22) * Math.PI * 2);
+      }
+      const alpha = g.peakAlpha * env;
+      if (alpha <= 0.003) continue;
+
+      const color = g.bright ? '#f7df9d' : '#e5c273';
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(drawX, g.y);
+      ctx.rotate(g.rot);
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = Math.max(0.95, g.size * 0.055);
+
+      if (g.kind === 'zodiac') {
+        drawZodiacGlyph(ctx, g.signIdx, g.size * 0.52);
+      } else if (g.kind === 'planet') {
+        drawPlanetGlyph(ctx, g.planetKey, g.size * 0.52);
+      } else if (g.kind === 'thaksa') {
+        ctx.font = `500 ${Math.round(g.size)}px "Kanit", "Sarabun", sans-serif`;
+        ctx.fillText(g.thaksaChar, 0, 0);
+      } else {
+        drawFourPointStar(ctx, 0, 0, g.size * 0.42, color);
+      }
+      ctx.restore();
+    }
+
     portalDustRaf = window.requestAnimationFrame(tick);
   };
   portalDustRaf = window.requestAnimationFrame(tick);
+}
+
+function renderPortalCelestialStrip(lang = state.lang) {
+  const host = document.getElementById('portal-celestial-items');
+  if (!host) return;
+  try {
+    const tr = computeSiderealPlanetaryTransits({}, new Date(), { lang });
+    if (!tr?.available || !tr.transits) return;
+    host.innerHTML = '';
+    const pickSign = (item) => {
+      if (!item?.sign) return '';
+      if (lang === 'en') return item.sign.en;
+      if (lang === 'zh') return item.sign.zh;
+      return item.sign.shortTh || item.sign.th;
+    };
+    const entries = [
+      [t(lang, 'portalCelestialJupiter'), pickSign(tr.transits.jupiter)],
+      [t(lang, 'portalCelestialSaturn'), pickSign(tr.transits.saturn)],
+      [t(lang, 'portalCelestialRahu'), pickSign(tr.transits.rahu)]
+    ];
+    entries.forEach(([label, signName], idx) => {
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'text-[#dfb86b]/40 select-none';
+        sep.setAttribute('aria-hidden', 'true');
+        sep.textContent = '|';
+        host.appendChild(sep);
+      }
+      const chip = document.createElement('span');
+      chip.className = 'inline-flex items-center gap-1.5 whitespace-nowrap';
+      const lbl = document.createElement('span');
+      lbl.className = 'text-[#c9b8af]';
+      lbl.textContent = label;
+      const val = document.createElement('strong');
+      val.className = 'font-medium text-[#f7df9d]';
+      val.textContent = signName;
+      chip.append(lbl, val);
+      host.appendChild(chip);
+    });
+    const meta = document.createElement('span');
+    meta.className = 'hidden md:inline-flex items-center gap-1.5 text-[#c9b8af]/85 whitespace-nowrap pl-2 border-l border-[#dfb86b]/20';
+    meta.textContent = `${t(lang, 'portalCelestialAyanamsa')} ${tr.ayanamsaDeg.toFixed(2)}° · ${tr.referenceDateISO}`;
+    host.appendChild(meta);
+  } catch {
+    // non-blocking decorative strip
+  }
 }
 
 function initPortalPolish() {
@@ -2503,6 +2697,39 @@ function initPortalPolish() {
   }
 
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const finePointer = typeof window !== 'undefined' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+
+  if (scroller && finePointer && !reduced) {
+    scroller.addEventListener('pointermove', (e) => {
+      const card = e.target?.closest?.('.portal-spotlight-card');
+      if (!card) return;
+      const rect = card.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        card.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(1)}px`);
+        card.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(1)}px`);
+      }
+    }, { passive: true });
+
+    const heroCard = document.getElementById('portal-hero-figure');
+    if (heroCard) {
+      heroCard.addEventListener('pointermove', (e) => {
+        const rect = heroCard.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+        const rotY = Math.max(-1, Math.min(1, nx)) * 4.5;
+        const rotX = -Math.max(-1, Math.min(1, ny)) * 4.5;
+        heroCard.style.transform = `perspective(900px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg)`;
+        heroCard.style.setProperty('--hx', `${((nx * 0.5 + 0.5) * 100).toFixed(1)}%`);
+        heroCard.style.setProperty('--hy', `${((ny * 0.5 + 0.5) * 100).toFixed(1)}%`);
+      }, { passive: true });
+      heroCard.addEventListener('pointerleave', () => {
+        heroCard.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg)';
+      }, { passive: true });
+    }
+  }
+
+  renderPortalCelestialStrip(state.lang);
 
   // Scroll-reveal observer scoped to #screen-login
   const targets = document.querySelectorAll('.reveal-on-scroll');
@@ -3626,6 +3853,7 @@ function applyLanguage(newLang) {
   });
 
   ritualVeil?.refreshTexts?.();
+  renderPortalCelestialStrip(lang);
   syncMuteUI();
 
   syncBirthdateLanguageLabels();
@@ -4079,6 +4307,7 @@ window.addEventListener('DOMContentLoaded', () => {
     badgeEl: document.getElementById('ritual-badge-text'),
     textEl: document.getElementById('ritual-cue-text'),
     getQualityMode: () => state.graphicsQuality || 'auto',
+    getLang: () => state.lang || 'th',
     getTexts: () => ({
       badge: t(state.lang, 'ritualBadge'),
       cues: [
