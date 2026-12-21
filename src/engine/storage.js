@@ -7,6 +7,36 @@ const STORAGE_PREFIX = 'sati_account_v1_';
 const GRAPHICS_QUALITY_KEY = 'sati_graphics_quality';
 const DEVICE_SYNC_TOKEN_KEY = 'sati_device_sync_token_v1';
 const VALID_SYNC_TOKEN_RE = /^[a-zA-Z0-9_-]{16,128}$/;
+const pendingSavesByEmail = new Map();
+const localWriteStampByEmail = new Map();
+
+function queueRemoteAccountSave(cleanEmail, record) {
+  const nextStamp = (localWriteStampByEmail.get(cleanEmail) || 0) + 1;
+  localWriteStampByEmail.set(cleanEmail, nextStamp);
+  const body = JSON.stringify({ email: cleanEmail, record });
+  const prev = pendingSavesByEmail.get(cleanEmail) || Promise.resolve();
+  const nextPromise = prev
+    .catch(() => {})
+    .then(async () => {
+      try {
+        await fetch('/api/sati/state', {
+          method: 'POST',
+          headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
+          body,
+          keepalive: body.length < 60000
+        });
+      } catch {
+        // ignore offline error
+      }
+    });
+  pendingSavesByEmail.set(cleanEmail, nextPromise);
+  nextPromise.finally(() => {
+    if (pendingSavesByEmail.get(cleanEmail) === nextPromise) {
+      pendingSavesByEmail.delete(cleanEmail);
+    }
+  });
+  return nextPromise;
+}
 
 export const SATI_STORAGE_EPOCH = '2026-12-20-launch-v1';
 export const STORAGE_EPOCH_KEY = 'sati_storage_epoch';
@@ -248,17 +278,50 @@ function hasUsableRecord(rec) {
   );
 }
 
+export function readCachedAccountState(email) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) return null;
+  try {
+    const raw = globalThis.localStorage?.getItem(STORAGE_PREFIX + cleanEmail);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (hasUsableRecord(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 export async function loadAccountState(email) {
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (!cleanEmail) return null;
+
+  // Ensure any optimistic save for this exact email completes before reading remote state
+  const pendingSave = pendingSavesByEmail.get(cleanEmail);
+  if (pendingSave) {
+    try {
+      await pendingSave;
+    } catch {
+      // ignore offline save error
+    }
+  }
+
+  const stampBefore = localWriteStampByEmail.get(cleanEmail) || 0;
 
   // 1. Try Backend DB first (source of truth for cross-device account isolation)
   try {
     const res = await fetch(`/api/sati/state?email=${encodeURIComponent(cleanEmail)}`, {
       headers: getStateSyncHeaders()
     });
+    if ((localWriteStampByEmail.get(cleanEmail) || 0) !== stampBefore) {
+      return readCachedAccountState(cleanEmail);
+    }
     if (res.ok) {
       const data = await res.json();
+      if ((localWriteStampByEmail.get(cleanEmail) || 0) !== stampBefore) {
+        return readCachedAccountState(cleanEmail);
+      }
       if (hasUsableRecord(data?.record)) {
         try {
           localStorage.setItem(STORAGE_PREFIX + cleanEmail, JSON.stringify(data.record));
@@ -281,16 +344,7 @@ export async function loadAccountState(email) {
   }
 
   // 2. Offline fallback scoped strictly to this exact email
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + cleanEmail);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (hasUsableRecord(parsed)) return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  return readCachedAccountState(cleanEmail);
 }
 
 export async function saveAccountState(state) {
@@ -304,15 +358,7 @@ export async function saveAccountState(state) {
     // ignore quota error
   }
 
-  try {
-    await fetch('/api/sati/state', {
-      method: 'POST',
-      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ email: cleanEmail, record })
-    });
-  } catch {
-    // ignore offline error
-  }
+  return queueRemoteAccountSave(cleanEmail, record);
 }
 
 export async function clearAccountState(email, preserveMeta = null) {
@@ -346,15 +392,7 @@ export async function clearAccountState(email, preserveMeta = null) {
       // ignore quota error
     }
   }
-  try {
-    await fetch('/api/sati/state', {
-      method: 'POST',
-      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ email: cleanEmail, record: clearedRecord })
-    });
-  } catch {
-    // ignore
-  }
+  return queueRemoteAccountSave(cleanEmail, clearedRecord);
 }
 
 export function getArchiveDateKey(isoStr) {
@@ -411,13 +449,5 @@ export async function saveRawAccountRecord(email, record) {
   } catch {
     // ignore storage quota error
   }
-  try {
-    await fetch('/api/sati/state', {
-      method: 'POST',
-      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ email: cleanEmail, record })
-    });
-  } catch {
-    // ignore offline error
-  }
+  return queueRemoteAccountSave(cleanEmail, record);
 }

@@ -1407,6 +1407,11 @@ export function createCardFrontTexture(card) {
   return tex;
 }
 
+export function peekCardFrontDataURL(card) {
+  if (!card?.uid) return '';
+  return cardDataUrlCache[card.uid] || '';
+}
+
 export function getCardFrontDataURL(card) {
   if (!card?.uid) return '';
   if (cardDataUrlCache[card.uid]) return cardDataUrlCache[card.uid];

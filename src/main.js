@@ -8,6 +8,7 @@ import {
   buildFullDeck78,
   hydrateDeckCards,
   shuffleArray,
+  peekCardFrontDataURL,
   getCardFrontDataURL,
   applyReversedOrientation
 } from './data/tarot78.js';
@@ -52,6 +53,7 @@ import {
 } from './engine/billingConfig.js';
 import {
   loadAccountState,
+  readCachedAccountState,
   saveAccountState as persistAccountState,
   buildStoragePayload,
   detectInAppBrowser,
@@ -2528,6 +2530,9 @@ let activeProfileTab = 'overview';
 let profileReturnScreen = 'login';
 let profileCachedRecord = null;
 let profileSelectorsPopulated = false;
+let profileOpenRequestSeq = 0;
+let ledgerOpenRequestSeq = 0;
+let natalStripRenderSeq = 0;
 
 function populateProfileBirthdateSelectors() {
   const daySel = document.getElementById('profile-input-day');
@@ -2694,19 +2699,55 @@ function renderProfileDashboard() {
   if (natalLbl) natalLbl.textContent = t(lang, 'profileSavedNatalCount', savedNatal.length);
   const natalStrip = document.getElementById('profile-saved-natal-strip');
   if (natalStrip) {
-    natalStrip.innerHTML = '';
-    savedNatal.slice(0, 10).forEach((card) => {
-      const tile = document.createElement('button');
-      tile.type = 'button';
-      tile.className = 'aspect-[2/3] rounded-[3px] overflow-hidden border border-[#dfb86b]/35 hover:border-[#f7df9d]/80 bg-[#efe5d2] cursor-pointer transition';
-      const img = document.createElement('img');
-      img.src = getCardFrontDataURL(card);
-      img.alt = card.th || card.name;
-      img.className = `w-full h-full object-cover ${card.reversed ? 'rotate-180' : ''}`;
-      tile.appendChild(img);
-      tile.addEventListener('click', () => openCardModal(card, card.th || card.name));
-      natalStrip.appendChild(tile);
-    });
+    const shownNatal = savedNatal.slice(0, 10);
+    const sig = shownNatal.map((c) => `${c.uid}:${c.reversed ? 1 : 0}`).join('|');
+    if (natalStrip.dataset.cardSig !== sig || natalStrip.childElementCount !== shownNatal.length) {
+      natalStrip.dataset.cardSig = sig;
+      const renderSeq = ++natalStripRenderSeq;
+      natalStrip.innerHTML = '';
+      const pendingArt = [];
+      shownNatal.forEach((card) => {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = 'aspect-[2/3] rounded-[3px] overflow-hidden border border-[#dfb86b]/35 hover:border-[#f7df9d]/80 bg-[#efe5d2] cursor-pointer transition';
+        const img = document.createElement('img');
+        const cachedUrl = peekCardFrontDataURL(card);
+        if (cachedUrl) {
+          img.src = cachedUrl;
+        } else {
+          pendingArt.push({ img, card });
+        }
+        img.alt = card.th || card.name;
+        img.className = `w-full h-full object-cover ${card.reversed ? 'rotate-180' : ''}`;
+        tile.appendChild(img);
+        tile.addEventListener('click', () => openCardModal(card, card.th || card.name));
+        natalStrip.appendChild(tile);
+      });
+      if (pendingArt.length > 0) {
+        if (typeof requestAnimationFrame === 'function') {
+          let cursor = 0;
+          const pumpNextBatch = () => {
+            if (renderSeq !== natalStripRenderSeq) return;
+            const end = Math.min(cursor + 2, pendingArt.length);
+            for (let i = cursor; i < end; i += 1) {
+              const item = pendingArt[i];
+              const url = getCardFrontDataURL(item.card);
+              if (url) item.img.src = url;
+            }
+            cursor = end;
+            if (cursor < pendingArt.length) {
+              requestAnimationFrame(pumpNextBatch);
+            }
+          };
+          requestAnimationFrame(pumpNextBatch);
+        } else {
+          pendingArt.forEach((item) => {
+            const url = getCardFrontDataURL(item.card);
+            if (url) item.img.src = url;
+          });
+        }
+      }
+    }
   }
 
   // History Tab
@@ -2740,13 +2781,13 @@ function renderProfileDashboard() {
         delDayBtn.type = 'button';
         delDayBtn.className = 'text-[11px] text-[#fda4af] hover:underline cursor-pointer shrink-0';
         delDayBtn.textContent = t(lang, 'profileHistoryDeleteDay');
-        delDayBtn.addEventListener('click', async () => {
+        delDayBtn.addEventListener('click', () => {
           const next = deleteArchivesByDateKey(archives, grp.dateKey);
           const acctKey = getActiveAccountKey();
           const nextRec = { ...(profileCachedRecord || {}), sessionArchives: next };
           profileCachedRecord = nextRec;
           state.sessionArchives = next;
-          await saveRawAccountRecord(acctKey, nextRec);
+          void saveRawAccountRecord(acctKey, nextRec);
           renderProfileDashboard();
         });
         gHead.append(dtLabel, delDayBtn);
@@ -2771,7 +2812,7 @@ function renderProfileDashboard() {
           delBtn.type = 'button';
           delBtn.className = 'text-[11px] text-[#fda4af] hover:underline shrink-0 cursor-pointer';
           delBtn.textContent = t(lang, 'profileHistoryDeleteOne');
-          delBtn.addEventListener('click', async (ev) => {
+          delBtn.addEventListener('click', (ev) => {
             ev.preventDefault();
             ev.stopPropagation();
             const next = deleteArchiveById(archives, sess.id);
@@ -2779,7 +2820,7 @@ function renderProfileDashboard() {
             const nextRec = { ...(profileCachedRecord || {}), sessionArchives: next };
             profileCachedRecord = nextRec;
             state.sessionArchives = next;
-            await saveRawAccountRecord(acctKey, nextRec);
+            void saveRawAccountRecord(acctKey, nextRec);
             renderProfileDashboard();
           });
           sum.append(info, delBtn);
@@ -2844,6 +2885,28 @@ function renderProfileDashboard() {
   setProfileTab(activeProfileTab);
 }
 
+function syncProfileScreenFromRecord(record, { preserveFocusedForm = false } = {}) {
+  const formEl = document.getElementById('profile-natal-form');
+  const skipFormFields = preserveFocusedForm && Boolean(formEl && formEl.contains(document.activeElement));
+  if (!skipFormFields) {
+    const u = record?.user || state.user || {};
+    const nickEl = document.getElementById('profile-input-nickname');
+    const fullEl = document.getElementById('profile-input-fullname');
+    const dEl = document.getElementById('profile-input-day');
+    const mEl = document.getElementById('profile-input-month');
+    const yEl = document.getElementById('profile-input-year');
+    const btEl = document.getElementById('profile-input-birthtime');
+    if (nickEl) nickEl.value = u.nickname || '';
+    if (fullEl) fullEl.value = u.fullname || '';
+    if (mEl && u.month) mEl.value = String(u.month);
+    if (yEl && u.year) yEl.value = String(u.year > 2400 ? u.year : u.year + 543);
+    if (dEl && u.day) dEl.value = String(u.day);
+    if (btEl) btEl.value = /^\d{1,2}:\d{2}$/.test(u.birthTime || '') ? u.birthTime : '';
+    syncProfileBirthTimePreview();
+  }
+  renderProfileDashboard();
+}
+
 async function openProfileScreen(initialTab = 'overview') {
   if (!isSignedInMember()) {
     openAuthGate(() => openProfileScreen(initialTab));
@@ -2854,25 +2917,30 @@ async function openProfileScreen(initialTab = 'overview') {
   activeProfileTab = initialTab;
   const acctKey = getActiveAccountKey();
   state.user.email = acctKey;
-  const loaded = await loadAccountState(acctKey);
-  profileCachedRecord = loaded || buildStoragePayload(state);
-  populateProfileBirthdateSelectors();
 
-  const u = profileCachedRecord?.user || state.user || {};
-  const nickEl = document.getElementById('profile-input-nickname');
-  const fullEl = document.getElementById('profile-input-fullname');
-  const dEl = document.getElementById('profile-input-day');
-  const mEl = document.getElementById('profile-input-month');
-  const yEl = document.getElementById('profile-input-year');
-  const btEl = document.getElementById('profile-input-birthtime');
-  if (nickEl) nickEl.value = u.nickname || '';
-  if (fullEl) fullEl.value = u.fullname || '';
-  if (mEl && u.month) mEl.value = String(u.month);
-  if (yEl && u.year) yEl.value = String(u.year > 2400 ? u.year : u.year + 543);
-  if (dEl && u.day) dEl.value = String(u.day);
-  if (btEl) btEl.value = /^\d{1,2}:\d{2}$/.test(u.birthTime || '') ? u.birthTime : '';
-  syncProfileBirthTimePreview();
-  renderProfileDashboard();
+  const cached = readCachedAccountState(acctKey);
+  const memProfile = String(profileCachedRecord?.user?.email || '').trim().toLowerCase() === acctKey
+    ? profileCachedRecord
+    : null;
+  const memPending = String(pendingSavedRecord?.user?.email || '').trim().toLowerCase() === acctKey
+    ? pendingSavedRecord
+    : null;
+  let immediateRecord = cached || memProfile || memPending || buildStoragePayload(state);
+  if (state.sessionActive && String(state.user?.email || '').trim().toLowerCase() === acctKey) {
+    immediateRecord = {
+      ...immediateRecord,
+      user: { ...(immediateRecord.user || {}), ...state.user, email: acctKey },
+      savedNatalCards: state.savedNatalCards?.length ? state.savedNatalCards : (immediateRecord.savedNatalCards || []),
+      natalCards: state.natalCards?.length ? state.natalCards : (immediateRecord.natalCards || []),
+      sessionArchives: Array.isArray(state.sessionArchives) && state.sessionArchives.length >= (immediateRecord.sessionArchives?.length || 0)
+        ? state.sessionArchives
+        : (immediateRecord.sessionArchives || []),
+      billing: state.billing || immediateRecord.billing
+    };
+  }
+  profileCachedRecord = immediateRecord;
+  populateProfileBirthdateSelectors();
+  syncProfileScreenFromRecord(profileCachedRecord);
 
   document.getElementById('screen-login')?.classList.add('hidden');
   document.getElementById('screen-ledger')?.classList.add('hidden');
@@ -2887,6 +2955,20 @@ async function openProfileScreen(initialTab = 'overview') {
   } else {
     requestAnimationFrame(() => setProfileTab(activeProfileTab, { scroll: true }));
   }
+
+  const reqSeq = ++profileOpenRequestSeq;
+  const snapshotBefore = JSON.stringify(profileCachedRecord || {});
+  loadAccountState(acctKey)
+    .then((loaded) => {
+      if (reqSeq !== profileOpenRequestSeq || state.screen !== 'profile' || getActiveAccountKey() !== acctKey) {
+        return;
+      }
+      if (!loaded) return;
+      if (JSON.stringify(loaded) === snapshotBefore) return;
+      profileCachedRecord = loaded;
+      syncProfileScreenFromRecord(loaded, { preserveFocusedForm: true });
+    })
+    .catch(() => {});
 }
 
 let activeBillingTab = 'topup';
@@ -3639,34 +3721,15 @@ function getOrCreateDeviceAccountId() {
   }
 }
 
-async function handleSelectEmailAccount(email, defaultFullname, defaultNickname, preferredMode = '') {
-  if (!isSignedInMember()) {
-    openAuthGate(() => handleSelectEmailAccount(getActiveAccountKey(), defaultFullname, defaultNickname, preferredMode));
-    return;
-  }
-  state.user.email = email;
-  if (preferredMode === '3' || preferredMode === '10') {
-    state.entryStartMode = preferredMode;
-  }
-  const emailTag = document.getElementById('ledger-email-tag');
-  if (emailTag) emailTag.textContent = t(state.lang, 'ledgerDeviceBadge');
-
-  let saved = await loadAccountState(email);
+function applyLedgerRecordToUI(rawSaved, email, defaultFullname, defaultNickname) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  let saved = rawSaved;
   let quick3AutoArchived = false;
   if (saved && saved.sessionActive && !shouldResumeSavedSession(saved)) {
     const archivedResult = archiveQuick3SessionIfNeeded(saved);
     saved = archivedResult.record;
     quick3AutoArchived = archivedResult.archived;
-    try {
-      globalThis.localStorage?.setItem(`sati_account_v1_${String(email || '').trim().toLowerCase()}`, JSON.stringify(saved));
-    } catch {
-      // ignore storage restriction
-    }
-    fetch('/api/sati/state', {
-      method: 'POST',
-      headers: getStateSyncHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ email: String(email || '').trim().toLowerCase(), record: saved })
-    }).catch(() => {});
+    void saveRawAccountRecord(cleanEmail, saved);
   }
   pendingSavedRecord = saved;
   const resumeBanner = document.getElementById('resume-session-box');
@@ -3763,7 +3826,6 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname,
     if (submitBtn) submitBtn.textContent = t(state.lang, 'btnSubmitLedger');
   }
 
-  const wasInGame = state.screen === 'game';
   const savedUserForSummary = hasCompleteNatalProfile(saved?.user) ? saved.user : (hasCompleteNatalProfile(state.user) ? state.user : null);
   const personalFieldsEl = document.getElementById('ledger-personal-fields');
   const summaryCardEl = document.getElementById('ledger-profile-summary-card');
@@ -3799,6 +3861,37 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname,
   syncHeroCtaForProfile(savedUserForSummary || state.user);
   syncWednesdayPeriodUI();
   syncEntryModeUI();
+  return { saved, quick3AutoArchived };
+}
+
+async function handleSelectEmailAccount(email, defaultFullname, defaultNickname, preferredMode = '') {
+  if (!isSignedInMember()) {
+    openAuthGate(() => handleSelectEmailAccount(getActiveAccountKey(), defaultFullname, defaultNickname, preferredMode));
+    return;
+  }
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  state.user.email = email;
+  if (preferredMode === '3' || preferredMode === '10') {
+    state.entryStartMode = preferredMode;
+  }
+  const emailTag = document.getElementById('ledger-email-tag');
+  if (emailTag) emailTag.textContent = t(state.lang, 'ledgerDeviceBadge');
+
+  const cached = readCachedAccountState(cleanEmail)
+    || (String(pendingSavedRecord?.user?.email || '').trim().toLowerCase() === cleanEmail ? pendingSavedRecord : null);
+  const canOpenImmediately = Boolean(cached) || hydratedAccountEmail === cleanEmail;
+  const reqSeq = ++ledgerOpenRequestSeq;
+
+  let initialResult;
+  if (canOpenImmediately) {
+    initialResult = applyLedgerRecordToUI(cached, email, defaultFullname, defaultNickname);
+  } else {
+    const loaded = await loadAccountState(email);
+    if (reqSeq !== ledgerOpenRequestSeq) return;
+    initialResult = applyLedgerRecordToUI(loaded, email, defaultFullname, defaultNickname);
+  }
+
+  const wasInGame = state.screen === 'game';
   if (wasInGame) {
     hideGameChrome();
     document.getElementById('screen-login')?.classList.remove('hidden', 'sati-screen-fade-out');
@@ -3814,21 +3907,28 @@ async function handleSelectEmailAccount(email, defaultFullname, defaultNickname,
     clearTimeout(pregamePauseTimer);
     pregamePauseTimer = 0;
   }
-  if (wasInGame) {
-    pregamePauseTimer = setTimeout(() => {
-      pregamePauseTimer = 0;
-      if (state.screen === 'ledger' || state.screen === 'login') {
-        engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
-        engine3D?.setRenderPaused?.(true);
-      }
-    }, 460);
-  } else {
-    engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
-    engine3D?.setRenderPaused?.(true);
-  }
+  engine3D?.snapCamera?.(CAM_POS.ritualStart, CAM_POS.ritualStartLook);
+  engine3D?.setRenderPaused?.(true);
   SoundFX.playPick();
-  if (quick3AutoArchived) {
+  if (initialResult.quick3AutoArchived) {
     showToast(t(state.lang, 'toastQuick3Archived'));
+  }
+
+  if (canOpenImmediately) {
+    const snapshotBefore = JSON.stringify(initialResult.saved || null);
+    loadAccountState(email)
+      .then((remote) => {
+        if (reqSeq !== ledgerOpenRequestSeq || state.screen !== 'ledger') return;
+        if (String(getActiveAccountKey() || '').trim().toLowerCase() !== cleanEmail) return;
+        const ledgerForm = document.getElementById('ledger-form');
+        if (ledgerForm && ledgerForm.contains(document.activeElement)) return;
+        if (JSON.stringify(remote || null) === snapshotBefore) return;
+        const nextResult = applyLedgerRecordToUI(remote, email, defaultFullname, defaultNickname);
+        if (nextResult.quick3AutoArchived) {
+          showToast(t(state.lang, 'toastQuick3Archived'));
+        }
+      })
+      .catch(() => {});
   }
 }
 
@@ -4142,7 +4242,7 @@ window.addEventListener('DOMContentLoaded', () => {
       user: updatedUser
     };
     profileCachedRecord = nextRec;
-    await saveRawAccountRecord(acctKey, nextRec);
+    void saveRawAccountRecord(acctKey, nextRec);
     pendingSavedRecord = nextRec;
     syncHeroCtaForProfile(updatedUser);
     renderProfileDashboard();
@@ -5203,7 +5303,10 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     state.remainingDeck = shuffleArray(buildFullDeck78());
 
-    await saveAccountState(state);
+    const savedSnapshot = buildStoragePayload(state);
+    profileCachedRecord = savedSnapshot;
+    pendingSavedRecord = savedSnapshot;
+    void saveAccountState(state);
     state.isGuestInstantTry = false;
     closeModal('modal-settings');
     document.getElementById('exit-confirm-box')?.classList.add('hidden');

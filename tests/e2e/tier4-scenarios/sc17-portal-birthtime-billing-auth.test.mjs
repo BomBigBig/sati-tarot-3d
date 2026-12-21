@@ -1365,3 +1365,122 @@ test('SC-17-13: Holistic name energy (zero individual letters), Lagna-Tarot reso
   assert.equal(route3.thinkingLevel, 'medium');
   assert.equal(route3.reason, 'multi_card_synthesis');
 });
+
+test('SC-17-14: Instant cache reads, serialized background save queue & sin1 Vercel region', async () => {
+  const { readCachedAccountState, saveAccountState, loadAccountState } = await import('../../../src/engine/storage.js');
+
+  const vercelCfg = JSON.parse(await fs.readFile(path.join(PROJECT_ROOT, 'vercel.json'), 'utf8'));
+  assert.deepEqual(vercelCfg.regions, ['sin1'], 'vercel.json must pin a single Hobby-compatible sin1 region');
+
+  const prevLocalStorage = globalThis.localStorage;
+  const prevFetch = globalThis.fetch;
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => { store.set(k, String(v)); },
+    removeItem: (k) => { store.delete(k); },
+    get length() { return store.size; },
+    key: (i) => Array.from(store.keys())[i] ?? null
+  };
+
+  try {
+    const emailA = 'fast-a@example.com';
+    const emailB = 'fast-b@example.com';
+    let releasePost;
+    let postStarted;
+    const postStartedPromise = new Promise((resolve) => { postStarted = resolve; });
+    const postGate = new Promise((resolve) => { releasePost = resolve; });
+    const callOrder = [];
+
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (init.method === 'POST' && u.startsWith('/api/sati/state')) {
+        callOrder.push('POST_START');
+        postStarted();
+        await postGate;
+        callOrder.push('POST_END');
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if ((!init.method || init.method === 'GET') && u.startsWith('/api/sati/state')) {
+        callOrder.push('GET_START');
+        return new Response(JSON.stringify({
+          record: { user: { email: emailA, nickname: 'RemoteAfterSave', day: 12, month: 4, year: 1998 }, sessionArchives: [] },
+          ephemeralStorage: false
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    const savePromise = saveAccountState({
+      user: { email: emailA, nickname: 'LocalNew', day: 12, month: 4, year: 1998 },
+      sessionActive: false,
+      sessionMode: 'natal10',
+      activeSessionId: '',
+      remainingDeck: [],
+      discardPile: [],
+      natalCards: [],
+      savedNatalCards: [],
+      natalCompleted: false,
+      activeSpread: [],
+      chatHistory: [],
+      sessionArchives: [{ id: 'arch_1', mode: 'quick3', endedAt: '2026-12-21T14:00:00Z', chatHistory: [] }]
+    });
+
+    // Synchronous cache must be populated immediately and strictly scoped by email
+    const cachedA = readCachedAccountState(emailA);
+    assert.equal(cachedA?.user?.nickname, 'LocalNew');
+    assert.equal(readCachedAccountState(emailB), null);
+
+    await postStartedPromise;
+    const loadPromise = loadAccountState(emailA);
+    await new Promise((r) => setTimeout(r, 15));
+    // GET must wait for the in-flight POST for emailA so it never reads stale DB state
+    assert.deepEqual(callOrder, ['POST_START']);
+    releasePost();
+    await Promise.all([savePromise, loadPromise]);
+    assert.deepEqual(callOrder, ['POST_START', 'POST_END', 'GET_START']);
+
+    // Stale GET response must NOT overwrite a newer local save started mid-flight
+    let releaseGet;
+    const getGate = new Promise((resolve) => { releaseGet = resolve; });
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (init.method === 'POST' && u.startsWith('/api/sati/state')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if ((!init.method || init.method === 'GET') && u.startsWith('/api/sati/state')) {
+        await getGate;
+        return new Response(JSON.stringify({
+          record: { user: { email: emailA, nickname: 'StaleServer', day: 12, month: 4, year: 1998 }, sessionArchives: [] },
+          ephemeralStorage: false
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+
+    const inFlightGet = loadAccountState(emailA);
+    await new Promise((r) => setTimeout(r, 10));
+    const newerSave = saveAccountState({
+      user: { email: emailA, nickname: 'BrandNewLocal', day: 12, month: 4, year: 1998 },
+      sessionActive: false,
+      sessionMode: 'natal10',
+      activeSessionId: '',
+      remainingDeck: [],
+      discardPile: [],
+      natalCards: [],
+      savedNatalCards: [],
+      natalCompleted: false,
+      activeSpread: [],
+      chatHistory: [],
+      sessionArchives: []
+    });
+    releaseGet();
+    const resolved = await inFlightGet;
+    await newerSave;
+    assert.equal(resolved?.user?.nickname, 'BrandNewLocal');
+    assert.equal(readCachedAccountState(emailA)?.user?.nickname, 'BrandNewLocal');
+  } finally {
+    globalThis.localStorage = prevLocalStorage;
+    globalThis.fetch = prevFetch;
+  }
+});
